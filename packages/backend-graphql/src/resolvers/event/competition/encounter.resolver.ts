@@ -281,6 +281,11 @@ export class EncounterCompetitionResolver {
     @Args() listArgs: ListArgs
   ): Promise<{ count: number; rows: EncounterCompetition[] }> {
     try {
+      // Games and their players are only joined when the filter refers to them
+      // (the player calendar filters on "$games.players.id$"). The games field
+      // resolver loads games itself, so the join only serves the filter, and it
+      // multiplies every encounter by its games and players (S2 research C3).
+      const filtersOnGames = JSON.stringify(listArgs.where ?? {}).includes('"$games.');
       const result = await EncounterCompetition.findAndCountAll({
         include: [
           {
@@ -293,19 +298,23 @@ export class EncounterCompetitionResolver {
             as: "away",
             required: false,
           },
-          {
-            model: Game,
-            as: "games",
-            required: false,
-            include: [
-              {
-                model: Player,
-                as: "players",
-                attributes: [],
-                required: false,
-              },
-            ],
-          },
+          ...(filtersOnGames
+            ? [
+                {
+                  model: Game,
+                  as: "games",
+                  required: false,
+                  include: [
+                    {
+                      model: Player,
+                      as: "players",
+                      attributes: [],
+                      required: false,
+                    },
+                  ],
+                },
+              ]
+            : []),
         ],
         ...ListArgs.toFindOptions(listArgs),
       });
