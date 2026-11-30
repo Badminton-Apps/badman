@@ -103,7 +103,7 @@ The game generation service (`@badman/backend-encounter-games`) is shared by the
 
 PR #1052 still starts its game-player branch from all ~70k completed encounters and filters on the player afterwards, so its time grows with the whole table. The **variant** collects the player's own encounters first (each branch through an index), then checks "exactly 8 completed games" for those candidates only. It returns the same rows as PR #1052 for all 333 players. It does not need the partial `Games` index from PR #1052; the count per candidate uses the existing `game_parent_index`.
 
-**Done in BAD-414**: the resolver now sends the variant. On a clone of the copy with every migration applied (#1052, BAD-412, and the drop of `games_completed_competition_idx`): 3.9 ms (heavy) and 0.34 ms (median), against 1.7 s for the old query on the same clone. Same answers, checked again with the exact SQL of the resolver: 18,697 rows for 125 players (the most active game players, game leaders, captains and team members, plus random players), identical to PR #1052.
+**Done in BAD-414**: the resolver now sends the variant. On a clone of the copy with every migration applied (#1052, BAD-412, and the drop of `games_completed_competition_idx`): 3.9 ms (heavy) and 0.34 ms (median). On the same clone the query from before PR #1052 takes 1.7 s, and PR #1052's query 284 / 261 ms (with A5, without its partial index). Same answers, checked again with the exact SQL of the resolver: 18,697 rows for 125 players (the most active game players, game leaders, captains and team members, plus random players), identical to PR #1052.
 
 ## Enrollment ranking lookup (C2)
 
