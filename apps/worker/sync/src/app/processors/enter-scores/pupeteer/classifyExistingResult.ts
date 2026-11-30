@@ -2,6 +2,7 @@ import { Game } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
 import { reverseMapWinnerValue } from "../../../utils/mapWinnerValues";
 import { headerForGameOrder } from "./gameRows";
+import { showsMemberId } from "./memberIds";
 import { ExistingMatchRow, isFilledMatchRow } from "./readExistingResult";
 
 export interface PresentGame {
@@ -22,11 +23,6 @@ type SetValue =
   | { kind: "empty" }
   | { kind: "score"; team1: number; team2: number }
   | { kind: "invalid" };
-
-/** Whole-token match, so memberId 5012 does not match a label for 50123. */
-function showsMemberId(text: string, memberId: string): boolean {
-  return text.split(/[^\p{L}\p{N}]+/u).includes(memberId);
-}
 
 function isSelected(value: string | undefined): boolean {
   return value != null && value !== "" && value !== "0";

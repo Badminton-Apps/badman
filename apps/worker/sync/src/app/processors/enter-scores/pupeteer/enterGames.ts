@@ -7,7 +7,13 @@ import { SubEventTypeEnum } from "@badman/utils";
 import { enterScores } from "./enterScores";
 import { enterWinner } from "./enterWinner";
 import { ASSEMBLY_POSITION_ORDER } from "./assemblyPositions";
-import { headerForGameOrder, playedGames, playedOf, validatePlayedGames } from "./gameRows";
+import {
+  headerForGameOrder,
+  isWalkoverOutcome,
+  playedGames,
+  playedOf,
+  validatePlayedGames,
+} from "./gameRows";
 import { fixMixedDoublesPlayerOrder } from "./fixMixedDoublesPlayerOrder";
 import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
 
@@ -18,35 +24,30 @@ const PLAYER_POSITIONS = [
   { position: "t2p2", team: 2, player: 2 },
 ] as const;
 
-function gameNotEntered(
+type GameAt = [
   encounter: EncounterCompetition,
   order: number | null,
   header: string | null,
   cause: string,
-  options?: { cause?: unknown }
-) {
-  return new EnterScoresError(
-    EnterScoresErrorCode.GAME_NOT_ENTERED,
-    `Game ${order ?? "?"} (${header ?? "no row"}) of encounter ${encounter.visualCode} could not be entered: ${cause}`,
-    options
-  );
-}
+];
 
-/**
- * A game could not be entered because of the state of the form (still clearing, not fully loaded,
- * a selection that did not stick). Unlike GAME_NOT_ENTERED this can succeed on a later attempt.
- */
-function formNotReady(
-  encounter: EncounterCompetition,
-  order: number | null,
-  header: string | null,
-  cause: string
-) {
+function cannotEnterGame(code: EnterScoresErrorCode, ...[encounter, order, header, cause]: GameAt) {
   return new EnterScoresError(
-    EnterScoresErrorCode.ENTER_GAMES,
+    code,
     `Game ${order ?? "?"} (${header ?? "no row"}) of encounter ${encounter.visualCode} could not be entered: ${cause}`
   );
 }
+
+/** The encounter's data cannot be entered; retrying does not help until the data changes. */
+const gameNotEntered = (...game: GameAt) =>
+  cannotEnterGame(EnterScoresErrorCode.GAME_NOT_ENTERED, ...game);
+
+/**
+ * The form was not in a state to take the game (still clearing, not fully loaded, a selection
+ * that did not stick). Unlike GAME_NOT_ENTERED this can succeed on a later attempt.
+ */
+const formNotReady = (...game: GameAt) =>
+  cannotEnterGame(EnterScoresErrorCode.ENTER_GAMES, ...game);
 
 /**
  * Find the matchId of the form row with the given header
@@ -296,7 +297,7 @@ export async function enterGames(
       }
     }
 
-    if (game.winner && game.winner > 2) {
+    if (isWalkoverOutcome(game)) {
       await enterWinner({ page }, matchId, game.winner, logger);
     }
   }

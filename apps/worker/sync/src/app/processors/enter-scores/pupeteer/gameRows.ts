@@ -21,6 +21,11 @@ function hasScores(team1: number | null | undefined, team2: number | null | unde
   return team1 != null && team2 != null && !(team1 === 0 && team2 === 0);
 }
 
+/** A walkover-type outcome (retired, absent player, not played, ...): the winner code says what happened. */
+export function isWalkoverOutcome(game: Game): boolean {
+  return game.winner != null && game.winner > 2;
+}
+
 export function isPlayedGame(game: Game): boolean {
   if (game.winner != null && game.winner > 0) return true;
   return (
@@ -84,12 +89,11 @@ export function validatePlayedGames(games: Game[], teamType: SubEventTypeEnum): 
     }
 
     // Scores without players on one side would be accepted by the form but are not a result.
-    // A walkover-type outcome is the exception: the absent side may have no players.
-    const isWalkoverOutcome = game.winner != null && game.winner > 2;
+    // In a walkover-type outcome the absent side may have no players.
     const emptySide = [1, 2].find(
       (team) => !(game.players ?? []).some((p) => p.GamePlayerMembership?.team === team)
     );
-    if (emptySide && !isWalkoverOutcome) {
+    if (emptySide && !isWalkoverOutcome(game)) {
       problems.push({ order, header, cause: `game has no players on team ${emptySide}` });
     }
   }
