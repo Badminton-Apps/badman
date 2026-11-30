@@ -185,6 +185,47 @@ describe("findLatestRankingPlaces", () => {
     expect(query).not.toHaveBeenCalled();
     query.mockRestore();
   });
+
+  describe("on Postgres (BAD-414, S2 research C2)", () => {
+    // Runs against the SQLite instance with the dialect reported as Postgres, so
+    // only the SQL is checked here; the integration specs run it on Postgres.
+    const postgresSql = async (options: Partial<Parameters<typeof findLatestRankingPlaces>[0]>) => {
+      const dialect = jest.spyOn(sequelize, "getDialect").mockReturnValue("postgres");
+      const query = jest.spyOn(sequelize, "query").mockResolvedValue([] as never);
+      await findLatestRankingPlaces({
+        playerIds: [player.id, other.id],
+        systemId: systemA.id,
+        onOrBefore: "2026-06-10",
+        ...options,
+      });
+      const [sql, queryOptions] = query.mock.calls[0] as [string, { replacements: object }];
+      dialect.mockRestore();
+      query.mockRestore();
+      return { sql: sql.replace(/\s+/g, " "), replacements: queryOptions.replacements };
+    };
+
+    it("takes one place per player from the index instead of reading every history", async () => {
+      const { sql, replacements } = await postgresSql({});
+
+      expect(sql).toContain("unnest(ARRAY[:playerIds]::uuid[])");
+      expect(sql).toContain("CROSS JOIN LATERAL");
+      expect(sql).toContain('ORDER BY "place"."rankingDate" DESC LIMIT 1');
+      expect(sql).not.toContain("ROW_NUMBER");
+      expect(replacements).toMatchObject({
+        systemId: systemA.id,
+        playerIds: [player.id, other.id],
+      });
+    });
+
+    it("keeps the window and the update-publication filter inside the per-player lookup", async () => {
+      const { sql } = await postgresSql({ onOrAfter: "2026-05-01", updatePossibleOnly: true });
+
+      const lateral = sql.slice(sql.indexOf("CROSS JOIN LATERAL"));
+      expect(lateral).toContain('"place"."rankingDate" >= :start');
+      expect(lateral).toContain('"place"."rankingDate" < :endExclusive');
+      expect(lateral).toContain('"place"."updatePossible" = :updatePossible');
+    });
+  });
 });
 
 // The lookup compares instants, so it must not depend on the server timezone.
