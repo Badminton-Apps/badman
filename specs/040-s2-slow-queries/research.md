@@ -116,7 +116,9 @@ The production row uses today's bound (`<= 10 June 00:00` in Brussels); the othe
 
 `DISTINCT ON` and `ROW_NUMBER` read every place of every player before the date (26k pages, 208 MB). Hypothesis, to confirm with the production measurement after deploy: on the production server that does not stay cached next to everything else in 256 MB of shared buffers (plus whatever the OS page cache holds), so much of it comes from disk, which would explain the 1–2 s in Sentry against 59 ms on a warm laptop. The per-player top-1 reads only the rows it returns.
 
-**Same answers**: for the 12,751 players of the 30 largest clubs, the `LATERAL` form returns exactly the same rows as `ROW_NUMBER`. A player has at most one place per date per system, so there are no ties.
+**Same answers**: for the 12,751 players of the 30 largest clubs, the `LATERAL` form returns exactly the same rows as `ROW_NUMBER`. A player has at most one place per date per system, so there are no ties. Checked again for BAD-414 with the query `findLatestRankingPlaces` now sends, in the shapes its callers use: on or before 10 June 2026 (11,259 places), and the line-up month with update publications only for May 2026 (2,252) and May 2025 (7,419). No differences.
+
+**Done in BAD-414**: `findLatestRankingPlaces` uses the `LATERAL` form on Postgres and keeps `ROW_NUMBER()` on SQLite for the unit specs. The ranking integration specs (enrollment index, line-up lookups, sync worker entries) pass on Postgres with it.
 
 ## Production after deploy
 
