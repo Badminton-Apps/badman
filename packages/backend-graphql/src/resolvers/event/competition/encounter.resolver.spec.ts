@@ -1121,12 +1121,20 @@ describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
     // Six branches, each starting from the player (game leader or temporary
     // captain, home or away captain, home or away team member, game player).
     expect(sql).toMatch(/WITH candidates AS/i);
+    // Counts every UNION in the SQL, comments included: keep the word out of them.
     expect(sql.match(/\bUNION\b/gi)).toHaveLength(5);
     expect(sql.match(/:playerId/g)?.length).toBeGreaterThanOrEqual(8);
     // No aggregate over every competition game (PR #1052's "completed" CTE):
     // the 8-game check runs only for the candidates.
     expect(sql).not.toMatch(/WITH completed AS/i);
     expect(sql).not.toMatch(/GROUP BY/i);
+    // Branches 1–3 and 6 do not filter on the date, so the outer filter must.
+    expect(sql).toMatch(/FROM candidates c WHERE c\."date" IS NOT NULL AND \(SELECT count/i);
+    expect(
+      sql.match(
+        /tpm\."start" <= ec\."date" AND \(tpm\."end" IS NULL OR tpm\."end" >= ec\."date"\)/g
+      )
+    ).toHaveLength(2);
     expect(sql).toMatch(
       /\(SELECT count\(\*\) FROM event\."Games" g WHERE g\."linkId" = c\.id AND g\."linkType" = 'competition' AND g\."winner" IS NOT NULL AND g\."winner" != 0\) = 8/i
     );
