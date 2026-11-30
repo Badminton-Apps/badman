@@ -1138,7 +1138,7 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
 
   afterEach(() => jest.restoreAllMocks());
 
-  const includedModels = (findAndCountAll: jest.SpyInstance) =>
+  const includedAliases = (findAndCountAll: jest.SpyInstance) =>
     (findAndCountAll.mock.calls[0][0] as { include: { model: unknown; as: string }[] }).include.map(
       (i) => i.as
     );
@@ -1152,7 +1152,7 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
       where: { $or: [{ homeTeamId: ["team-1"] }, { awayTeamId: ["team-1"] }] },
     });
 
-    expect(includedModels(findAndCountAll)).toEqual(["home", "away"]);
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
   });
 
   it("joins games and players when the filter refers to them, also inside $or", async () => {
@@ -1164,7 +1164,7 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
       where: { $or: [{ homeTeamId: ["team-1"] }, { "$games.players.id$": "player-1" }] },
     });
 
-    expect(includedModels(findAndCountAll)).toEqual(["home", "away", "games"]);
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
     const games = (
       findAndCountAll.mock.calls[0][0] as { include: { model: unknown; include?: unknown[] }[] }
     ).include[2];
@@ -1172,6 +1172,19 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     expect(games.include).toEqual([
       expect.objectContaining({ model: Player, as: "players", attributes: [] }),
     ]);
+  });
+
+  it("joins games when the order refers to them", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { homeTeamId: ["team-1"] },
+      order: [{ field: "games.playedAt", direction: "DESC" }],
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
   });
 
   it("returns an empty page when the query fails", async () => {
