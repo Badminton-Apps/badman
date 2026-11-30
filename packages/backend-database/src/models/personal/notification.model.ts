@@ -22,6 +22,10 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "personal",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    { name: "notifications_unread_send_to_idx", fields: ["sendToId"], where: { read: false } },
+  ],
 })
 @ObjectType({ description: "The settings" })
 export class Notification extends Model {

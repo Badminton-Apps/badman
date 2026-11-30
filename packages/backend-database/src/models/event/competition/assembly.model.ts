@@ -21,6 +21,8 @@ import { Relation } from "../../../wrapper";
   timestamps: true,
   tableName: "Assemblies",
   schema: "personal",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "assemblies_encounter_idx", fields: ["encounterId"] }],
 })
 @ObjectType({ description: "A assembly" })
 export class Assembly extends Model<Assembly> {

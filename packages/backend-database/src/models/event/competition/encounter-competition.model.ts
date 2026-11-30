@@ -43,6 +43,12 @@ import { EncounterChange } from "./encounter-change";
 @Table({
   timestamps: true,
   schema: "event",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    { name: "encounter_competitions_draw_idx", fields: ["drawId"] },
+    { name: "encounter_competitions_home_team_date_idx", fields: ["homeTeamId", "date"] },
+    { name: "encounter_competitions_away_team_date_idx", fields: ["awayTeamId", "date"] },
+  ],
 })
 @ObjectType({ description: "A EncounterCompetition" })
 export class EncounterCompetition extends Model<

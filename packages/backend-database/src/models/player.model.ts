@@ -25,6 +25,7 @@ import {
   HasOneSetAssociationMixin,
   InferAttributes,
   InferCreationAttributes,
+  Op,
 } from "sequelize";
 import {
   BeforeCreate,
@@ -57,6 +58,8 @@ import { Team } from "./team.model";
 @Table({
   timestamps: true,
   schema: "public",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "players_sub_idx", fields: ["sub"], where: { sub: { [Op.ne]: null } } }],
 })
 @ObjectType("Player", { description: "A player is also a logged in user" })
 export class Player extends Model<InferAttributes<Player>, InferCreationAttributes<Player>> {

@@ -84,6 +84,8 @@ export const VALID_WINNER_VALUES = Object.values(WINNER_STATUS);
 @Table({
   timestamps: true,
   schema: "event",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "games_played_at_idx", fields: ["playedAt"] }],
 } as TableOptions)
 @ObjectType({ description: "A Game" })
 export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<Game>> {

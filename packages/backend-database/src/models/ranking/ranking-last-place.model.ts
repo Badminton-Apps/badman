@@ -10,7 +10,6 @@ import {
   DataType,
   Default,
   ForeignKey,
-  Index,
   IsUUID,
   Model,
   PrimaryKey,
@@ -127,14 +126,12 @@ export class RankingLastPlace extends Model {
 
   @Unique("unique_constraint")
   @ForeignKey(() => Player)
-  @Index("lastPlaces_ranking_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   playerId?: string;
 
   @Unique("unique_constraint")
   @ForeignKey(() => RankingSystem)
-  @Index("lastPlaces_ranking_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   systemId?: string;

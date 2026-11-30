@@ -63,6 +63,12 @@ interface IIndexCalculationService {
   timestamps: true,
   schema: "event",
   tableName: "Entries",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    { name: "entries_team_idx", fields: ["teamId"] },
+    { name: "entries_draw_idx", fields: ["drawId"] },
+    { name: "entries_sub_event_idx", fields: ["subEventId"] },
+  ],
 } as TableOptions)
 @ObjectType({ description: "A EventEntry" })
 export class EventEntry extends Model<

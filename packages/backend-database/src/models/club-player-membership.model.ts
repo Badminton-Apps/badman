@@ -27,6 +27,8 @@ import { Player } from "./player.model";
 
 @Table({
   schema: "public",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "club_player_memberships_club_idx", fields: ["clubId"] }],
 })
 @ObjectType({ description: "A ClubPlayerMembership" })
 export class ClubPlayerMembership extends Model<
