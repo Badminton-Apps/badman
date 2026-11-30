@@ -36,13 +36,12 @@ SELECT * FROM event."EncounterChanges" WHERE "encounterId" = :'changed_encounter
 -- name: A7-change-dates-by-change
 SELECT * FROM event."EncounterChangeDates" WHERE "encounterChangeId" = :'busy_change';
 
+-- A8 measures the membership lookup alone; joining Players would hide the index's effect.
 -- name: A8-team-players
-SELECT p.* FROM public."TeamPlayerMemberships" m JOIN public."Players" p ON p.id = m."playerId"
-WHERE m."teamId" = :'big_team';
+SELECT "playerId" FROM public."TeamPlayerMemberships" WHERE "teamId" = :'big_team';
 
 -- name: A8-club-players
-SELECT p.* FROM public."ClubPlayerMemberships" m JOIN public."Players" p ON p.id = m."playerId"
-WHERE m."clubId" = :'big_club' AND m.confirmed = true;
+SELECT "playerId" FROM public."ClubPlayerMemberships" WHERE "clubId" = :'big_club' AND confirmed = true;
 
 -- name: A9-games-in-month
 SELECT id FROM event."Games"

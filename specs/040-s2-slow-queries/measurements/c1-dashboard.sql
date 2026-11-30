@@ -1,4 +1,4 @@
--- C1: dashboard query (playerEncounterCompetitions), old (develop) vs new (PR #1052).
+-- C1: dashboard query (playerEncounterCompetitions), old (before PR #1052) vs PR #1052 (merged, the base).
 -- Copied verbatim from the resolver; :playerId replaced by a psql variable.
 
 -- name: C1-old-heavy

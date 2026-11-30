@@ -27,7 +27,7 @@ Order: indexes and pool first (largest gain, smallest change), then the rewrites
 **Project Type**: Backend monorepo (Turborepo + pnpm), internal packages
 **Performance Goals**: spec SC-001 to SC-006
 **Constraints**: GraphQL schema unchanged; same answers as today except named bug fixes; indexes without table locks; total connections below `max_connections` (100)
-**Scale/Scope**: about 15 indexes, one pool setting, 4 query rewrites, 4 N+1 areas, 11 worker items
+**Scale/Scope**: about 15 indexes, one pool setting, 4 query rewrites, 5 N+1 areas, 10 worker items
 
 ## Constitution Check
 
@@ -41,7 +41,7 @@ Order: indexes and pool first (largest gain, smallest change), then the rewrites
 | IV. Resolver test discipline | Rewrites get co-located specs with mocked statics and SQL-shape assertions; DataLoaders get unit tests | ✅ Pass |
 | V. Frontend in a separate repository | No frontend code | ✅ Pass |
 | Stack constraints | No new libraries. The conditional C5 would add the `pg_trgm` extension (PostgreSQL contrib) | ✅ Pass (C5 decided separately) |
-| Workflow | Branches off `feat/refactor` per team decision; PR #1052 targets `develop` | ✅ Pass (documented exception) |
+| Workflow | Branches off `feat/refactor` per team decision; PR #1052 went through `develop` and is merged into `feat/refactor` | ✅ Pass (documented exception) |
 
 ## Project Structure
 
@@ -62,7 +62,7 @@ specs/040-s2-slow-queries/
 database/migrations/                                  # A: index migration
 packages/backend-database/src/models/                 # A: @Index decorators; E1: RankingPlace hook
 packages/backend-database/src/provider/config.ts      # P1: pool settings
-packages/backend-database/src/queries/latest-ranking-places.ts   # C2 (after S3 merges)
+packages/backend-database/src/queries/latest-ranking-places.ts   # C2 (added by S3)
 packages/backend-graphql/src/resolvers/               # C3, C4, C5, B1–B4
 packages/backend-graphql/src/loaders/                 # B: DataLoaders
 packages/backend-authorization/src/decorators/        # A1 (index only, no code change)
@@ -73,9 +73,9 @@ packages/backend-ranking/, packages/backend-belgium/  # E2–E4
 
 ## Dependencies between tickets
 
-- **C2** changes `findLatestRankingPlaces`, which arrives with the S3 stack (PR #1180). C2 starts after that merges into `feat/refactor`.
-- **C1**: PR #1052 merges into `develop`, then `develop` into `feat/refactor` through a PR, as before. That is the base; the C1 rewrite in S2 starts after it and may drop `games_completed_competition_idx`, which the rewrite no longer needs.
-- **A** goes first: several B and D items need an index from A to pay off.
+- **C2** changes `findLatestRankingPlaces`, which came with the S3 stack (PR #1180, merged into `feat/refactor` on 2026-11-26).
+- **C1** builds on PR #1052, which is merged into `feat/refactor` (via #1183). Its measured gain needs the A5 indexes, so it comes after the index migration. The rewrite may drop `games_completed_competition_idx`, which it no longer needs.
+- **A** goes first: C1 and several B and D items need an index from A to pay off.
 - **P1** is independent.
 
 ## Connection pool sizing (P1)
@@ -90,6 +90,8 @@ Each service runs one instance on Render. During a deploy the old and the new in
 | Places worker | 5 | 0 | 60 s |
 | Points worker | 5 | 0 | 60 s |
 | **Total** | **40** (80 during a deploy overlap) | | |
+
+That leaves about 2 connections to spare during an overlap (100 − 3 − 15 = 82). The margin is small on purpose: the pools rarely fill up, and an overlap lasts seconds. A second instance of any service, or a new worker, needs this table recalculated first.
 
 ## Open questions
 

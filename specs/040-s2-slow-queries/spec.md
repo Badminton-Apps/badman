@@ -46,7 +46,7 @@ Badman runs on one small PostgreSQL 16 server (4 GB of data, 256 MB `shared_buff
 | `event."EncounterChangeDates"` | 13k | 3.4M | 39 billion | `encounterChangeId` |
 | `public."TeamPlayerMemberships"` | 24k | 134k | 2.8 billion | `teamId` |
 
-**Duplicate indexes** (they cost time on every write): `Players` has `players_id` (same as the primary key) and `players_slug` (same as `Players_slug_key`). `RankingLastPlaces` has two indexes on `(playerId, systemId)`. On `RankingPlaces` (4.8M rows, 2 GB), `ranking_index (playerId, systemId)` is a prefix of `places_system_index`.
+**Duplicate indexes** (they cost time on every write): `Players` has `players_id` (same as the primary key) and `players_slug` (same as `Players_slug_key`). No foreign key depends on either: all foreign keys to `Players` use `Players_pkey`. `RankingLastPlaces` has two unique indexes on `(playerId, systemId)`: `lastPlaces_unique_constraint`, which backs a UNIQUE constraint and stays, and `lastPlaces_ranking_index`, a plain unique index, which goes. On `RankingPlaces` (4.8M rows, 2 GB), `ranking_index (playerId, systemId)` is a prefix of `places_system_index (playerId, systemId, rankingDate)`. The model decorators describe `ranking_index` as `(rankingDate, playerId, systemId)`; production has `(playerId, systemId)` (checked on the copy).
 
 ## Measurement method
 
@@ -75,7 +75,7 @@ The tables above are read in full millions of times. Adding the missing indexes 
 **Acceptance Scenarios**:
 
 1. **Given** the copy without the new indexes, **When** a lookup by `Entries.teamId`, `Standings.entryId`, `Players.sub`, `Notifications.sendToId`, `EncounterCompetitions.drawId` (and the others in the table) runs, **Then** the plan shows a sequential scan and the before time is recorded.
-2. **Given** the migration has run, **When** the same lookups run, **Then** each uses an index and reads at least 90% fewer pages.
+2. **Given** the migration has run, **When** the same lookups run, **Then** each uses an index. A lookup that returns a few rows reads at least 90% fewer pages. A lookup that returns many rows (a club's members, a month of games or ranking points) reads little more than the pages that hold those rows.
 3. **Given** production, **When** the migration runs, **Then** every index is created with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, so no table is locked, and dropped indexes use `DROP INDEX CONCURRENTLY IF EXISTS`.
 
 ---
@@ -99,7 +99,7 @@ Today the API opens a new connection for many requests (73 ms each) and never us
 
 These queries are slow because of how they are written, not because an index is missing:
 
-- **Dashboard** (`playerEncounterCompetitions`): rewritten to a CTE with UNION branches in PR #1052 (BAD-356), which passed the same-answers check and is merged into `develop` and `feat/refactor` as the base. S2 then replaces its query with a version that collects the player's own encounters first and checks "8 completed games" only for those (research C1: 911/302 ms → 3.6/0.3 ms), and reviews the indexes it added.
+- **Dashboard** (`playerEncounterCompetitions`): rewritten to a CTE with UNION branches in PR #1052 (BAD-356), which passed the same-answers check and is merged into `develop` and `feat/refactor` as the base. S2 then replaces its query with a version that collects the player's own encounters first and checks "8 completed games" only for those, and reviews the indexes it added. Research C1: 911/302 ms → 3.6/0.3 ms with the `EncounterCompetitions` team-and-date indexes of User Story 1 (A5); without them 48/38 ms.
 - **Enrollment ranking lookup** (`GetClubTeams`, enrollment, line-up check): the newest ranking place per player at a date. `DISTINCT ON` (production) and `ROW_NUMBER()` (S3, `findLatestRankingPlaces`) both read a player's whole ranking history. A lookup that takes one row per player from the `(systemId, playerId, rankingDate DESC)` index reads only what it returns.
 - **`encounterCompetitions`**: always joins games and players, even when the filter does not need them.
 - **`averageLevel`** (sub-event average level): thousands of queries per sub-event on a cache miss; one aggregate query can do the same.
@@ -112,7 +112,7 @@ These queries are slow because of how they are written, not because an index is 
 **Acceptance Scenarios**:
 
 1. **Given** a sample of real players or clubs, **When** the old and the new query run on the copy, **Then** they return the same rows.
-2. **Given** the enrollment ranking lookup for a club's players at 10 June, **When** it runs, **Then** it reads at most a few pages per player instead of the player's full history.
+2. **Given** the enrollment ranking lookup for a club's players at the enrollment reference date (10 June today; Badminton Vlaanderen confirmed 7 May, which BAD-401 will apply), **When** it runs, **Then** it reads at most a few pages per player instead of the player's full history.
 
 ---
 
@@ -173,7 +173,7 @@ After every ranking place insert, a model hook updates `RankingLastPlaces` with 
 
 - **FR-001**: Every fix MUST come with a before and after measurement taken with the [measurement method](#measurement-method).
 - **FR-002**: A rewritten query MUST return the same rows as the old one on the copy, except for a named, documented bug fix.
-- **FR-003**: Indexes MUST be added and removed `CONCURRENTLY` with `IF [NOT] EXISTS`, in migrations with `useTransaction: false`.
+- **FR-003**: Indexes MUST be added and removed `CONCURRENTLY` with `IF [NOT] EXISTS`. These migrations do not wrap their work in a transaction (unlike the usual migration pattern), and they send one statement per `query()` call: `CONCURRENTLY` fails inside a transaction block, and a string with several statements runs as one.
 - **FR-004**: Before a migration adds an index, it MUST be checked against the production index list, so no duplicate is created.
 - **FR-005**: Connection pool settings MUST come from configuration, with defaults that keep the sum over all services below the server's `max_connections`.
 - **FR-006**: Query rewrites MUST keep working on SQLite, which the unit tests use, or fall back to a portable form there.
@@ -212,4 +212,4 @@ Also out of scope: server sizing, and creating the `pg_stat_statements` extensio
 
 - The local copy behaves like production for plan choice once the planner settings match; the after measurement in production confirms it.
 - Table sizes grow slowly; the gains hold for the next seasons.
-- S2 work goes through `feat/refactor`. PR #1052 merges into `develop` first and reaches `feat/refactor` through the usual `develop` → `feat/refactor` PR; S2 measures its gains against #1052 as the base.
+- S2 work goes through `feat/refactor`. PR #1052 is merged into `develop` and reached `feat/refactor` through the usual `develop` → `feat/refactor` PR (#1183); S2 measures its gains against #1052 as the base.

@@ -15,15 +15,17 @@ Measured with `measurements/group-a.sql` (one lookup per filter, the largest tea
 | ID | Table and columns | Used by | Evidence | Before | After |
 | --- | --- | --- | --- | --- | --- |
 | A1 | `public."Players" (sub)` | `PermGuard`: user lookup on every authenticated request (`backend-authorization/src/decorators/auth.decorator.ts`) | P: 9.1M sequential scans, 404 billion rows read | 6.7 ms, 1,430 pages | 0.02 ms, 3 pages |
-| A2 | `personal."Notifications" ("sendToId") WHERE read = false` | `GetNotifications`, polled every 30 s | S: 443k requests; P: 4.0M sequential scans | 2.9 ms, 1,056 pages | 0.12 ms, 91 pages |
+| A2 | `personal."Notifications" ("sendToId") WHERE read = false` | `GetNotifications`, polled every 30 s; also `markAllNotificationsAsRead` (`read <> true`, which the planner treats as `read = false` because `read` is not nullable) | S: 443k requests; P: 4.0M sequential scans | 2.9 ms, 1,056 pages | 0.12 ms, 91 pages |
 | A3 | `event."Entries" ("teamId")`, `("drawId")`, `("subEventId")` | team entry, draw and sub-event entries, line-up check, enrollment, standings loader, sync | P: 8.0M sequential scans, 1.07 trillion rows read | 27–29 ms, 5,424 pages (each filter) | 0.01–0.05 ms, 4–11 pages |
 | A4 | `event."Standings" ("entryId")` | `entry.standing`, sync | P: 4.0M sequential scans, 755 billion rows read | 26 ms, 4,928 pages | 0.02 ms, 4 pages |
 | A5 | `event."EncounterCompetitions" ("drawId")`, `("homeTeamId", date)`, `("awayTeamId", date)` | calendars, draw encounters, change-request checks, sync per draw | P: 2.4M sequential scans, 180 billion rows read | 4.7–4.9 ms, 1,697 pages | 0.04–0.06 ms, 14–46 pages |
 | A6 | `personal."Assemblies" ("encounterId")` | encounter assemblies, game generation in sync | P: 12.0M sequential scans, 110 billion rows read | 0.9 ms, 1,216 pages | 0.02 ms, 3 pages |
 | A7 | `event."EncounterChanges" ("encounterId")`, `event."EncounterChangeDates" ("encounterChangeId")` | encounter change state on every encounter in a list | P: 3.4M sequential scans on change dates | 0.3–0.6 ms, 62–181 pages | 0.02–0.03 ms, 3–7 pages |
-| A8 | `public."TeamPlayerMemberships" ("teamId")`, `public."ClubPlayerMemberships" ("clubId")` | team players, club players | P: 134k / 13.6k sequential scans; existing indexes start with `playerId` | team 0.35 ms, 283 pages; club 2.6 ms, 5,032 pages | team 0.09 ms, 150 pages; club 1.8 ms, 4,698 pages |
+| A8 | `public."TeamPlayerMemberships" ("teamId")`, `public."ClubPlayerMemberships" ("clubId")` | team players, club players | P: 134k / 13.6k sequential scans; existing indexes start with `playerId` | team 0.49 ms, 147 pages (34 rows); club 0.85 ms, 480 pages (1,138 rows) | team 0.14 ms, 14 pages; club 0.31 ms, 146 pages |
 | A9 | `event."Games" ("playedAt")`, `ranking."RankingPoints" ("systemId", "rankingDate")` | ranking recalculation per period (workers) | A; P: `Games` 320 sequential scans, 175M rows read | games 45 ms, 19,292 pages; points 57 ms, 8,274 pages | games 3.2 ms, 6,778 pages; points 4.1 ms, 2,922 pages |
-| A10 | Drop `players_id`, `players_slug`, one of the two `RankingLastPlaces (playerId, systemId)` indexes; decide on `RankingPlaces.ranking_index` after measuring | every write to these tables | P: index list and usage | | |
+| A10 | Drop `players_id` and `players_slug` (no foreign key depends on them; all use `Players_pkey`) and `lastPlaces_ranking_index` (keep `lastPlaces_unique_constraint`, the UNIQUE constraint that E1's upsert needs as its conflict target). Decide on `RankingPlaces.ranking_index (playerId, systemId)` after measuring its usage | every write to these tables | P: index list and usage; checked on the copy | | |
+
+A8 measures the membership lookup on its own. A first version joined `Players`, whose rows dominated the pages and hid the effect of the index. A club lookup returns over a thousand memberships, and A9 a month of games or points, so those read the pages that hold their rows; their gain is in time (3 to 14 times faster), not a 90% page drop.
 
 ### Connection pool (User Story 2)
 
@@ -31,13 +33,13 @@ Measured with `measurements/group-a.sql` (one lookup per filter, the largest tea
 | --- | --- | --- | --- | --- |
 | P1 | Configure the Sequelize pool (`max`, `min`, `idle`, `acquire`) from config; today it uses the defaults (max 5, min 0, idle 10 s) | S: 103k new connections at 73 ms each; per-row lookups of 20–27 ms on primary keys suggest queueing | 3 bursts of 20 requests × 15 lookups: 15 new connections, request p50 154 ms, wait for a connection p95 103 ms | max 15, min 2, idle 60 s: 14 new connections (first burst only), request p50 58 ms, wait p95 4 ms |
 
-`measurements/pool.js` simulates bursts of API requests with 12 s of quiet in between (longer than the default idle timeout). With the defaults the pool closes its connections between bursts and every burst opens five new ones; requests queue for those five. Locally a new connection costs a few milliseconds; in production it costs 73 ms (SSL), so the gain there is larger than measured here. The pool size per service depends on the number of instances on Render (open question in the plan).
+`measurements/pool.js` simulates bursts of API requests with 12 s of quiet in between (longer than the default idle timeout). With the defaults the pool closes its connections between bursts and every burst opens five new ones; requests queue for those five. Locally a new connection costs a few milliseconds; in production it costs 73 ms (SSL), so the gain there is larger than measured here. Each service runs one instance on Render; the pool sizes per service are in the plan.
 
 ### Group C: query rewrites (User Story 3)
 
 | ID | Query | Evidence | Fix | Before | After |
 | --- | --- | --- | --- | --- | --- |
-| C1 | `playerEncounterCompetitions` (dashboard) | S: 10.6k requests, 2.8 s average, 4.4 s p95 | PR #1052, or the variant below | 2,830 ms (heavy), 2,776 ms (median) | PR #1052: 911 / 302 ms; variant: 3.6 / 0.3 ms (see below) |
+| C1 | `playerEncounterCompetitions` (dashboard) | S: 10.6k requests, 2.8 s average, 4.4 s p95 | PR #1052 is the base (merged); S2 replaces its query with the variant below | 2,830 ms (heavy), 2,776 ms (median) | PR #1052: 911 / 302 ms; variant: 3.6 / 0.3 ms with A5 (see below) |
 | C2 | Enrollment ranking lookup (`DISTINCT ON` in production, `findLatestRankingPlaces` after S3) | S: 1–2 s per call inside `GetClubTeams` (7.8k requests, 1.5 s average) | One indexed top-1 lookup per player (`LATERAL ... LIMIT 1`) instead of reading full histories | 102 players: 59 ms, 26,620 pages (S3: 57 ms, same pages) | 0.5 ms, 511 pages (portable form: 1.3 ms, 1,737 pages) |
 | C3 | `encounterCompetitions` resolver | A: always joins games and game players; OR across joined tables | Join games and players only when the filter needs them; player branch as `id IN (subquery)` | | |
 | C4 | `subEventCompetitions.averageLevel` | A: one query per draw, encounter, game and player on a cache miss | One aggregate query plus one ranking query | | |
@@ -51,18 +53,20 @@ Measured with `measurements/group-a.sql` (one lookup per filter, the largest tea
 | B2 | Player rankings in club and team lists (`player.resolver.ts` `rankingPlaces`, `rankingLastPlaces`, `teams`; `PlayerTeamResolver` skips the existing loader) | A; S: `GetClubTeams`, `GetPlayerInfo` | Batch by player ids | | |
 | B3 | `Player.getCurrentRanking` per player in assembly fields | A | Batch lookup; the sort bug is a separate ticket | | |
 | B4 | `PlayerGames`: games, then players and ranking points per game | A | Same loaders as B1 | | |
+| B5 | `RankingSystem` fetched again for every request and field (`ValidateTeamFormation`, `GetRankingSystem`, `GetClubTeams`) | S: 69k identical lookups | Fetch it once per request (request-scoped loader); a longer cache in the process only with invalidation when a system is updated | | |
 
 ### Group D: sync worker (User Story 5)
 
 | ID | Where | Evidence | Fix | Before | After |
 | --- | --- | --- | --- | --- | --- |
 | D1 | `runParallel` (`packages/utils/src/lib/run-parallel.ts`) receives promises that already run, so it limits nothing | A (confirmed in code) | Take functions, limit with a fixed concurrency | | |
-| D2 | Game generation runs for every encounter on every sync and rewrites game players | A; S: 73k single-row inserts into `GamePlayerMemberships` | Only when games are missing or the assembly changed; batch the ranking lookups | | |
+| D2 | Game generation runs for every encounter on every sync and rewrites game players | A; S (API side): 73k single-row inserts into `GamePlayerMemberships`, most from `CreateTeamFormation` (`createAssembly`), the rest from `GenerateEncounterGames` | Only when games are missing or the assembly changed; batch the ranking lookups | | |
 | D3 | Game points are recalculated for every game of the event on every sync, one row at a time | A | Only changed games; `bulkCreate` with `updateOnDuplicate` | | |
 | D4 | Game players' ranking lookups run before the "already has a winner" check | A | Check first; one lookup per encounter | | |
 | D5 | Game hooks recompute the encounter score once per game | A | Recompute once per encounter | | |
 | D6 | One transaction per event, including HTTP calls to Visual | A | Fetch first, write in short transactions | | |
-| D7 | `RankingSystem` fetched per row | S: 69k identical lookups | Cache per job | | |
+
+The game generation service (`@badman/backend-encounter-games`) is shared by the sync worker and the API. The workers send no traces, so the Sentry numbers for D2 come from the API mutations; the same fix lowers the cost in both. The `RankingSystem` lookups Sentry shows (first listed here as D7) all come from API operations, so they moved to B5.
 
 ### Group E: ranking workers (User Story 6)
 
@@ -94,6 +98,8 @@ PR #1052 still starts its game-player branch from all ~70k completed encounters 
 
 Measured with `measurements/c2-ranking-lookup.sql`: the 102 players of the club with the most teams in the newest season, primary system, on or before 10 June 2026.
 
+The production row uses today's bound (`<= 10 June 00:00` in Brussels); the other rows use the S3 bound (all of 10 June in Brussels). Publications are stored at midnight, so both bounds pick the same places (checked for S3 in PR #1180), and the timings compare like for like. Badminton Vlaanderen has since confirmed 7 May as the enrollment reference date (BAD-401). That changes the date, not the shape of the lookup or its gain.
+
 | Version | Time | Pages |
 | --- | --- | --- |
 | Production (`DISTINCT ON`) | 59 ms | 26,620 |
@@ -101,7 +107,7 @@ Measured with `measurements/c2-ranking-lookup.sql`: the 102 players of the club 
 | `LATERAL ... ORDER BY "rankingDate" DESC LIMIT 1` per player | 0.5 ms | 511 |
 | Portable form (correlated subquery per player; also runs on SQLite) | 1.3 ms | 1,737 |
 
-`DISTINCT ON` and `ROW_NUMBER` read every place of every player before the date (26k pages, 208 MB). On the production server that does not fit next to everything else in 256 MB of shared buffers, so it comes from disk, which explains the 1–2 s in Sentry against 59 ms on a warm laptop. The per-player top-1 reads only the rows it returns.
+`DISTINCT ON` and `ROW_NUMBER` read every place of every player before the date (26k pages, 208 MB). Hypothesis, to confirm with the production measurement after deploy: on the production server that does not stay cached next to everything else in 256 MB of shared buffers (plus whatever the OS page cache holds), so much of it comes from disk, which would explain the 1–2 s in Sentry against 59 ms on a warm laptop. The per-player top-1 reads only the rows it returns.
 
 **Same answers**: for the 12,751 players of the 30 largest clubs, the `LATERAL` form returns exactly the same rows as `ROW_NUMBER`. A player has at most one place per date per system, so there are no ties.
 

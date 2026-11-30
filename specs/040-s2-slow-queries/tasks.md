@@ -16,15 +16,15 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 ## Phase 2: Base
 
-- [ ] T007 Merge PR #1052 into `develop`, then `develop` into `feat/refactor` through a PR
+- [x] T007 Merge PR #1052 into `develop`, then `develop` into `feat/refactor` through a PR (#1183)
 
 ## Phase 3: Indexes (US1, group A)
 
 - [ ] T008 [US1] Check every index in research.md group A against the production index list (snapshot 2026-11-25) and against PR #1052's indexes
-- [ ] T009 [US1] Migration database/migrations/<date>-add_s2_missing_indexes.js: the indexes of measurements/group-a-indexes.sql with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, `useTransaction: false`, and a `down` that drops them `CONCURRENTLY`
+- [ ] T009 [US1] Migration database/migrations/<date>-add_s2_missing_indexes.js: the indexes of measurements/group-a-indexes.sql with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, and a `down` that drops them `CONCURRENTLY`. No transaction around the work, and one statement per `queryInterface.sequelize.query()` call (FR-003)
 - [ ] T010 [US1] Check `Players.sub` for duplicates on the copy; make the index unique only if there are none
-- [ ] T011 [US1] Migration that drops the duplicate indexes (A10) `CONCURRENTLY`; measure `RankingPlaces.ranking_index` usage before deciding to drop it
-- [ ] T012 [US1] Add matching `@Index` decorators in packages/backend-database/src/models/ so `sync()` in tests builds the same indexes
+- [ ] T011 [US1] Migration that drops `players_id`, `players_slug` and `lastPlaces_ranking_index` (A10) with `DROP INDEX CONCURRENTLY IF EXISTS`, same rules as T009. Keep `lastPlaces_unique_constraint`. Measure `RankingPlaces.ranking_index` usage before deciding to drop it
+- [ ] T012 [US1] Update the `@Index` decorators in packages/backend-database/src/models/ so `sync()` in tests builds the same indexes as production: add the new ones, remove those of dropped indexes, and correct `ranking_index` to `(playerId, systemId)`
 - [ ] T013 [US1] Run the migrations on the copy; rerun measurements/group-a.sql; fill the after column
 
 ## Phase 4: Connection pool (US2, P1)
@@ -37,7 +37,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 ## Phase 5: Query rewrites (US3, group C)
 
 - [ ] T018 [US3] C1: SQL-shape test, then rewrite `playerEncounterCompetitions` in packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts to collect the player's encounters first and check "8 completed games" per candidate (research C1); same-answers check on the copy; decide whether to drop `games_completed_competition_idx`
-- [ ] T019 [US3] C2 (after the S3 stack merges): test, then make `findLatestRankingPlaces` in packages/backend-database/src/queries/latest-ranking-places.ts use one top-1 lookup per player (`LATERAL` on Postgres, the portable form on SQLite); same-answers check on the copy
+- [ ] T019 [US3] C2: test, then make `findLatestRankingPlaces` in packages/backend-database/src/queries/latest-ranking-places.ts use one top-1 lookup per player (`LATERAL` on Postgres, the portable form on SQLite); same-answers check on the copy
 - [ ] T020 [US3] C3: tests, then join games and players in `encounterCompetitions` only when the filter needs them; measure
 - [ ] T021 [US3] C4: test, then replace the nested lookups in `averageLevel` (packages/backend-graphql/src/resolvers/event/competition/subevent.resolver.ts) with one aggregate query; same-answers check
 - [ ] T022 [US3] C5 (conditional, after Phase 4 is in production): check the `SearchPlayer` and `Search` p95 in Sentry. Only if it is still well above 200 ms: confirm on staging that the migration user may create `pg_trgm`, add the extension and trigram indexes, measure
@@ -46,13 +46,13 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 - [ ] T023 [US4] B1: DataLoaders for location, games, game players, ranking points, latest encounter change and assemblies; tests in packages/backend-graphql/src/loaders/
 - [ ] T024 [US4] B2: batch player rankings and teams in club and team lists; make `PlayerTeamResolver` use the loader
-- [ ] T025 [US4] B3, B4: batch `getCurrentRanking` callers and `PlayerGames`
+- [ ] T025 [US4] B3, B4: batch `getCurrentRanking` callers and `PlayerGames`; B5: fetch the ranking system once per request
 - [ ] T026 [US4] Queries per request before and after on the local API; fill research.md
 
 ## Phase 7: Sync worker (US5, group D)
 
 - [ ] T027 [US5] D1: test, then make `runParallel` in packages/utils/src/lib/run-parallel.ts take functions and limit concurrency; update callers
-- [ ] T028 [US5] D2–D5: skip unchanged games and points, check the winner first, recompute encounter scores once, cache the ranking system per job
+- [ ] T028 [US5] D2–D5: skip unchanged games and points, check the winner first, recompute encounter scores once
 - [ ] T029 [US5] D6: fetch from Visual before opening the transaction; write in short transactions
 - [ ] T030 [US5] Count queries for one event sync before and after (Visual responses recorded); fill research.md
 
@@ -69,7 +69,6 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 ## Dependencies
 
-- Phase 2 before T018 (C1 builds on PR #1052).
-- T019 waits for the S3 stack (PR #1180) in `feat/refactor`.
+- Phase 3 before T018: the C1 variant's gain needs the A5 indexes.
 - Phase 3 before T026 and T030: several per-row lookups only pay off with the indexes.
 - Phase 9 after the fixes reach production.
