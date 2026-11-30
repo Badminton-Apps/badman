@@ -2,7 +2,7 @@
 -- Production today (index-calculation.service.ts), S3 findLatestRankingPlaces (ROW_NUMBER),
 -- and two variants that take one row per player from (systemId, playerId, rankingDate DESC).
 -- The production query keeps today's bound (<= 10 June 00:00 Brussels); the others use the S3
--- bound (all of 10 June in Brussels). Publications are stored at midnight, so both pick the same places.
+-- bound (all of 10 June in Brussels). Publications are stored at midnight Brussels time, so both pick the same places.
 
 -- name: C2-production-distinct-on
 SELECT DISTINCT ON ("playerId") "playerId", "single", "double", "mix"

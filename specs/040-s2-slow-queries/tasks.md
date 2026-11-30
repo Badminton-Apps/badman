@@ -12,7 +12,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [x] T003 Restore the production copy locally with production's planner settings; measurement scripts in specs/040-s2-slow-queries/measurements/
 - [x] T004 Same-answers check and speed of PR #1052 (C1) in research.md
 - [x] T005 Before and after for group A, C2 and P1 in research.md
-- [ ] T006 Before measurements for B1–B4 (queries per GraphQL request on the local API against the copy) in research.md
+- [ ] T006 Before measurements for B1–B5 (queries per GraphQL request on the local API against the copy) in research.md
 
 ## Phase 2: Base
 
@@ -23,8 +23,8 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [ ] T008 [US1] Check every index in research.md group A against the production index list (snapshot 2026-11-25) and against PR #1052's indexes
 - [ ] T009 [US1] Migration database/migrations/<date>-add_s2_missing_indexes.js: the indexes of measurements/group-a-indexes.sql with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, and a `down` that drops them `CONCURRENTLY`. No transaction around the work, and one statement per `queryInterface.sequelize.query()` call (FR-003)
 - [ ] T010 [US1] Check `Players.sub` for duplicates on the copy; make the index unique only if there are none
-- [ ] T011 [US1] Migration that drops `players_id`, `players_slug` and `lastPlaces_ranking_index` (A10) with `DROP INDEX CONCURRENTLY IF EXISTS`, same rules as T009. Keep `lastPlaces_unique_constraint`. Measure `RankingPlaces.ranking_index` usage before deciding to drop it
-- [ ] T012 [US1] Update the `@Index` decorators in packages/backend-database/src/models/ so `sync()` in tests builds the same indexes as production: add the new ones, remove those of dropped indexes, and correct `ranking_index` to `(playerId, systemId)`
+- [ ] T011 [US1] Migration that drops `players_id`, `players_slug` and `lastPlaces_ranking_index` (A10) with `DROP INDEX CONCURRENTLY IF EXISTS`, same rules as T009. Keep `lastPlaces_unique_constraint`. Also drop `RankingPlaces.ranking_index` (research A10)
+- [ ] T012 [US1] Update the `@Index` decorators in packages/backend-database/src/models/ for the indexes S2 adds or drops, so `sync()` in tests matches production for those: add the new ones and remove the decorators of dropped indexes (`lastPlaces_ranking_index`, `ranking_index`)
 - [ ] T013 [US1] Run the migrations on the copy; rerun measurements/group-a.sql; fill the after column
 
 ## Phase 4: Connection pool (US2, P1)
@@ -46,13 +46,13 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 - [ ] T023 [US4] B1: DataLoaders for location, games, game players, ranking points, latest encounter change and assemblies; tests in packages/backend-graphql/src/loaders/
 - [ ] T024 [US4] B2: batch player rankings and teams in club and team lists; make `PlayerTeamResolver` use the loader
-- [ ] T025 [US4] B3, B4: batch `getCurrentRanking` callers and `PlayerGames`; B5: fetch the ranking system once per request
+- [ ] T025 [US4] B3, B4: batch `getCurrentRanking` callers and `PlayerGames`; B5: route the direct `RankingSystem.findOne`/`findByPk` callers through `RankingSystemService`
 - [ ] T026 [US4] Queries per request before and after on the local API; fill research.md
 
 ## Phase 7: Sync worker (US5, group D)
 
 - [ ] T027 [US5] D1: test, then make `runParallel` in packages/utils/src/lib/run-parallel.ts take functions and limit concurrency; update callers
-- [ ] T028 [US5] D2–D5: skip unchanged games and points, check the winner first, recompute encounter scores once
+- [ ] T028 [US5] D2–D5: rewrite only changed game-player slots with one ranking lookup and `bulkCreate`, skip unchanged games and points, check the winner first, recompute encounter scores once. D2 also changes `createAssembly` and `generateEncounterGames`; test those too
 - [ ] T029 [US5] D6: fetch from Visual before opening the transaction; write in short transactions
 - [ ] T030 [US5] Count queries for one event sync before and after (Visual responses recorded); fill research.md
 

@@ -7,7 +7,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 QUERIES="$1"; RUNS="${2:-5}"
 # The first run warms the cache and is left out of the median, so at least two are needed.
-if [ "$RUNS" -lt 2 ]; then echo "runs must be at least 2" >&2; exit 1; fi
+[[ "$RUNS" =~ ^[0-9]+$ ]] && (( RUNS >= 2 )) || { echo "runs must be a number >= 2" >&2; exit 1; }
 PSQL="${PSQL:-docker exec -i badman-next-postgres-1 psql -U badman -d badman_prod_copy}"
 
 awk '/^-- name: /{name=$3; next} name{blocks[name]=blocks[name] $0 "\n"; if(!(name in seen)){order[++n]=name; seen[name]=1}}

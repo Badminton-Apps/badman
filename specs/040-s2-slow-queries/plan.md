@@ -27,7 +27,7 @@ Order: indexes and pool first (largest gain, smallest change), then the rewrites
 **Project Type**: Backend monorepo (Turborepo + pnpm), internal packages
 **Performance Goals**: spec SC-001 to SC-006
 **Constraints**: GraphQL schema unchanged; same answers as today except named bug fixes; indexes without table locks; total connections below `max_connections` (100)
-**Scale/Scope**: about 15 indexes, one pool setting, 4 query rewrites, 5 N+1 areas, 10 worker items
+**Scale/Scope**: 16 indexes, one pool setting, 4 query rewrites, 5 N+1 areas, 10 worker items
 
 ## Constitution Check
 
@@ -63,11 +63,13 @@ database/migrations/                                  # A: index migration
 packages/backend-database/src/models/                 # A: @Index decorators; E1: RankingPlace hook
 packages/backend-database/src/provider/config.ts      # P1: pool settings
 packages/backend-database/src/queries/latest-ranking-places.ts   # C2 (added by S3)
-packages/backend-graphql/src/resolvers/               # C3, C4, C5, B1–B4
+packages/backend-graphql/src/resolvers/               # C3, C4, C5, B1–B5
+packages/backend-ranking/src/services/system/         # B5: RankingSystemService
 packages/backend-graphql/src/loaders/                 # B: DataLoaders
 packages/backend-authorization/src/decorators/        # A1 (index only, no code change)
 packages/utils/src/lib/run-parallel.ts                # D1
-apps/worker/sync/src/app/processors/                  # D2–D7
+apps/worker/sync/src/app/processors/                  # D3–D6
+packages/backend-competition/encounter-games/         # D2 (shared with the API)
 packages/backend-ranking/, packages/backend-belgium/  # E2–E4
 ```
 
