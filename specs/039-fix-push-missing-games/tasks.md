@@ -152,10 +152,10 @@
 **Independent Test**: As a user without any role on the encounter, change the players of a game and submit: the game keeps its previous players and a message names the team and the reason.
 
 - [ ] T043 [US6] Create a Linear issue for the frontend companion linking `specs/039-fix-push-missing-games/contracts/create-assembly.md` (section "Frontend"), and a branch in `badman-frontend` per that repository's conventions
-- [ ] T044 [P] [US6] In `badman-frontend/components/encounters/components/Games/components/GameDialog/components/PlayerSelection/PlayerSelection.utils.ts`: make `updateTeamFormation` return the failure reason (error code) instead of only `false`, and make `updateTeamPlayers` propagate it
-- [ ] T045 [US6] In `badman-frontend/components/encounters/components/Games/components/GameDialog/GameDialog.tsx`: make `flushLocalPlayerUpdatesAndUpdateTeamFormations` report which team's save failed; in `onSubmit` do not call `updateExistingGame` in that case, reset the local players to `game.homePlayers` / `game.awayPlayers`, and show a message for `ENCOUNTER_NOT_STARTED`, `RESULT_EDIT_WINDOW_CLOSED` or no permission (depends on T044)
-- [ ] T046 [P] [US6] Add the three messages to the frontend translations following that repository's translation workflow
-- [ ] T047 [US6] Extend `badman-frontend/components/encounters/components/Games/components/GameDialog/__tests__/GameDialog.submit.test.tsx`: refused home save, refused away save, one of two refused, scores-only change makes no `createAssembly` call
+- [x] T044 [P] [US6] In `badman-frontend/components/encounters/components/Games/components/GameDialog/components/PlayerSelection/PlayerSelection.utils.ts`: make `updateTeamFormation` return the failure reason (error code) instead of only `false`, and make `updateTeamPlayers` propagate it
+- [x] T045 [US6] In `badman-frontend/components/encounters/components/Games/components/GameDialog/GameDialog.tsx`: make `flushLocalPlayerUpdatesAndUpdateTeamFormations` report which team's save failed; in `onSubmit` do not call `updateExistingGame` in that case, reset the local players to `game.homePlayers` / `game.awayPlayers`, and show a message for `ENCOUNTER_NOT_STARTED`, `RESULT_EDIT_WINDOW_CLOSED` or no permission (depends on T044)
+- [x] T046 [P] [US6] Add the message keys (five, including `errorUpdatingPlayers`) to the backend translations in `packages/backend-translate/assets/i18n/{en,nl_BE,fr_BE}/all.json` via translation-manager (the frontend pulls them from the backend; `i18n.generated.ts` is regenerated when the API boots)
+- [x] T047 [US6] Extend `badman-frontend/components/encounters/components/Games/components/GameDialog/__tests__/GameDialog.submit.test.tsx`: refused home save, refused away save, one of two refused, scores-only change makes no `createAssembly` call
 
 **Checkpoint**: Even when a line-up save is refused, game and line-up stay in step.
 
