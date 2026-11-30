@@ -24,6 +24,7 @@ Missing games distort ranking points, lead to questions and complaints from play
 - Q: Which encounters does the one-off repair cover? → A: Every encounter of the current season that was pushed with played games missing, determined when the repair runs (41 on 30 November, of which 32 since the release).
 - Q: Who is informed when a push cannot enter all played games? → A: The dev team only, in the same way as other failed pushes today; the message names the encounter, the game and the cause.
 - Q: Does the federation need to approve Badman completing partial results on Toernooi.nl? → A: Yes, before the one-off repair run; the completing behaviour itself ships with the fix.
+- Q: May a missing game be completed on a neighbouring row when its own row already holds another of Badman's games? → A: No; comparison is strictly row by row, and such encounters (9 known) are skipped and reported for manual completion.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -142,6 +143,7 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - The game leader of an encounter is replaced during the encounter: only the current game leader may save line-ups on that ground.
 - A game leader saves a line-up that would be invalid under the line-up rules (for example a player in too many games): handled as today; this feature only changes who may save, not what may be saved.
 - A line-up save succeeds but the game save then fails: the form reports that the game was not saved; the line-up keeps the new players and saving the game again brings both in step.
+- A game that Badman pushed earlier sits on a different row on Toernooi.nl than the row of its game number (known for 9 encounters): this counts as a difference, so nothing is changed and the encounter is reported as skipped for manual completion.
 - During a repair, a game on Toernooi.nl has players but no score: treated as different from Badman unless Badman also has no score for it; when different, nothing is changed.
 
 ## Requirements *(mandatory)*
@@ -156,8 +158,8 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - **FR-005a**: A push that finally fails under FR-004 MUST be reported to the dev team only, through the existing failed-push notification, naming the encounter, the game and the cause. Game leaders, clubs and the federation are not notified automatically.
 - **FR-006**: A push abandoned under FR-004 MUST NOT mark the encounter as synchronised and MUST remain eligible for the existing automatic retries.
 - **FR-007**: The record of a successful push MUST list exactly the games that were entered on Toernooi.nl in that push.
-- **FR-008**: When Toernooi.nl already holds games for the encounter, the system MUST compare each of them with the same game in Badman on players and set scores before changing anything.
-- **FR-009**: When every game already on Toernooi.nl is identical to Badman, the system MUST enter only the games that are empty on Toernooi.nl and MUST NOT clear or modify the games already present.
+- **FR-008**: When Toernooi.nl already holds games for the encounter, the system MUST compare each of them, row by row, with the game that has that row's game number in Badman, on players and set scores, before changing anything. A game found on another row than its own counts as a difference.
+- **FR-009**: When every game already on Toernooi.nl is identical to Badman, the system MUST enter only the games that are empty on Toernooi.nl, each on the row of its own game number, and MUST NOT clear or modify the games already present.
 - **FR-010**: When any game already on Toernooi.nl differs from Badman, or a team result was entered without individual games, the system MUST NOT change anything on Toernooi.nl and MUST record the push as skipped because a result is present, as it does today.
 - **FR-011**: When the result on Toernooi.nl is already complete and identical to Badman, the system MUST record the encounter as synchronised without changing Toernooi.nl.
 - **FR-012**: The record of a push that completed an existing result MUST state which games were already present and which were added.
@@ -188,7 +190,7 @@ When a game leader saves a game with changed players and the line-up cannot be s
 
 - **SC-001**: From the day the fix is live, no encounter is recorded as successfully pushed while a played game is missing on Toernooi.nl (measured weekly with the comparison used in the bug assessment; target 0, against 15 to 17 per week now).
 - **SC-002**: All affected encounters of the current season (41 on 30 November) are either complete on Toernooi.nl or individually reported as skipped with a reason within one working day after the federation approved the repair run.
-- **SC-003**: Of the games missing on Toernooi.nl at the time of the repair (54 from the 32 encounters since the release, plus those of the earlier cases), at least 95% are completed by Badman without manual entry by the federation.
+- **SC-003**: Every affected encounter in which the games already on Toernooi.nl are on their own rows and identical to Badman is completed in full by Badman without manual entry. The encounters that are skipped (at least 9 are known in advance) are reported individually to the federation.
 - **SC-004**: No game that was already on Toernooi.nl before a push is modified by that push (0 cases, verifiable from the push records).
 - **SC-005**: Every push that could not enter all played games is visible as a failed push naming the game, within the same time frame in which other failed pushes are reported today.
 - **SC-006**: The share of finished encounters that reach Toernooi.nl complete on the first push does not drop below the pre-release level (99% or higher).
