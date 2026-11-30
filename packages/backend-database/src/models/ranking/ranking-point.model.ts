@@ -24,6 +24,8 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "ranking",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "ranking_points_system_date_idx", fields: ["systemId", "rankingDate"] }],
 })
 @ObjectType({ description: "A RankingPoint" })
 export class RankingPoint extends Model {
