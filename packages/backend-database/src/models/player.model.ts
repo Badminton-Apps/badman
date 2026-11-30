@@ -58,8 +58,6 @@ import { Team } from "./team.model";
 @Table({
   timestamps: true,
   schema: "public",
-  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
-  indexes: [{ name: "players_sub_idx", fields: ["sub"], where: { sub: { [Op.ne]: null } } }],
 })
 @ObjectType("Player", { description: "A player is also a logged in user" })
 export class Player extends Model<InferAttributes<Player>, InferCreationAttributes<Player>> {
@@ -92,6 +90,8 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.DATE)
   birthDate?: Date;
 
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index({ name: "players_sub_idx", where: { sub: { [Op.ne]: null } } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   sub?: string;

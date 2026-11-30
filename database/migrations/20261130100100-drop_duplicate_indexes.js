@@ -38,6 +38,8 @@ const DROPPED = [
 
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
+  // Documentation only, like the earlier index migrations: sequelize-cli never
+  // wraps a migration in a transaction.
   useTransaction: false,
 
   up: async (queryInterface) => {

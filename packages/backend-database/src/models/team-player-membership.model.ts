@@ -20,8 +20,6 @@ import { Team } from "./team.model";
 
 @Table({
   schema: "public",
-  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
-  indexes: [{ name: "team_player_memberships_team_idx", fields: ["teamId"] }],
 })
 @ObjectType()
 export class TeamPlayerMembership extends Model {
@@ -46,6 +44,8 @@ export class TeamPlayerMembership extends Model {
   @ForeignKey(() => Team)
   @AllowNull(false)
   @Index("player_team_index")
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index("team_player_memberships_team_idx")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   teamId?: string;

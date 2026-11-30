@@ -12,16 +12,17 @@ type Expected = {
   name: string;
   table: string;
   columns: string[];
-  partial?: boolean;
+  /** The partial index condition as SQLite stores it. */
+  where?: string;
 };
 
 const ADDED: Expected[] = [
-  { name: "players_sub_idx", table: "Players", columns: ["sub"], partial: true },
+  { name: "players_sub_idx", table: "Players", columns: ["sub"], where: "`sub` IS NOT NULL" },
   {
     name: "notifications_unread_send_to_idx",
     table: "Notifications",
     columns: ["sendToId"],
-    partial: true,
+    where: "`read` = 0",
   },
   { name: "entries_team_idx", table: "Entries", columns: ["teamId"] },
   { name: "entries_draw_idx", table: "Entries", columns: ["drawId"] },
@@ -67,7 +68,22 @@ const ADDED: Expected[] = [
   },
 ];
 
-const DROPPED = ["players_id", "players_slug", "lastPlaces_ranking_index", "ranking_index"];
+const DROPPED = ["lastPlaces_ranking_index", "ranking_index"];
+
+/**
+ * Indexes the same tables already had through `@Index` decorators. `@Table({
+ * indexes })` replaces a model's decorator indexes instead of adding to them, so
+ * these guard against losing one when an index is declared there.
+ */
+const KEPT = [
+  "players_first_name",
+  "players_last_name",
+  "players_member_id",
+  "game_parent_index",
+  "player_team_index",
+  "player_club_index",
+  "point_system_index",
+];
 
 describe("S2 indexes in the model declarations", () => {
   let sequelize: Sequelize;
@@ -97,16 +113,30 @@ describe("S2 indexes in the model declarations", () => {
     return rows.filter((r) => r.key === 1).map((r) => (r.desc ? `${r.name} DESC` : r.name));
   };
 
-  it.each(ADDED)("builds $name on $table", async ({ name, table, columns, partial }) => {
+  /** 0 or 1; undefined when SQLite does not list the index for the table. */
+  const uniqueFlag = async (name: string, table: string) => {
+    const rows = await sequelize.query<{ name: string; unique: number }>(
+      `PRAGMA index_list("${table}")`,
+      { type: QueryTypes.SELECT }
+    );
+    return rows.find((r) => r.name === name)?.unique;
+  };
+
+  it.each(ADDED)("builds $name on $table", async ({ name, table, columns, where }) => {
     const index = indexes.get(name);
     expect(index).toBeDefined();
     // SQLite has no schemas; Sequelize stores the table as "<schema>.<table>".
     expect(index?.table.split(".").pop()).toBe(table);
     expect(await columnsOf(name)).toEqual(columns);
-    expect(/\bWHERE\b/i.test(index?.sql ?? "")).toBe(partial ?? false);
+    expect(index?.sql?.split(/\bWHERE\b/)[1]?.trim()).toBe(where);
+    expect(await uniqueFlag(name, index?.table ?? "")).toBe(0);
   });
 
   it.each(DROPPED)("does not build %s", (name) => {
     expect(indexes.has(name)).toBe(false);
+  });
+
+  it.each(KEPT)("still builds %s", (name) => {
+    expect(indexes.has(name)).toBe(true);
   });
 });
