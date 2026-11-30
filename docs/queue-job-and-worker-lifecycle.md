@@ -321,6 +321,7 @@ node ../../../scripts/render.js --app=worker_ranking
 | `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` | DEV only. `"true"` to bypass JWT on `/queue-job`                                |
 | `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID`       | DEV only. UUID of the player to impersonate when bypass is active               |
 | `TZ`                                    | `Europe/Brussels` in production. See [Timezone](#timezone)                      |
+| `DB_POOL_MAX` / `DB_POOL_MIN`           | `15` / `2` in production. Database connection pool, see [Connection pool](#connection-pool) |
 
 ### Environment variables (sync worker)
 
@@ -329,6 +330,11 @@ node ../../../scripts/render.js --app=worker_ranking
 | `WORKER_IDLE_TIMEOUT_MS`                       | Milliseconds before the worker closes the browser (default 1800000 = 30 min) |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Required for websocket adapter and Bull                                      |
 | `TZ`                                           | `Europe/Brussels` in production. See [Timezone](#timezone)                   |
+| `DB_POOL_MAX`                                  | `10` in production. Database connection pool, see [Connection pool](#connection-pool) |
+
+### Connection pool
+
+Every service reads `DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_IDLE_MS` and `DB_POOL_ACQUIRE_MS` (defaults: 5, 0, 60 s, 60 s). Only the API and the sync worker set them; the other workers keep the defaults. All pools together must stay below the server's 100 connections, also during a deploy, when the old and the new instance of a service briefly run side by side. Sizing and the reasoning: [`specs/040-s2-slow-queries/plan.md`](../specs/040-s2-slow-queries/plan.md) ("Connection pool sizing").
 
 ### Timezone
 

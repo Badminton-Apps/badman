@@ -54,6 +54,7 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
         dialectOptions: {
           ssl: this.configService.get<boolean>("DB_SSL") === true,
         },
+        pool: this.poolOptions(),
       };
     } else if (!dialect || dialect === "sqlite") {
       options = {
@@ -74,7 +75,7 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
         host: options.host,
         port: options.port,
         username: options.username,
-        password: options.password,
+        pool: options.pool,
         database: options.database ?? options.storage,
         ssl: options.ssl,
       });
@@ -83,5 +84,26 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
     options.models = models;
 
     return options;
+  }
+
+  /**
+   * Sequelize's defaults (max 5, idle 10 s) close connections after a quiet
+   * moment, so the next request pays for a new one (73 ms with SSL in
+   * production). The default max stays 5 so a service without settings cannot
+   * exhaust the server; each service sets its own values (BAD-413, sizing in
+   * specs/040-s2-slow-queries/plan.md).
+   */
+  private poolOptions() {
+    const read = (key: keyof ConfigType, fallback: number) => {
+      const value = this.configService.get(key);
+      return value === undefined || value === null || value === "" ? fallback : Number(value);
+    };
+    const max = read("DB_POOL_MAX", 5);
+    return {
+      max,
+      min: Math.min(read("DB_POOL_MIN", 0), max),
+      idle: read("DB_POOL_IDLE_MS", 60_000),
+      acquire: read("DB_POOL_ACQUIRE_MS", 60_000),
+    };
   }
 }
