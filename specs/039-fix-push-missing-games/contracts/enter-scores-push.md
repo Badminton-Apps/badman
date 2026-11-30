@@ -23,7 +23,7 @@ Message format (Bull `failedReason`, Sentry, dev mail):
 [GAME_NOT_ENTERED] Game <order> (<header or "no row">) of encounter <visualCode> could not be entered: <cause>
 ```
 
-Causes: `no form rows for team type <type>` (e.g. NATIONAL), `no form row for order <n> and team type <type>`, `game without order`, `row <header> not found on the form`, `row <header> is not empty`, `player <fullName> has no memberId`, `player <memberId> could not be selected`, `duplicate game order <n>`.
+Causes (not exhaustive): `game has no players on team <1|2>` (not for walkover-type outcomes), `<selector> not found on the form`, `no form rows for team type <type>` (e.g. NATIONAL), `no form row for order <n> and team type <type>`, `game without order`, `row <header> not found on the form`, `row <header> is not empty`, `player <fullName> has no memberId`, `player <memberId> could not be selected`, `duplicate game order <n>`.
 
 The cause is in the encounter's data, so the job is discarded on the first failure (no backoff retries) and the existing failure mail goes to `DEV_EMAIL_DESTINATION` once.
 
@@ -32,7 +32,7 @@ The cause is in the encounter's data, so the job is discarded on the first failu
 `requestEnterScores(queue, encounterId, { dataChangedAt })` retries a job that failed with `[GAME_NOT_ENTERED]` only when `dataChangedAt` is later than the job's failure time; otherwise it returns `skipped` (reason: `data unchanged since GAME_NOT_ENTERED`), and no mail is sent.
 
 - The API passes the current time when a user saves the encounter (`updateEncounterCompetition`), so a manual save always retries.
-- The `RetryFailedEncounterSync` cron passes the latest `updatedAt` of the encounter, its games, their player memberships and those players.
+- The `RetryFailedEncounterSync` cron passes the latest `updatedAt` of the encounter, its games and the players in those games. Player assignments (`GamePlayerMemberships`) carry no timestamps, so a change of players alone is only noticed when the game or a player record was modified as well. Known limitation: in that case the retry waits until a user saves the encounter again.
 
 All other failure codes keep today's retry behaviour.
 

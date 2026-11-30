@@ -20,6 +20,8 @@ Errors:
 | No right at all | `UnauthorizedException` (unchanged) |
 | Team does not play in the encounter | `BadRequestException` (unchanged) |
 
+An encounter without a date has no planned start, so the game leader's period never opens: the save is refused with `ENCOUNTER_NOT_STARTED` and `startsAt: null`.
+
 Rights are evaluated in the order of the table: a game leader who is also captain of T is not subject to the period for T.
 
 The start bound is the moment from which the app lets the encounter form be opened (planned start reached). The app also requires the same calendar day to open the form; the backend does not, so corrections stay possible until the 36 hours are over.

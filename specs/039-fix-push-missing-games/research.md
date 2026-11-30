@@ -17,6 +17,8 @@ All code references are to `main` at `df214cf7d` (v7.2.0). Production figures co
 - *Keep matching on players, add order as fallback.* Rejected: two mapping rules can disagree (see R4), and the player match is exactly what fails when a line-up is stale.
 - *Map by the numeric Toernooi.nl match id sequence.* Rejected: in one mixed event 78 encounters have the match ids of rows 4 and 5 swapped relative to header order. Header text is reliable; id sequence is not.
 
+**Checked 2026-11-30 (T002)**: `matchGamesToAssembly` has no caller outside `enter-scores/pupeteer/`; it can be deleted with its tests.
+
 ## R2 — What counts as a "played" game
 
 **Decision**: A game is played when `winner > 0` or at least one set has both scores non-null and not 0–0. Unplayed games are skipped and do not fail the push.
