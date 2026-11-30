@@ -67,8 +67,6 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
 
     // log the options when in development
     if (env !== "production") {
-      console.log(this.configService.get<boolean>("DB_LOGGING"));
-
       this.logger.debug({
         logging: this.configService.get<boolean>("DB_LOGGING"),
         dialect: options.dialect,
@@ -99,9 +97,13 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
       return value === undefined || value === null || value === "" ? fallback : Number(value);
     };
     const max = read("DB_POOL_MAX", 5);
+    const min = read("DB_POOL_MIN", 0);
+    if (min > max) {
+      this.logger.warn(`DB_POOL_MIN (${min}) is above DB_POOL_MAX (${max}); using ${max}`);
+    }
     return {
       max,
-      min: Math.min(read("DB_POOL_MIN", 0), max),
+      min: Math.min(min, max),
       idle: read("DB_POOL_IDLE_MS", 60_000),
       acquire: read("DB_POOL_ACQUIRE_MS", 60_000),
     };

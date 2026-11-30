@@ -45,10 +45,12 @@ export const configSchema = Joi.object({
   // Connection pool per process (BAD-413). The sum over all services must stay
   // below the server's max_connections; per-service values are in
   // specs/040-s2-slow-queries/plan.md.
-  DB_POOL_MAX: Joi.number().integer().min(1).optional(),
-  DB_POOL_MIN: Joi.number().integer().min(0).optional(),
-  DB_POOL_IDLE_MS: Joi.number().integer().min(0).optional(),
-  DB_POOL_ACQUIRE_MS: Joi.number().integer().min(0).optional(),
+  // A blank value means the default. Times below a second are refused: the pool
+  // treats 0 as "use 30 s".
+  DB_POOL_MAX: Joi.number().integer().min(1).empty("").optional(),
+  DB_POOL_MIN: Joi.number().integer().min(0).empty("").optional(),
+  DB_POOL_IDLE_MS: Joi.number().integer().min(1000).empty("").optional(),
+  DB_POOL_ACQUIRE_MS: Joi.number().integer().min(1000).empty("").optional(),
   ENTER_SCORES_ENABLED: Joi.boolean().optional(),
   HANG_BEFORE_BROWSER_CLEANUP: Joi.boolean().optional(),
   VISUAL_SYNC_ENABLED: Joi.boolean().optional(),

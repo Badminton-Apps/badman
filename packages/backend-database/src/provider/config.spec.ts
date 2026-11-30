@@ -27,12 +27,13 @@ describe("SequelizeConfigProvider", () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, "debug").mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
     jest.spyOn(console, "log").mockImplementation(() => undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("keeps idle connections for a minute by default, within Sequelize's limit of 5", async () => {
+  it("keeps idle connections for a minute by default and Sequelize's default max of 5", async () => {
     const options = await optionsFor(postgres);
 
     expect(options.pool).toEqual({ max: 5, min: 0, idle: 60_000, acquire: 60_000 });
@@ -51,10 +52,25 @@ describe("SequelizeConfigProvider", () => {
     expect(options.pool).toEqual({ max: 15, min: 2, idle: 30_000, acquire: 20_000 });
   });
 
-  it("never keeps more idle connections than the maximum", async () => {
+  it("takes numbers too, as configuration delivers them after validation", async () => {
+    const options = await optionsFor({ ...postgres, DB_POOL_MAX: 10, DB_POOL_MIN: 0 });
+
+    expect(options.pool).toMatchObject({ max: 10, min: 0 });
+  });
+
+  it("uses the default for a blank value", async () => {
+    const options = await optionsFor({ ...postgres, DB_POOL_MAX: "" });
+
+    expect(options.pool).toMatchObject({ max: 5 });
+  });
+
+  it("never keeps more idle connections than the maximum, and says so", async () => {
     const options = await optionsFor({ ...postgres, DB_POOL_MAX: "3", DB_POOL_MIN: "10" });
 
     expect(options.pool).toMatchObject({ max: 3, min: 3 });
+    expect(Logger.prototype.warn).toHaveBeenCalledWith(
+      "DB_POOL_MIN (10) is above DB_POOL_MAX (3); using 3"
+    );
   });
 
   it("sets no pool for SQLite", async () => {
