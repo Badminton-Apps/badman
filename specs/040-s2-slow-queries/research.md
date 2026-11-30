@@ -10,7 +10,7 @@ Evidence codes: **S** = Sentry traces (30 days), **P** = production statistics v
 
 ### Group A: missing and duplicate indexes (User Story 1)
 
-Measured with `measurements/group-a.sql` (one lookup per filter, the largest team, draw, club and so on) before and after `measurements/group-a-indexes.sql`. The after column was measured again on a clone of the copy with the BAD-412 migrations applied (`20261130100000-add_s2_missing_indexes.js`, `20261130100100-drop_duplicate_indexes.js`), with the same results. Warm median of 4 runs on the copy. A single lookup looks cheap in milliseconds; the gain comes from how often it runs (see the sequential scan counts). The 16 indexes take about 50 MB in total, 17 MB of it for `RankingPoints (systemId, rankingDate)`.
+Measured with `measurements/group-a.sql` (one lookup per filter, the largest team, draw, club and so on) before and after `measurements/group-a-indexes.sql`. The after column was measured again on a clone of the copy with the BAD-412 migrations applied (`20261130100000-add_s2_missing_indexes.js`, `20261130100100-drop_duplicate_indexes.js`), with the same results within measurement noise; A8 shows the values of that run. Warm median of 4 runs on the copy. A single lookup looks cheap in milliseconds; the gain comes from how often it runs (see the sequential scan counts). The 16 indexes take about 50 MB in total, 17 MB of it for `RankingPoints (systemId, rankingDate)`.
 
 | ID | Table and columns | Used by | Evidence | Before | After |
 | --- | --- | --- | --- | --- | --- |

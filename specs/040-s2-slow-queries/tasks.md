@@ -24,7 +24,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [x] T009 [US1] Migration database/migrations/<date>-add_s2_missing_indexes.js: the indexes of measurements/group-a-indexes.sql with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, and a `down` that drops them `CONCURRENTLY`. No transaction around the work, and one statement per `queryInterface.sequelize.query()` call (FR-003)
 - [x] T010 [US1] Check `Players.sub` for duplicates on the copy; make the index unique only if there are none (there are 5, so it is not unique)
 - [x] T011 [US1] Migration that drops `players_id`, `players_slug` and `lastPlaces_ranking_index` (A10) with `DROP INDEX CONCURRENTLY IF EXISTS`, same rules as T009. Keep `lastPlaces_unique_constraint`. Also drop `RankingPlaces.ranking_index` (research A10)
-- [x] T012 [US1] Update the `@Index` decorators in packages/backend-database/src/models/ for the indexes S2 adds or drops, so `sync()` in tests matches production for those: add the new ones and remove the decorators of dropped indexes (`lastPlaces_ranking_index`, `ranking_index`)
+- [x] T012 [US1] Update the model index declarations (`@Index`, `@Table({ indexes })`) in packages/backend-database/src/models/ for the indexes S2 adds or drops, so `sync()` in tests matches production for those: add the new ones and remove the decorators of dropped indexes (`lastPlaces_ranking_index`, `ranking_index`)
 - [x] T013 [US1] Run the migrations on the copy; rerun measurements/group-a.sql; fill the after column
 
 ## Phase 4: Connection pool (US2, P1)
