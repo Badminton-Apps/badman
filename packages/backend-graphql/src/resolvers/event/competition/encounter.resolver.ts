@@ -272,11 +272,15 @@ export class EncounterCompetitionResolver {
     @Args() listArgs: ListArgs
   ): Promise<{ count: number; rows: EncounterCompetition[] }> {
     try {
-      // Games and their players are only joined when the filter refers to them
-      // (the player calendar filters on "$games.players.id$"). The games field
-      // resolver loads games itself, so the join only serves the filter, and it
-      // multiplies every encounter by its games and players (S2 research C3).
-      const filtersOnGames = JSON.stringify(listArgs.where ?? {}).includes('"$games.');
+      // Games and their players are only joined when the filter or the order
+      // refers to them (the player calendar filters on "$games.players.id$").
+      // The games field resolver loads games itself, so the join only serves
+      // the filter, and it multiplies every encounter by its games and players
+      // (S2 research C3). Checked before toFindOptions, which turns "$or" and
+      // friends into symbol keys that JSON.stringify drops.
+      const filtersOnGames =
+        JSON.stringify(listArgs.where ?? {}).includes('"$games.') ||
+        (listArgs.order ?? []).some(({ field }) => /^\$?games\./.test(field));
       const result = await EncounterCompetition.findAndCountAll({
         include: [
           {
