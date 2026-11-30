@@ -11,7 +11,7 @@ Result pushes to Toernooi.nl drop played games whose players differ from the sav
 1. **Push by game number** — the worker places each played game on the form row that belongs to its `order`, without looking at the assembly, and fails before saving (`GAME_NOT_ENTERED`) when a played game cannot be entered.
 2. **Complete instead of skip** — when every row already on Toernooi.nl equals the Badman game of that row, the worker enters only the missing games on their own rows and leaves existing rows alone; any difference keeps today's skip.
 3. **Honest audit** — `ResultPushed` lists the games actually entered, plus what was already present.
-4. **Game leader may save line-ups** for the encounter they lead, within the 36-hour correction window.
+4. **Game leader may save line-ups** for the encounter they lead, from the planned start until 36 hours after it; the same period now also bounds the game leader's right to set temporary captains.
 5. **One-off repair script** for all encounters of the season pushed with games missing, run after the federation's approval.
 6. **Frontend companion** (separate repository): the game dialog does not save a game when the line-up save was refused.
 
@@ -27,7 +27,7 @@ Research and decisions: [research.md](./research.md).
 **Project Type**: Backend monorepo (Turborepo + pnpm): one worker app, one GraphQL package, one scripts app  
 **Performance Goals**: None new; pushes stay serialized one at a time, 150–190 per week. Complete mode is faster than a fresh push (no `clearFields`)  
 **Constraints**: Never clear or modify a row that already holds a result on Toernooi.nl (BAD-352, C320 art. 62); never save a partial result; production hotfix off `main`; no frontend code in this repository (Constitution V)  
-**Scale/Scope**: ~8 source files changed in `worker-sync`, 1 resolver in `backend-graphql`, 1 new script, 2 docs; repair set 41 encounters on 2026-11-30
+**Scale/Scope**: ~8 source files changed in `worker-sync`, 2 resolvers, the window helper and the error registry in `backend-graphql`, 1 new script, 2 docs; repair set 41 encounters on 2026-11-30
 
 ## Constitution Check
 
@@ -41,7 +41,7 @@ Research and decisions: [research.md](./research.md).
 | IV. Resolver test discipline | `assembly.resolver.spec.ts` extended following the reference pattern (mocked statics, fake `Player`, `restoreAllMocks`) | Pass |
 | V. Frontend in a separate repository | Story 6 is specified here as a contract only ([contracts/create-assembly.md](./contracts/create-assembly.md)) and implemented in `badman-frontend` | Pass |
 | Stack & workflow | No new dependency; `turbo run lint test --affected` must pass; Conventional Commits; hotfix branch off `main`, PR into `main`, then carry the fix to `develop` | Pass |
-| Classified errors | Reuses `ErrorCode.RESULT_EDIT_WINDOW_CLOSED`; documented in `docs/result-entry-rules.md`. Worker-internal `EnterScoresErrorCode.GAME_NOT_ENTERED` is not a GraphQL code | Pass |
+| Classified errors | Reuses `ErrorCode.RESULT_EDIT_WINDOW_CLOSED` and adds `ErrorCode.ENCOUNTER_NOT_STARTED` to the shared registry; both documented in `docs/result-entry-rules.md`. Worker-internal `EnterScoresErrorCode.GAME_NOT_ENTERED` is not a GraphQL code | Pass |
 
 Post-design re-check (after Phase 1): no new violations. No entry in Complexity Tracking.
 
@@ -82,15 +82,20 @@ apps/worker/sync/src/app/processors/enter-scores/
 └── __tests__/enter-scores.processor.spec.ts   # new paths
 
 packages/backend-graphql/src/resolvers/event/competition/
-├── assembly.resolver.ts               # _canEditAssembly: game leader + 36h window
-└── assembly.resolver.spec.ts          # new cases
+├── assembly.resolver.ts               # _canEditAssembly: game leader within start..+36h
+├── encounter.resolver.ts              # _canManageSide: same period for the game leader (temp captains)
+├── result-edit-window.ts              # + guard with start bound (ENCOUNTER_NOT_STARTED)
+└── *.spec.ts                          # assembly, encounter and result-edit-window specs: new cases
+
+packages/backend-graphql/src/utils/
+└── error-codes.ts                     # + ENCOUNTER_NOT_STARTED
 
 apps/scripts/src/app/scripts/
 └── repair-incomplete-result-pushes/   # NEW: dry-run list, --apply for a reviewed list, report
 
 docs/
 ├── result-entry-rules.md              # completing a partial result; createAssembly row; code table
-└── admin-permissions.md               # game leader's assembly right
+└── admin-permissions.md               # game leader's line-up and temp-captain rights and their period
 ```
 
 Frontend companion (other repository, not part of this branch):
@@ -124,7 +129,7 @@ load_encounter → season_check → cookie_accept → sign_in → edit_mode
 ### Release order
 
 1. Backend hotfix (stories 1–5) → `main` → production.
-2. Dry run of the repair script; list to the federation; approval (FR-013a).
+2. Dry run of the repair script; list to the federation; approval (FR-013a). In the same message, confirm that the 36-hour end may also apply to line-ups and temporary captains.
 3. Repair run; report; skipped encounters to the federation. At least 9 are expected to be skipped (a game on another row than its own, research R4).
 4. Frontend companion (story 6) on the frontend's own release.
 5. Carry the hotfix to `develop` (cherry-pick; the automatic back-merge is disabled).
@@ -134,6 +139,7 @@ load_encounter → season_check → cookie_accept → sign_in → edit_mode
 | Risk | Mitigation |
 | --- | --- |
 | More failed pushes and dev mails right after release | Intended (spec assumption); message names game and cause so they can be handled quickly |
+| Game leaders who used to prepare line-ups before the start (30 of 548 saves) are now refused | Accepted; a captain or club administrator can still save before the start. The message tells them the encounter has not started |
 | A wrong equality rule completes a result it should have skipped | Equality is strict on players and sets; any doubt classifies as conflict; unit tests on real shapes from the 41 encounters; manual no-save check per quickstart before the repair |
 | Player label on the form does not contain the member id for some players (e.g. added as unknown) | Such a row cannot be matched → conflict → skip and report; never a write |
 | 9 known encounters have a game on another row than its own and are skipped by the repair | Accepted (decision of 2026-11-30); they are listed in the repair report for manual completion by the federation |

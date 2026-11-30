@@ -81,13 +81,20 @@ Comparison is **strictly row by row**: the row with header H is compared with th
 
 **Alternatives considered**: New `ResultCompleted` action. Rejected: more enum and reporting churn for no extra information.
 
-## R7 — Game leader may save line-ups
+## R7 — Game leader may save line-ups, within a bounded period
 
-**Decision**: In `AssemblyResolver._canEditAssembly`, allow `user.id === encounter.gameLeaderId`, and for that path call `assertResultEditWindowOpen(encounter)` (`result-edit-window.ts`), which throws `RESULT_EDIT_WINDOW_CLOSED` after 36 hours. Captain, temp captain and claim-based paths are evaluated first and are not subject to the window. Refusal without any right stays `UnauthorizedException`.
+**Decision**: Add a shared guard next to `assertResultEditWindowOpen` in `result-edit-window.ts` that checks both ends for the game leader: `encounter.date <= now <= encounter.date + 36h`. Before the start it throws a new classified error `ENCOUNTER_NOT_STARTED` (`{ encounterId, startsAt }`); after the end it throws the existing `RESULT_EDIT_WINDOW_CLOSED`. Use it in two places:
+- `AssemblyResolver._canEditAssembly`: allow `user.id === encounter.gameLeaderId` under that guard. Captain, temp captain and claim-based paths are evaluated first and are not subject to it.
+- `EncounterCompetitionResolver._canManageSide` (used by `updateTempTeamCaptain`): the game leader path, which has no time limit today, gets the same guard.
+
+Refusal without any right stays `UnauthorizedException`.
 
 **Rationale**:
+- The start bound mirrors the app: the encounter form can be opened once the planned start has passed (`ActionCards.tsx`, `encounterFormCanBeOpened`: start time reached, same day). The app additionally requires the same calendar day to *open* the form; the backend end bound stays 36 hours so corrections remain possible the next day.
+- Raised in review (2026-11-30): the game leader is appointed by the home club, possibly days ahead; with only an end bound the home side could change the away team's line-up or temporary captain before the encounter.
+- Production data before v7.2.0: of 548 line-up saves by a game leader who was not that team's captain, 517 fell between the planned start and 36 hours after (512 within 6 hours of the start); 30 were before the start, 1 of them for the away team; 1 was after 36 hours. The bounded period keeps 94% of the previous use.
 - Restores what the encounter form relies on: before v7.2.0, 28–46 encounters per week had a line-up saved during the encounter, almost always by the game leader; since `41781af69` it is 14.
-- The two refusals are already distinguishable for the form (FR-018): one carries `extensions.code = RESULT_EDIT_WINDOW_CLOSED`, the other does not. No new error code.
+- The three refusals are distinguishable for the form (FR-018): `ENCOUNTER_NOT_STARTED`, `RESULT_EDIT_WINDOW_CLOSED`, or neither code (no permission). One new error code in the shared registry.
 - `createAssembly` already triggers `generateGames`, which since `c090eb096` does not rewrite games of a finished encounter, so saving a line-up cannot damage an entered result.
 
 **Alternatives considered**: New claim for game leaders. Rejected: game leader is a per-encounter role stored on the encounter, same as in `updateGame` and `updateEncounterCompetition`.
@@ -106,4 +113,4 @@ Comparison is **strictly row by row**: the row with header H is compared with th
 
 ## Open points
 
-None. The row-by-row rule (R4) was confirmed on 2026-11-30; the 9 encounters it excludes are handled by hand.
+- The 36-hour end was confirmed by the federation for result corrections only. Its use for line-ups and temporary captains is to be confirmed with the competition manager together with the repair approval. The row-by-row rule (R4) was confirmed on 2026-11-30.

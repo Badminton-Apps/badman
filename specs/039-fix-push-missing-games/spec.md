@@ -19,7 +19,7 @@ Missing games distort ranking points, lead to questions and complaints from play
 
 ### Session 2026-11-30
 
-- Q: How long may the game leader save the line-ups of the encounter they lead? → A: Same 36-hour window as result corrections, limited to their own encounter; after that only encounter administrators.
+- Q: During which period may the game leader save the line-ups of the encounter they lead? → A: From the encounter's planned start until 36 hours after it, limited to their own encounter. The start is the same moment from which the encounter form can be opened in the app; outside the period only encounter administrators (and the people who can today) may save.
 - Q: What does the encounter form do when saving a line-up is refused while the players of a game were changed? → A: Block: the game is not saved at all in that attempt; the form shows the previous players and a message naming the team and the reason.
 - Q: Which encounters does the one-off repair cover? → A: Every encounter of the current season that was pushed with played games missing, determined when the repair runs (41 on 30 November, of which 32 since the release).
 - Q: Who is informed when a push cannot enter all played games? → A: The dev team only, in the same way as other failed pushes today; the message names the encounter, the game and the cause.
@@ -99,16 +99,20 @@ The federation's competition manager gets every encounter of the current season 
 
 While entering results, the game leader changes the players of a game because the line-up on the day differs from what was registered. The registered line-up of the team concerned, home or away, is updated along with the game, without an error, as it was before the release of 16 November.
 
+The same period is applied to the game leader's existing right to set a temporary captain, which today has no time limit at all.
+
 **Why this priority**: Since the release the game leader is refused when saving a team's line-up unless they happen to be that team's captain or a club administrator. This is what made line-ups go stale and exposed the push defect. With stories 1 and 2 it no longer causes missing games, but the registered line-up stays wrong (it is used elsewhere, for example line-up validation and exports) and the game leader gets an error on a normal action.
 
 **Independent Test**: As a game leader who is not captain of the away team, change the away players of a game during the encounter and check that both the game and the away team's registered line-up show the new players and no error is shown.
 
 **Acceptance Scenarios**:
 
-1. **Given** a user who is the game leader of an encounter and has no other role for either team, **When** they save a changed line-up for the home or the away team of that encounter within the period in which results may be corrected, **Then** the line-up is saved.
+1. **Given** a user who is the game leader of an encounter and has no other role for either team, **When** they save a changed line-up for the home or the away team of that encounter from the encounter's planned start until 36 hours after it, **Then** the line-up is saved.
 2. **Given** the same user, **When** they try to save a line-up for a team in an encounter where they are not the game leader, **Then** the save is refused as it is today.
-3. **Given** the game leader of an encounter, **When** the period in which the game leader may correct results has passed, **Then** saving a line-up for that encounter is refused with the same message as correcting a result, and only an encounter administrator can still save it.
-4. **Given** a team captain, temporary captain or club administrator, **When** they save their team's line-up, **Then** nothing changes compared to today.
+3. **Given** the game leader of an encounter, **When** more than 36 hours have passed since the planned start, **Then** saving a line-up for that encounter is refused with the same message as correcting a result, and only an encounter administrator can still save it.
+4. **Given** the game leader of an encounter, **When** the planned start has not been reached yet, **Then** saving a line-up for either team is refused with a message that the encounter has not started, however long ago they were appointed.
+5. **Given** a team captain, temporary captain or club administrator, **When** they save their team's line-up, **Then** nothing changes compared to today.
+6. **Given** the game leader of an encounter, **When** they set a temporary captain for either team, **Then** the same period applies: allowed from the encounter's planned start until 36 hours after it, refused before and after.
 
 ---
 
@@ -123,7 +127,7 @@ When a game leader saves a game with changed players and the line-up cannot be s
 **Acceptance Scenarios**:
 
 1. **Given** a change of players in a game, **When** saving the line-up is refused or fails, **Then** the game is not saved with the new players and the form shows the players as they were.
-2. **Given** that situation, **When** the message is shown, **Then** it states that the change of players was not saved and, when known, the reason (no permission, or the correction period has passed).
+2. **Given** that situation, **When** the message is shown, **Then** it states that the change of players was not saved and, when known, the reason (no permission, the encounter has not started, or the correction period has passed).
 3. **Given** a change of scores only, without a change of players, **When** the game is saved, **Then** no line-up save is attempted and the game is saved as today.
 4. **Given** a change of players for both teams where one line-up save succeeds and the other is refused, **When** the game is saved, **Then** the game is not saved with the new players and the message names the team whose line-up was refused.
 
@@ -140,6 +144,7 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - Toernooi.nl rejects the save (for example a player has played too many games): handled as today, the push fails and nothing is recorded as pushed.
 - The season of the encounter is closed: no push, as today.
 - During a repair, a game on Toernooi.nl has the same players as Badman but in a different order within the pair: treated as identical.
+- The game leader opens the form on the day but before the planned start (for example the teams begin early): line-up and temporary-captain changes by the game leader are refused until the planned start; a captain or club administrator can make them.
 - The game leader of an encounter is replaced during the encounter: only the current game leader may save line-ups on that ground.
 - A game leader saves a line-up that would be invalid under the line-up rules (for example a player in too many games): handled as today; this feature only changes who may save, not what may be saved.
 - A line-up save succeeds but the game save then fails: the form reports that the game was not saved; the line-up keeps the new players and saving the game again brings both in step.
@@ -168,12 +173,13 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - **FR-014**: The rules for closed seasons and for results entered by a club or the sports commission MUST remain unchanged: Badman never overwrites such a result.
 - **FR-015**: The documented result-entry rules MUST be updated to describe when Badman completes an existing result and when it leaves it alone.
 - **FR-016**: The game leader of an encounter MUST be able to save the line-up of both the home and the away team of that encounter, in addition to the people who can do so today.
-- **FR-017**: The game leader's right under FR-016 MUST be limited to the encounter they lead and to the period in which the game leader may correct that encounter's result (36 hours after the planned start); after that period only encounter administrators may save the line-up, and the game leader's save MUST be refused with the same classified reason as a result correction.
-- **FR-018**: A refused line-up save MUST return a classified reason that lets the form tell "no permission" apart from "correction period has passed".
+- **FR-017**: The game leader's right under FR-016 MUST be limited to the encounter they lead and to the period from the encounter's planned start until 36 hours after it. The start of that period MUST be the same moment from which the encounter form can be opened in the app. Before the planned start and after the 36 hours the game leader's save MUST be refused; outside the period only the people who can save a line-up today may do so.
+- **FR-018**: A refused line-up save MUST return a classified reason that lets the form tell apart "no permission", "encounter has not started" and "correction period has passed".
+- **FR-018a**: The game leader's existing right to set a temporary captain for either team MUST be limited to the same period as FR-017, with the same classified reasons when refused. The rights of captains and club administrators to set a temporary captain are unchanged.
 - **FR-019**: The encounter form MUST NOT save a game with changed players when saving the line-up of a team concerned was refused or failed; nothing of that game (players, scores or winner) is saved in that attempt.
 - **FR-020**: When FR-019 applies, the encounter form MUST show the game's previous players and a message stating that the change was not saved, for which team, and the reason when known.
 - **FR-021**: The encounter form MUST NOT attempt a line-up save when only scores or the winner of a game change.
-- **FR-022**: The permission documentation MUST be updated to list the game leader's right to save line-ups and its limits.
+- **FR-022**: The permission documentation MUST be updated to list the game leader's right to save line-ups and to set temporary captains, and the period that applies to both.
 
 ### Key Entities
 
@@ -204,7 +210,8 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - "Played" means the game has a winner or at least one set score in Badman.
 - "Identical" for the comparison in story 3 means the same set of players per side and the same set scores; the order of the two players within a pair is not significant.
 - Completing a partial result that Badman itself pushed does not change anything already present on Toernooi.nl, so it ships with the fix without separate approval. The one-off repair run does require the competition manager's explicit approval first (see Clarifications).
-- The game leader's right to save line-ups follows the same period as their right to correct the result (36 hours after the planned start, per the federation's competition rules); encounter administrators are not limited by it. The time limit applies to the game leader's new right only; captains, temporary captains and club administrators keep the rights they have today.
+- The game leader's rights on line-ups and temporary captains run from the encounter's planned start until 36 hours after it. The 36-hour end is taken from the federation's rule for result corrections; the federation confirmed that rule for results only, so its use for line-ups and temporary captains is confirmed with the competition manager together with the repair approval. Encounter administrators are not limited by the period; captains, temporary captains and club administrators keep the rights they have today.
+- A game leader is appointed by the home club, possibly days in advance. Without a start to the period the home side could change the away team's line-up or temporary captain before the encounter; the start bound exists to prevent that.
 - Restoring the game leader's right is intended: the restriction introduced on 16 November was aimed at users with no role on the encounter, not at the game leader.
 - Story 6 is delivered in the frontend application, which lives in a separate repository and has its own release; stories 1 to 5 do not depend on it and can go live first.
 - The line-up and the game are saved as two separate actions; making them a single all-or-nothing action is not required, as long as the form does not save the game after a refused line-up save.

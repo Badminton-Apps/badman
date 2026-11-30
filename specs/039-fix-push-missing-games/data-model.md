@@ -11,8 +11,8 @@ No schema change and no migration. This feature changes how existing data is rea
 | `visualCode` | Toernooi.nl match number; identifies the form to open. |
 | `finished`, `enteredOn` | Preconditions for a push (unchanged). |
 | `scoresSyncedAt` | Set when a push saved or found the result already complete. Stays null when a push fails or is skipped. Cleared by the repair script for the reviewed list. |
-| `gameLeaderId` | New: grants the right to save both teams' assemblies (R7). |
-| `date` | Start of the 36-hour window for the game leader's assembly right. |
+| `gameLeaderId` | New: grants the right to save both teams' assemblies (R7), within the period below. |
+| `date` | Planned start. The game leader's assembly and temp-captain rights run from `date` until `date` + 36 hours. |
 | `homeTeamId`, `awayTeamId`, `tempHomeCaptainId`, `tempAwayCaptainId` | Unchanged. |
 
 ### Game (`event.Games`, `linkType = 'competition'`)

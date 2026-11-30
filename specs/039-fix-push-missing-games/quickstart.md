@@ -14,7 +14,8 @@ What should be covered:
 - classification of an existing result: empty, team result only, conflict (including a Badman game on another row than its own), matches, already complete;
 - complete mode: `clearFields` not called, only missing games entered, existing rows untouched;
 - audit meta: `games` = entered only, `alreadyPresent`, `mode`;
-- `createAssembly`: game leader allowed for home and away within 36 hours, `RESULT_EDIT_WINDOW_CLOSED` after, not allowed for another encounter, existing roles unchanged.
+- `createAssembly`: game leader allowed for home and away from the planned start until 36 hours after, `ENCOUNTER_NOT_STARTED` before, `RESULT_EDIT_WINDOW_CLOSED` after, not allowed for another encounter, existing roles unchanged;
+- `updateTempTeamCaptain`: the same period for the game leader, other roles unchanged.
 
 ## Manual check against the real form (no save)
 
