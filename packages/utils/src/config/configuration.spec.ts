@@ -30,11 +30,16 @@ describe("configSchema", () => {
     expect(failingKeys(env).filter((key) => key.startsWith("DB_POOL"))).toEqual([]);
   });
 
-  it("rejects a pool without connections or with negative values", () => {
+  it("treats blank pool settings as not set", () => {
+    const env = { DB_POOL_MAX: "", DB_POOL_MIN: "", DB_POOL_IDLE_MS: "", DB_POOL_ACQUIRE_MS: "" };
+    expect(failingKeys(env).filter((key) => key.startsWith("DB_POOL"))).toEqual([]);
+  });
+
+  it("rejects a pool without connections, negative values and times under a second", () => {
     const keys = failingKeys({
       DB_POOL_MAX: "0",
       DB_POOL_MIN: "-1",
-      DB_POOL_IDLE_MS: "-5",
+      DB_POOL_IDLE_MS: "0",
       DB_POOL_ACQUIRE_MS: "abc",
     });
     expect(keys).toEqual(
