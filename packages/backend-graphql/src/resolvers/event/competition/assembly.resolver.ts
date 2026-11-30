@@ -19,6 +19,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import { GraphQLError } from "graphql";
+import { assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
 @Resolver(() => AssemblyOutput)
@@ -227,7 +229,8 @@ export class AssemblyResolver {
 
   /**
    * The team's captain, its temporary captain for this encounter, and club or encounter
-   * admins may save an assembly. Expects `team` to play in `encounter`.
+   * admins may save an assembly, and the encounter's game leader from the planned start until
+   * the end of the result edit window. Expects `team` to play in `encounter`.
    */
   private async _canEditAssembly(
     user: Player,
@@ -240,12 +243,25 @@ export class AssemblyResolver {
       return true;
     }
 
-    return user.hasAnyPermission([
+    const hasClaim = await user.hasAnyPermission([
       "change-any:encounter",
       "edit-any:club",
       `${team.clubId}_edit:team`,
       `${team.clubId}_enter:results`,
     ]);
+    if (hasClaim) return true;
+
+    if (user.id !== encounter.gameLeaderId) return false;
+
+    try {
+      assertGameLeaderWindowOpen(encounter);
+    } catch (error) {
+      this.logger.warn(
+        `Game leader ${user.id} refused to save the assembly of team ${team.id} in encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
+      );
+      throw error;
+    }
+    return true;
   }
 
   private async _refreshEncounterGames(encounterId: string): Promise<void> {
