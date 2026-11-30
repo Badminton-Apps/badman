@@ -33,6 +33,22 @@ function gameNotEntered(
 }
 
 /**
+ * A game could not be entered because of the state of the form (still clearing, not fully loaded,
+ * a selection that did not stick). Unlike GAME_NOT_ENTERED this can succeed on a later attempt.
+ */
+function formNotReady(
+  encounter: EncounterCompetition,
+  order: number | null,
+  header: string | null,
+  cause: string
+) {
+  return new EnterScoresError(
+    EnterScoresErrorCode.ENTER_GAMES,
+    `Game ${order ?? "?"} (${header ?? "no row"}) of encounter ${encounter.visualCode} could not be entered: ${cause}`
+  );
+}
+
+/**
  * Find the matchId of the form row with the given header
  * @returns The matchId if the row exists, null otherwise
  */
@@ -171,8 +187,8 @@ async function isGameRowEmpty(page: Page, matchId: string, logger?: Logger): Pro
 /**
  * Enter every played game of the encounter (or, when completing an existing result, only the
  * given games) on the form row of its game order, whatever the saved assemblies say. Each target
- * row must be empty. Throws GAME_NOT_ENTERED, before typing anything, when a game has no usable
- * row; the caller must then not save.
+ * row must be empty. Throws GAME_NOT_ENTERED, before touching the form, when the game data cannot be
+ * entered, and ENTER_GAMES when the form is not in a state to take it; the caller must then not save.
  * @returns The games that were entered
  */
 export async function enterGames(
@@ -226,10 +242,10 @@ export async function enterGames(
 
     const matchId = await findGameRowByHeader(page, header, logger);
     if (!matchId) {
-      throw gameNotEntered(encounter, order, header, `row ${header} not found on the form`);
+      throw formNotReady(encounter, order, header, `row ${header} not found on the form`);
     }
     if (!(await isGameRowEmpty(page, matchId, logger))) {
-      throw gameNotEntered(encounter, order, header, `row ${header} is not empty`);
+      throw formNotReady(encounter, order, header, `row ${header} is not empty`);
     }
     rows.push({ game, header, matchId });
   }
@@ -296,7 +312,7 @@ export async function enterGames(
 
 /**
  * Validates all player inputs and refills any that are empty (value of 0).
- * Throws GAME_NOT_ENTERED when a player that should be there is still empty.
+ * Throws when a player that should be there is still empty.
  */
 async function validateAndRefillPlayerInputs(
   pupeteer: {
@@ -325,7 +341,7 @@ async function validateAndRefillPlayerInputs(
 
       const selector = await page.$(`#${selectorId}`);
       if (!selector) {
-        throw gameNotEntered(encounter, order, header, `${selectorId} not found on the form`);
+        throw formNotReady(encounter, order, header, `${selectorId} not found on the form`);
       }
       const readValue = () => page.evaluate((el) => (el as HTMLSelectElement).value, selector);
 
@@ -344,7 +360,7 @@ async function validateAndRefillPlayerInputs(
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       if ((await readValue()) === "0") {
-        throw gameNotEntered(
+        throw formNotReady(
           encounter,
           order,
           header,

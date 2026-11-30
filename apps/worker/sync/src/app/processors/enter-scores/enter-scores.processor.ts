@@ -284,6 +284,9 @@ export class EnterScoresProcessor {
         job.discard();
         throw error;
       }
+      if (error instanceof EnterScoresError && error.code === EnterScoresErrorCode.ENTER_GAMES) {
+        throw error;
+      }
       throw new EnterScoresError(
         EnterScoresErrorCode.ENTER_GAMES,
         (error as Error)?.message ?? String(error),

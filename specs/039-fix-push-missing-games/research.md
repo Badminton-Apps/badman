@@ -29,7 +29,7 @@ All code references are to `main` at `df214cf7d` (v7.2.0). Production figures co
 
 ## R3 — Failing before save when a played game cannot be entered
 
-**Decision**: `enterGames` returns the list of games it entered and throws `EnterScoresError` with a new code `GAME_NOT_ENTERED` when a played game cannot be entered completely. Causes, each named in the message with game order and reason: no header for the order/team type, header row not found on the form, target row not empty in a fresh push, a player without `memberId`, player not selectable. The throw happens in the `enter_games` step, before `save`, so nothing is persisted on Toernooi.nl and `scoresSyncedAt` stays null.
+**Decision**: `enterGames` returns the list of games it entered and throws `EnterScoresError` with a new code `GAME_NOT_ENTERED` when a played game cannot be entered completely. Causes, each named in the message with game order and reason, are those found in the data before the form is touched: no order, duplicate order, no header for the order/team type, a player without `memberId`, a side without players. A row that is missing or not empty on the form, or a player that cannot be selected, can be transient and stays a retryable `ENTER_GAMES` failure with the same message body (changed after code review: discarding those would leave a healthy encounter unsynced after one bad page load). The throw happens in the `enter_games` step, before `save`, so nothing is persisted on Toernooi.nl and `scoresSyncedAt` stays null.
 
 **Rationale**: Today these cases are a `continue` or `abandonGame` followed by a successful save (`enterGames.ts:206-216`, `287-300`). No new notification path is needed (spec FR-005a): the existing dev mail from `handleFailure` is reused. The retry policy is changed for this code only. A `GAME_NOT_ENTERED` failure is deterministic until someone corrects the data, and the cron re-requests failed jobs on every run; a job past its attempts counts each of those as final and would mail again each time. Therefore the job is discarded on first failure (one mail), and `requestEnterScores` retries it only when the encounter's data changed after the failure (see `contracts/enter-scores-push.md`).
 
@@ -61,6 +61,15 @@ Comparison is **strictly row by row**: the row with header H is compared with th
 - *Match rows to Badman games by content and place a missing game on a free neighbouring row of the same kind.* Rejected by the product owner: it would repair the 9 encounters above automatically, but accepts a game on a row other than its own.
 - *Admin force-push that clears and rewrites the form.* Rejected: reintroduces the overwrite BAD-352 removed.
 - *Move misplaced games to their own row.* Rejected: that modifies existing rows.
+
+**Checked on the live form, 2026-11-30 (read-only: signed in, opened three edit forms, read the rows, ran the classifier; nothing typed or saved, no database writes):**
+
+- A selected player option reads `Surname, First name (M, 50077964)`: the member id is a separate token, so whole-token matching works. An empty slot of a doubles row has value `0`; the unused second slot of a singles row has value `""`.
+- A saved set reads back from a text input as `21-19`; an unused third set is `""`.
+- The winner field is a select with values `0` (none), `1`, `2`, `4`, `5`, `6`, `7`, `10`, `12` (one event also offers `106`, `107`). A retired game without sets showed `5`, equal to Badman's raw winner value.
+- Match 43 (game 3 missing, others in place) classified `matches_badman`, missing `3`. Match 381 (game 4 on the third doubles row) classified `conflict`. Match 323 (complete, one walkover without sets) classified `matches_badman` with nothing missing.
+
+Not exercised on the live form: typing a missing game into its row in complete mode.
 
 ## R5 — One-off repair
 

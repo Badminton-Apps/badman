@@ -721,6 +721,33 @@ describe("EnterScoresProcessor", () => {
     });
   });
 
+  describe("the form is not ready for a game", () => {
+    const message = "Game 1 (HD1) of encounter VC001 could not be entered: row HD1 is not empty";
+
+    beforeEach(() => {
+      findByPkSpy.mockResolvedValue(makeEncounter() as any);
+      formPage.enterGames.mockRejectedValue(
+        new EnterScoresError(EnterScoresErrorCode.ENTER_GAMES, message)
+      );
+    });
+
+    it("stays retryable: no discard, no mail before the last attempt, no save", async () => {
+      const job = makeJob({ attemptsMade: 0, maxAttempts: 3 });
+
+      await expect(processor.enterScores(job as any)).rejects.toThrow(`[ENTER_GAMES] ${message}`);
+
+      expect(job.discard).not.toHaveBeenCalled();
+      expect(mailingService.sendEnterScoresFailedMail).not.toHaveBeenCalled();
+      expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+    });
+
+    it("does not wrap the error a second time", async () => {
+      await expect(processor.enterScores(makeJob() as any)).rejects.not.toThrow(
+        "[ENTER_GAMES] [ENTER_GAMES]"
+      );
+    });
+  });
+
   // ── Sentry context on failure ─────────────────────────────────────────────
 
   describe("Sentry context on failure", () => {

@@ -228,7 +228,7 @@ describe("enterGames", () => {
           }
         )
       ).rejects.toMatchObject({
-        code: EnterScoresErrorCode.GAME_NOT_ENTERED,
+        code: EnterScoresErrorCode.ENTER_GAMES,
         message: expect.stringContaining("row HD2 is not empty"),
       });
       expect(selectPlayer).not.toHaveBeenCalled();
@@ -270,7 +270,7 @@ describe("enterGames", () => {
     });
   });
 
-  describe("GAME_NOT_ENTERED", () => {
+  describe("games that cannot be entered", () => {
     async function failure(encounter: unknown, page: unknown) {
       return enterGames({ page: page as any }, { encounter: encounter as any, transaction }).then(
         () => {
@@ -285,9 +285,10 @@ describe("enterGames", () => {
 
       const error = await failure(makeEncounter([makeGame(1), makeGame(3)]), page);
 
-      expect(error.code).toBe(EnterScoresErrorCode.GAME_NOT_ENTERED);
+      // The form may not have finished loading, so this stays retryable.
+      expect(error.code).toBe(EnterScoresErrorCode.ENTER_GAMES);
       expect(error.message).toBe(
-        "[GAME_NOT_ENTERED] Game 3 (HD3) of encounter 43 could not be entered: row HD3 not found on the form"
+        "[ENTER_GAMES] Game 3 (HD3) of encounter 43 could not be entered: row HD3 not found on the form"
       );
     });
 
@@ -296,7 +297,8 @@ describe("enterGames", () => {
 
       const error = await failure(makeEncounter([makeGame(1)]), page);
 
-      expect(error.code).toBe(EnterScoresErrorCode.GAME_NOT_ENTERED);
+      // The form may still be clearing, so this stays retryable.
+      expect(error.code).toBe(EnterScoresErrorCode.ENTER_GAMES);
       expect(error.message).toContain("Game 1 (HD1)");
       expect(error.message).toContain("row HD1 is not empty");
     });
@@ -358,7 +360,7 @@ describe("enterGames", () => {
         await jest.runAllTimersAsync();
         const error = await pending;
 
-        expect(error.code).toBe(EnterScoresErrorCode.GAME_NOT_ENTERED);
+        expect(error.code).toBe(EnterScoresErrorCode.ENTER_GAMES);
         expect(error.message).toContain("Game 1 (HD1)");
         expect(error.message).toContain("could not be selected");
       } finally {

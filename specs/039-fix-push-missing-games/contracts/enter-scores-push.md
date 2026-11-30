@@ -23,7 +23,9 @@ Message format (Bull `failedReason`, Sentry, dev mail):
 [GAME_NOT_ENTERED] Game <order> (<header or "no row">) of encounter <visualCode> could not be entered: <cause>
 ```
 
-Causes (not exhaustive): `game has no players on team <1|2>` (not for walkover-type outcomes), `<selector> not found on the form`, `no form rows for team type <type>` (e.g. NATIONAL), `no form row for order <n> and team type <type>`, `game without order`, `row <header> not found on the form`, `row <header> is not empty`, `player <fullName> has no memberId`, `player <memberId> could not be selected`, `duplicate game order <n>`.
+Causes, all found in the encounter's data before the form is touched: `game without order`, `no form rows for team type <type>` (e.g. NATIONAL), `no form row for order <n> and team type <type>`, `duplicate game order <n>`, `player <fullName> has no memberId`, `game has no players on team <1|2>` (not for walkover-type outcomes).
+
+Problems with the state of the form are **not** `GAME_NOT_ENTERED`: `row <header> not found on the form`, `row <header> is not empty`, `<selector> not found on the form` and `player <memberId> could not be selected` fail with `[ENTER_GAMES]` and the same message body. They can be transient (form still clearing, autocomplete that did not stick), so they keep the normal retries and are not gated on a data change. Nothing is saved in either case.
 
 The cause is in the encounter's data, so the job is discarded on the first failure (no backoff retries) and the existing failure mail goes to `DEV_EMAIL_DESTINATION` once.
 
