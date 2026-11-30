@@ -7,6 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import * as Sentry from "@sentry/nestjs";
 import { EnterScoresProcessor } from "../enter-scores.processor";
 import { EncounterFormPageService } from "../encounter-form-page.service";
+import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
 
 jest.mock("@sentry/nestjs", () => ({
   setTag: jest.fn(),
@@ -59,6 +60,17 @@ function makeEncounter(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
+function emptyFormRow(header: string) {
+  return {
+    matchId: `m${header}`,
+    header,
+    players: ["0", "0", "0", "0"],
+    playerLabels: ["", "", "", ""],
+    sets: ["", "", ""],
+    winner: "0",
+  };
+}
+
 function makeConfig(overrides: Record<string, unknown> = {}) {
   const defaults: Record<string, unknown> = {
     VISUAL_SYNC_ENABLED: false,
@@ -82,9 +94,11 @@ function makeFormPageService() {
     signIn: jest.fn().mockResolvedValue(undefined),
     waitForSignInConfirmation: jest.fn().mockResolvedValue(true),
     enterEditMode: jest.fn().mockResolvedValue(undefined),
-    readExistingResult: jest.fn().mockResolvedValue({ filledRows: [], resultEntered: null }),
+    readExistingResult: jest
+      .fn()
+      .mockResolvedValue({ rows: [emptyFormRow("HD1")], filledRows: [], resultEntered: null }),
     clearFields: jest.fn().mockResolvedValue(undefined),
-    enterGames: jest.fn().mockResolvedValue(undefined),
+    enterGames: jest.fn().mockResolvedValue([]),
     enterGameLeader: jest.fn().mockResolvedValue(undefined),
     enterShuttle: jest.fn().mockResolvedValue(undefined),
     enterStartHour: jest.fn().mockResolvedValue(undefined),
@@ -221,10 +235,17 @@ describe("EnterScoresProcessor", () => {
     });
 
     it.each([
-      ["filled games", { filledRows: [filledRow], resultEntered: null }],
-      ["only a team result", { filledRows: [], resultEntered: "BARET BC on Tue 21/04/2026 17:03" }],
+      ["filled games", { rows: [filledRow], filledRows: [filledRow], resultEntered: null }],
+      [
+        "only a team result",
+        {
+          rows: [emptyFormRow("HD1")],
+          filledRows: [],
+          resultEntered: "BARET BC on Tue 21/04/2026 17:03",
+        },
+      ],
     ])("never clears, enters or saves when toernooi.nl already has %s", async (_, existing) => {
-      formPage.readExistingResult.mockResolvedValue(existing);
+      formPage.readExistingResult.mockResolvedValue({ ...existing, rows: existing.filledRows });
       const encounter = makeEncounter();
       findByPkSpy.mockResolvedValue(encounter as any);
 
@@ -240,6 +261,7 @@ describe("EnterScoresProcessor", () => {
 
     it("discards the job so Bull does not retry it", async () => {
       formPage.readExistingResult.mockResolvedValue({
+        rows: [filledRow],
         filledRows: [filledRow],
         resultEntered: null,
       });
@@ -278,6 +300,7 @@ describe("EnterScoresProcessor", () => {
 
       expect(formPage.acceptCookies).not.toHaveBeenCalled();
       expect(formPage.signIn).not.toHaveBeenCalled();
+      expect(formPage.readExistingResult).not.toHaveBeenCalled();
       expect(job.discard).toHaveBeenCalledTimes(1);
       expect(logSpy).toHaveBeenCalledWith({
         action: LoggingAction.ResultPushSkipped,
@@ -319,7 +342,7 @@ describe("EnterScoresProcessor", () => {
     });
 
     it("logs what toernooi.nl already had when it skips the push", async () => {
-      formPage.readExistingResult.mockResolvedValue(existing);
+      formPage.readExistingResult.mockResolvedValue({ ...existing, rows: existing.filledRows });
 
       await expect(processor.enterScores(makeJob({ attemptsMade: 1 }) as any)).rejects.toThrow();
 
@@ -336,8 +359,8 @@ describe("EnterScoresProcessor", () => {
       });
     });
 
-    it("logs the games it pushed after a successful save", async () => {
-      findByPkSpy.mockResolvedValue(makeEncounter({ games: [game] }) as any);
+    it("logs the games enterGames entered after a successful save", async () => {
+      formPage.enterGames.mockResolvedValue([game]);
 
       await processor.enterScores(makeJob() as any);
 
@@ -348,7 +371,9 @@ describe("EnterScoresProcessor", () => {
           visualCode: "VC001",
           jobId: "job-1",
           attempt: 1,
+          mode: "fresh",
           games: [{ order: 1, gameType: "D", winner: 1, sets: ["21-18", "21-14"] }],
+          alreadyPresent: [],
         },
       });
     });
@@ -366,7 +391,7 @@ describe("EnterScoresProcessor", () => {
     });
 
     it("still reports the skip when writing the log fails", async () => {
-      formPage.readExistingResult.mockResolvedValue(existing);
+      formPage.readExistingResult.mockResolvedValue({ ...existing, rows: existing.filledRows });
       logSpy.mockRejectedValue(new Error("db down"));
 
       await expect(processor.enterScores(makeJob() as any)).rejects.toMatchObject({
@@ -375,13 +400,324 @@ describe("EnterScoresProcessor", () => {
     });
 
     it("sends the failure email on the first attempt when it skips the push", async () => {
-      formPage.readExistingResult.mockResolvedValue(existing);
+      formPage.readExistingResult.mockResolvedValue({ ...existing, rows: existing.filledRows });
 
       await expect(
         processor.enterScores(makeJob({ attemptsMade: 0, maxAttempts: 3 }) as any)
       ).rejects.toThrow();
 
       expect(mailingService.sendEnterScoresFailedMail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── Completing an existing result ──────────────────────────────────────────
+
+  describe("an existing result on toernooi.nl", () => {
+    const HEADERS = ["HD1", "HD2", "HD3", "HD4", "HE1", "HE2", "HE3", "HE4"];
+
+    function makeGame(
+      order: number,
+      team1: string[],
+      team2: string[],
+      visualCode: string | null = null
+    ) {
+      return {
+        id: `g${order}`,
+        order,
+        gameType: order <= 4 ? "D" : "S",
+        visualCode,
+        winner: 1,
+        set1Team1: 21,
+        set1Team2: 15,
+        set2Team1: 21,
+        set2Team2: 17,
+        set3Team1: null,
+        set3Team2: null,
+        players: [
+          ...team1.map((memberId, i) => ({
+            memberId,
+            GamePlayerMembership: { team: 1, player: i + 1 },
+          })),
+          ...team2.map((memberId, i) => ({
+            memberId,
+            GamePlayerMembership: { team: 2, player: i + 1 },
+          })),
+        ],
+        save: jest.fn().mockResolvedValue(undefined),
+      };
+    }
+
+    /** The row toernooi.nl shows for a game Badman entered on it. */
+    function filledFormRow(header: string, game: ReturnType<typeof makeGame>) {
+      const ids = (team: number) =>
+        game.players.filter((p) => p.GamePlayerMembership.team === team).map((p) => p.memberId);
+      const [a1, a2] = ids(1);
+      const [b1, b2] = ids(2);
+      const slots = [a1, a2, b1, b2];
+      return {
+        matchId: `m${header}`,
+        header,
+        players: slots.map((id) => (id ? `v${id}` : "0")),
+        playerLabels: slots.map((id) => (id ? `Player (${id})` : "")),
+        sets: ["21-15", "21-17", ""],
+        winner: "1",
+      };
+    }
+
+    function formWith(filled: Record<string, ReturnType<typeof makeGame>>) {
+      const rows = HEADERS.map((h) => (filled[h] ? filledFormRow(h, filled[h]) : emptyFormRow(h)));
+      return {
+        rows,
+        filledRows: rows.filter((r) => filled[r.header]),
+        resultEntered: "Club X on Fri",
+      };
+    }
+
+    let g1: ReturnType<typeof makeGame>;
+    let g2: ReturnType<typeof makeGame>;
+    let g5: ReturnType<typeof makeGame>;
+    let encounter: ReturnType<typeof makeEncounter>;
+    let logSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      g1 = makeGame(1, ["11", "12"], ["13", "14"]);
+      g2 = makeGame(2, ["21", "22"], ["23", "24"]);
+      g5 = makeGame(5, ["51"], ["53"], "mHE1");
+      encounter = makeEncounter({ home: { id: "home", type: "M" }, games: [g5, g2, g1] });
+      findByPkSpy.mockResolvedValue(encounter as any);
+      logSpy = jest.spyOn(Logging, "create").mockResolvedValue({} as any);
+    });
+
+    describe("equal to Badman with games missing", () => {
+      beforeEach(() => {
+        formPage.readExistingResult.mockResolvedValue(formWith({ HD1: g1, HE1: g5 }));
+        formPage.enterGames.mockResolvedValue([g2]);
+      });
+
+      it("enters only the missing games without clearing the form", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(formPage.clearFields).not.toHaveBeenCalled();
+        expect(formPage.enterGames).toHaveBeenCalledTimes(1);
+        expect(formPage.enterGames).toHaveBeenCalledWith(
+          encounter,
+          transactionManager._mockTransaction,
+          [g2]
+        );
+      });
+
+      it("leaves the optional header fields alone", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(formPage.enterGameLeader).not.toHaveBeenCalled();
+        expect(formPage.enterShuttle).not.toHaveBeenCalled();
+        expect(formPage.enterStartHour).not.toHaveBeenCalled();
+        expect(formPage.enterEndHour).not.toHaveBeenCalled();
+      });
+
+      it("validates, saves and marks the encounter as synced", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(formPage.enableInputValidation).toHaveBeenCalledTimes(1);
+        expect(formPage.getRowErrorMessages).toHaveBeenCalled();
+        expect(formPage.clickSaveButton).toHaveBeenCalledTimes(1);
+        expect(encounter.update).toHaveBeenCalledWith({ scoresSyncedAt: expect.any(Date) });
+      });
+
+      it("records the row match id of the games found present", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(g1.visualCode).toBe("mHD1");
+        expect(g1.save).toHaveBeenCalledWith({ transaction: transactionManager._mockTransaction });
+        // already right: not written again
+        expect(g5.save).not.toHaveBeenCalled();
+        expect(transactionManager.commitTransaction).toHaveBeenCalled();
+      });
+
+      it("audits the added games and the ones already present", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(logSpy).toHaveBeenCalledWith({
+          action: LoggingAction.ResultPushed,
+          meta: {
+            encounterId: "enc-1",
+            visualCode: "VC001",
+            jobId: "job-1",
+            attempt: 1,
+            mode: "completed",
+            games: [{ order: 2, gameType: "D", winner: 1, sets: ["21-15", "21-17"] }],
+            alreadyPresent: [
+              { order: 1, row: "HD1" },
+              { order: 5, row: "HE1" },
+            ],
+          },
+        });
+      });
+
+      it("does not save or audit in dev mode", async () => {
+        await buildModule({ ENTER_SCORES_ENABLED: false });
+        formPage.readExistingResult.mockResolvedValue(formWith({ HD1: g1, HE1: g5 }));
+        formPage.enterGames.mockResolvedValue([g2]);
+        logSpy = jest.spyOn(Logging, "create").mockResolvedValue({} as any);
+
+        await processor.enterScores(makeJob() as any);
+
+        expect(formPage.enterGames).toHaveBeenCalledWith(encounter, expect.anything(), [g2]);
+        expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+        expect(encounter.update).not.toHaveBeenCalled();
+        expect(logSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("equal to Badman and complete", () => {
+      beforeEach(() => {
+        formPage.readExistingResult.mockResolvedValue(formWith({ HD1: g1, HD2: g2, HE1: g5 }));
+      });
+
+      it("types and saves nothing, marks the encounter as synced and audits it", async () => {
+        const job = makeJob();
+
+        await processor.enterScores(job as any);
+
+        expect(formPage.clearFields).not.toHaveBeenCalled();
+        expect(formPage.enterGames).not.toHaveBeenCalled();
+        expect(formPage.enterGameLeader).not.toHaveBeenCalled();
+        expect(formPage.enableInputValidation).not.toHaveBeenCalled();
+        expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+        expect(job.discard).not.toHaveBeenCalled();
+        expect(encounter.update).toHaveBeenCalledWith({ scoresSyncedAt: expect.any(Date) });
+        expect(logSpy).toHaveBeenCalledWith({
+          action: LoggingAction.ResultPushed,
+          meta: {
+            encounterId: "enc-1",
+            visualCode: "VC001",
+            jobId: "job-1",
+            attempt: 1,
+            mode: "already_complete",
+            games: [],
+            alreadyPresent: [
+              { order: 1, row: "HD1" },
+              { order: 2, row: "HD2" },
+              { order: 5, row: "HE1" },
+            ],
+          },
+        });
+      });
+
+      it("records the row match ids of the games found present", async () => {
+        await processor.enterScores(makeJob() as any);
+
+        expect(g1.visualCode).toBe("mHD1");
+        expect(g2.visualCode).toBe("mHD2");
+        expect(g1.save).toHaveBeenCalled();
+        expect(g5.save).not.toHaveBeenCalled();
+      });
+
+      it("marks nothing as synced in dev mode", async () => {
+        await buildModule({ ENTER_SCORES_ENABLED: false });
+        formPage.readExistingResult.mockResolvedValue(formWith({ HD1: g1, HD2: g2, HE1: g5 }));
+        logSpy = jest.spyOn(Logging, "create").mockResolvedValue({} as any);
+
+        await processor.enterScores(makeJob() as any);
+
+        expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+        expect(encounter.update).not.toHaveBeenCalled();
+        expect(logSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("different from Badman", () => {
+      it.each([
+        [
+          "a set score differs",
+          () => {
+            const form = formWith({ HD1: g1 });
+            form.rows[0].sets = ["21-15", "21-19", ""];
+            return form;
+          },
+        ],
+        ["a player differs", () => formWith({ HD1: makeGame(1, ["11", "12"], ["13", "99"]) })],
+        ["Badman's game sits on another row", () => formWith({ HD3: g2 })],
+        [
+          "only a team result is shown",
+          () => ({ ...formWith({}), resultEntered: "Club X on Fri" }),
+        ],
+      ])("skips when %s", async (_, form) => {
+        const existing = form();
+        formPage.readExistingResult.mockResolvedValue(existing);
+        const job = makeJob();
+
+        await expect(processor.enterScores(job as any)).rejects.toThrow(
+          /^\[RESULT_ALREADY_PRESENT\] Toernooi.nl already has a result for encounter VC001/
+        );
+
+        expect(job.discard).toHaveBeenCalledTimes(1);
+        expect(formPage.clearFields).not.toHaveBeenCalled();
+        expect(formPage.enterGames).not.toHaveBeenCalled();
+        expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+        expect(encounter.update).not.toHaveBeenCalled();
+        expect(g1.save).not.toHaveBeenCalled();
+        expect(g2.save).not.toHaveBeenCalled();
+        expect(logSpy).toHaveBeenCalledTimes(1);
+        expect(logSpy).toHaveBeenCalledWith({
+          action: LoggingAction.ResultPushSkipped,
+          meta: expect.objectContaining({
+            reason: "result_present",
+            existing: { filledRows: existing.filledRows, resultEntered: existing.resultEntered },
+          }),
+        });
+      });
+    });
+  });
+
+  // ── GAME_NOT_ENTERED ───────────────────────────────────────────────────────
+
+  describe("a played game cannot be entered", () => {
+    const message =
+      "Game 3 (HD3) of encounter VC001 could not be entered: player Jane has no memberId";
+    let logSpy: jest.SpyInstance;
+    let updateSpy: jest.Mock;
+
+    beforeEach(() => {
+      logSpy = jest.spyOn(Logging, "create").mockResolvedValue({} as any);
+      updateSpy = jest.fn().mockResolvedValue(undefined);
+      findByPkSpy.mockResolvedValue(makeEncounter({ update: updateSpy }) as any);
+      formPage.enterGames.mockRejectedValue(
+        new EnterScoresError(EnterScoresErrorCode.GAME_NOT_ENTERED, message)
+      );
+    });
+
+    it("never saves, marks nothing as synced and writes no ResultPushed", async () => {
+      await expect(processor.enterScores(makeJob() as any)).rejects.toMatchObject({
+        code: EnterScoresErrorCode.GAME_NOT_ENTERED,
+      });
+
+      expect(formPage.clickSaveButton).not.toHaveBeenCalled();
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(transactionManager.rollbackTransaction).toHaveBeenCalledWith("tx-1");
+    });
+
+    it("keeps the code prefix in the job error", async () => {
+      await expect(processor.enterScores(makeJob() as any)).rejects.toThrow(
+        `[GAME_NOT_ENTERED] ${message}`
+      );
+    });
+
+    it("discards the job on the first attempt and sends one mail to the dev address only", async () => {
+      const job = makeJob({ attemptsMade: 0, maxAttempts: 3 });
+
+      await expect(processor.enterScores(job as any)).rejects.toThrow();
+
+      expect(job.discard).toHaveBeenCalledTimes(1);
+      expect(mailingService.sendEnterScoresFailedMail).toHaveBeenCalledTimes(1);
+      expect(mailingService.sendEnterScoresFailedMail).toHaveBeenCalledWith(
+        "enc-1",
+        `[GAME_NOT_ENTERED] ${message}`,
+        expect.objectContaining({ email: "dev@example.com" }),
+        "VC001",
+        expect.anything()
+      );
     });
   });
 
@@ -765,6 +1101,7 @@ describe("EnterScoresProcessor", () => {
         executionLog.push(`start:${encId}`);
         await new Promise((r) => setTimeout(r, 50));
         executionLog.push(`end:${encId}`);
+        return [];
       });
 
       // Set up three encounters
@@ -806,10 +1143,9 @@ describe("EnterScoresProcessor", () => {
       formPage.enterGames
         .mockImplementationOnce(async () => {
           await firstJobBlocking;
+          return [];
         })
-        .mockImplementationOnce(async () => {
-          /* noop */
-        });
+        .mockImplementationOnce(async () => []);
 
       const enc = makeEncounter();
       findByPkSpy.mockResolvedValue(enc as any);
@@ -844,7 +1180,7 @@ describe("EnterScoresProcessor", () => {
     it("releases the serial lock even when a job fails, allowing the next job to proceed", async () => {
       formPage.enterGames
         .mockRejectedValueOnce(new Error("game entry failed"))
-        .mockResolvedValueOnce(undefined);
+        .mockResolvedValueOnce([]);
 
       const enc = makeEncounter();
       findByPkSpy.mockResolvedValue(enc as any);

@@ -6,37 +6,43 @@ import { Transaction } from "sequelize";
 import { SubEventTypeEnum } from "@badman/utils";
 import { enterScores } from "./enterScores";
 import { enterWinner } from "./enterWinner";
-import { getHeaderForAssemblyPosition, getAssemblyPositionsInOrder } from "./assemblyPositions";
-import { matchGamesToAssembly } from "./matchGamesToAssembly";
+import { ASSEMBLY_POSITION_ORDER } from "./assemblyPositions";
+import { headerForGameOrder, playedGames, playedOf, validatePlayedGames } from "./gameRows";
 import { fixMixedDoublesPlayerOrder } from "./fixMixedDoublesPlayerOrder";
+import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
+
+const PLAYER_POSITIONS = [
+  { position: "t1p1", team: 1, player: 1 },
+  { position: "t1p2", team: 1, player: 2 },
+  { position: "t2p1", team: 2, player: 1 },
+  { position: "t2p2", team: 2, player: 2 },
+] as const;
+
+function gameNotEntered(
+  encounter: EncounterCompetition,
+  order: number | null,
+  header: string | null,
+  cause: string,
+  options?: { cause?: unknown }
+) {
+  return new EnterScoresError(
+    EnterScoresErrorCode.GAME_NOT_ENTERED,
+    `Game ${order ?? "?"} (${header ?? "no row"}) of encounter ${encounter.visualCode} could not be entered: ${cause}`,
+    options
+  );
+}
 
 /**
- * Find a game row by assembly position and team type
- * @param page Puppeteer page object
- * @param teamType The type of team (M, F, MX, NATIONAL)
- * @param assemblyPosition The assembly position (single1, single2, double1, etc.)
- * @param logger Logger instance for debugging
- * @returns The matchId if found, null otherwise
+ * Find the matchId of the form row with the given header
+ * @returns The matchId if the row exists, null otherwise
  */
-async function findGameRowByAssemblyPosition(
+async function findGameRowByHeader(
   page: Page,
-  teamType: SubEventTypeEnum,
-  assemblyPosition: string,
+  expectedHeader: string,
   logger?: Logger
 ): Promise<string | null> {
   try {
-    // Get the expected header text for this team type and assembly position
-    const expectedHeader = getHeaderForAssemblyPosition(teamType, assemblyPosition);
-    if (!expectedHeader) {
-      logger?.error(
-        `No header found for teamType ${teamType} and assemblyPosition ${assemblyPosition}`
-      );
-      return null;
-    }
-
-    logger?.debug(
-      `Looking for game row with header: "${expectedHeader}" for teamType: ${teamType}, assemblyPosition: ${assemblyPosition}`
-    );
+    logger?.debug(`Looking for game row with header: "${expectedHeader}"`);
 
     // Find all table rows that contain the expected header text
     const matchingRows = await page.$$eval(
@@ -109,21 +115,9 @@ async function findGameRowByAssemblyPosition(
       `Found game row with header "${expectedHeader}" at row index ${selectedRow.rowIndex}, matchId: ${selectedRow.matchId}`
     );
 
-    // Verify that this row has empty player selections
-    const isEmpty = await isGameRowEmpty(page, selectedRow.matchId, logger);
-    if (!isEmpty) {
-      logger?.error(
-        `Game row with header "${expectedHeader}" (matchId: ${selectedRow.matchId}) is not empty - this suggests the clearFields function did not work properly, or the row was filled by another process. This is a critical error that requires investigation.`
-      );
-      return null;
-    }
-
     return selectedRow.matchId;
   } catch (error) {
-    logger?.error(
-      `Error finding game row by assembly position for teamType ${teamType}, assemblyPosition ${assemblyPosition}:`,
-      error
-    );
+    logger?.error(`Error finding game row with header "${expectedHeader}":`, error);
     throw error;
   }
 }
@@ -174,6 +168,13 @@ async function isGameRowEmpty(page: Page, matchId: string, logger?: Logger): Pro
   }
 }
 
+/**
+ * Enter every played game of the encounter (or, when completing an existing result, only the
+ * given games) on the form row of its game order, whatever the saved assemblies say. Each target
+ * row must be empty. Throws GAME_NOT_ENTERED, before typing anything, when a game has no usable
+ * row; the caller must then not save.
+ * @returns The games that were entered
+ */
 export async function enterGames(
   pupeteer: {
     page: Page | null;
@@ -186,145 +187,87 @@ export async function enterGames(
     encounter: EncounterCompetition;
     transaction: Transaction;
     logger?: Logger;
+    /** Only these games are entered; the rows of all other games are left untouched. */
+    games?: Game[];
   }
-) {
+): Promise<Game[]> {
   const { page } = pupeteer;
-  const { encounter, transaction, logger } = args || {};
-  const { games, assemblies } = encounter;
+  const { encounter, transaction, logger, games: only } = args || {};
   logger?.verbose("enterGames");
 
   if (!page) {
     throw new Error("No page provided");
   }
 
-  // Get team type for assembly matching
   const teamType: SubEventTypeEnum = encounter.home?.type as SubEventTypeEnum;
 
   if (!teamType) {
     throw new Error(`No teamType found for encounter ${encounter.id}, cannot process games`);
   }
 
-  // Match games to assembly positions based on players
-  const gameAssemblyMap = matchGamesToAssembly(games, assemblies, teamType, encounter, logger);
+  const games = only ? playedOf(only) : playedGames(encounter);
 
-  // Get assembly positions in correct order for processing based on team type
-  const orderedPositions = getAssemblyPositionsInOrder(teamType);
-
-  logger?.debug(`Ordered positions: ${orderedPositions}`);
-  logger?.debug(`Game assembly map size: ${gameAssemblyMap.size}`);
-  logger?.debug(
-    `Game assembly map keys:`,
-    Array.from(gameAssemblyMap.keys()).map((g) => g.id)
-  );
-  logger?.debug(`Game assembly map values:`, Array.from(gameAssemblyMap.values()));
-
-  // Process games in assembly order
-  for (const assemblyPosition of orderedPositions) {
-    // Find the game that matches this assembly position
-    const gameEntry = Array.from(gameAssemblyMap.entries()).find(
-      ([, data]) => data.assemblyPosition === assemblyPosition
-    );
-    if (!gameEntry) {
-      logger?.debug(`No game found for assembly position: ${assemblyPosition}`);
-      continue;
-    }
-    const [game] = gameEntry;
-
-    logger?.verbose(`Processing game ${game.id} for assembly position: ${assemblyPosition}`);
-
-    // Always find the correct row based on assembly position to ensure proper ordering
-    logger?.log(`Finding correct game row for ${assemblyPosition} with teamType: ${teamType}`);
-
-    // Use the assembly-based approach to find the correct game row
-    const correctMatchId = await findGameRowByAssemblyPosition(
-      page,
-      teamType,
-      assemblyPosition,
-      logger
-    );
-
-    if (!correctMatchId) {
-      const errorMessage = `Could not find empty game row for assembly position ${assemblyPosition} (encounter ${encounter.id}). This indicates either the row doesn't exist or it's already filled. Since clearFields() should have cleared all rows, this suggests a critical issue with the clearing process or a race condition.`;
-      logger?.error(errorMessage);
-      throw new Error(errorMessage);
-    }
-
-    logger?.debug(
-      `Found correct game row with matchId: ${correctMatchId} for assembly position: ${assemblyPosition}`
-    );
-
-    // Validate and correct the visualCode if necessary
-    if (game.visualCode && game.visualCode !== correctMatchId) {
-      logger?.warn(
-        `Game ${game.id} had incorrect visualCode: ${game.visualCode}, correcting to: ${correctMatchId}`
+  const problems = validatePlayedGames(games, teamType);
+  if (problems.length > 0) {
+    for (const problem of problems) {
+      logger?.error(
+        `Game ${problem.order ?? "?"} (${problem.header ?? "no row"}) of encounter ${encounter.id}: ${problem.cause}`
       );
-    } else if (!game.visualCode) {
-      logger?.log(`Game ${game.id} had no visualCode, setting to: ${correctMatchId}`);
-    } else {
-      logger?.debug(`Game ${game.id} already has correct visualCode: ${correctMatchId}`);
     }
+    const [first] = problems;
+    throw gameNotEntered(encounter, first.order, first.header, first.cause);
+  }
 
-    // Set the correct matchId
-    const matchId = correctMatchId;
-    game.visualCode = correctMatchId;
+  // Resolve every row first, so a missing or filled row is found before anything is typed.
+  const rows: { game: Game; header: string; matchId: string }[] = [];
+  for (const game of games) {
+    const order = game.order as number;
+    const header = headerForGameOrder(teamType, order) as string;
 
-    // Save the corrected visualCode to database if transaction is provided
+    const matchId = await findGameRowByHeader(page, header, logger);
+    if (!matchId) {
+      throw gameNotEntered(encounter, order, header, `row ${header} not found on the form`);
+    }
+    if (!(await isGameRowEmpty(page, matchId, logger))) {
+      throw gameNotEntered(encounter, order, header, `row ${header} is not empty`);
+    }
+    rows.push({ game, header, matchId });
+  }
+
+  for (const { game, header, matchId } of rows) {
+    const order = game.order as number;
+    logger?.verbose(`Entering game ${game.id} (order ${order}) on row ${header}`);
+
+    if (game.visualCode !== matchId) {
+      logger?.log(`Game ${game.id} visualCode ${game.visualCode ?? "unset"} set to ${matchId}`);
+    }
+    game.visualCode = matchId;
+
     if (transaction && game.id) {
       try {
         await game.save({ transaction });
-        logger?.debug(
-          `Saved corrected visualCode ${correctMatchId} to database for game ${game.id}`
-        );
       } catch (error) {
-        logger?.error(
-          `Failed to save corrected visualCode to database for game ${game.id}:`,
-          error
-        );
+        logger?.error(`Failed to save visualCode ${matchId} for game ${game.id}:`, error);
         throw error;
       }
     }
 
     // Fix player order for MX doubles - male should always be in position 1
-    if (teamType === SubEventTypeEnum.MX && assemblyPosition.startsWith("double")) {
+    const assemblyPosition = ASSEMBLY_POSITION_ORDER[teamType]?.[order - 1];
+    if (teamType === SubEventTypeEnum.MX && assemblyPosition?.startsWith("double")) {
       await fixMixedDoublesPlayerOrder(game, transaction, logger);
     }
 
-    // Select players for all 4 positions (t1p1, t1p2, t2p1, t2p2)
-    const playerPositions: {
-      position: "t1p1" | "t1p2" | "t2p1" | "t2p2";
-      team: number;
-      player: number;
-    }[] = [
-      { position: "t1p1", team: 1, player: 1 },
-      { position: "t1p2", team: 1, player: 2 },
-      { position: "t2p1", team: 2, player: 1 },
-      { position: "t2p2", team: 2, player: 2 },
-    ];
-
-    let abandonGame = false;
-    for (const { position, team, player: playerNum } of playerPositions) {
+    for (const { position, team, player: playerNum } of PLAYER_POSITIONS) {
       const foundPlayer = game.players?.find(
         (p) => p.GamePlayerMembership.team === team && p.GamePlayerMembership.player === playerNum
       );
-
-      if (!foundPlayer) continue;
-
-      if (!foundPlayer.memberId) {
-        logger?.error(
-          `Player ${foundPlayer.fullName} has no memberId for game ${game.id} (encounter ${encounter.id}, position ${assemblyPosition}). ` +
-            `Abandoning entire game row — remaining players, scores, and winner for this game will NOT be entered.`
-        );
-        abandonGame = true;
-        break;
-      }
+      if (!foundPlayer?.memberId) continue;
 
       logger?.log(`Selecting player ${foundPlayer.memberId} for game ${matchId} (${position})`);
-      await selectPlayer({ page }, foundPlayer.memberId, position, matchId, logger);
+      await selectPlayer({ page }, foundPlayer.memberId, position, matchId, logger as Logger);
     }
 
-    if (abandonGame) continue;
-
-    // Enter set scores (1-3) if both teams have valid scores and it's not 0-0
     const sets: { setNum: number; team1: number | null; team2: number | null }[] = [
       { setNum: 1, team1: game.set1Team1, team2: game.set1Team2 },
       { setNum: 2, team1: game.set2Team1, team2: game.set2Team2 },
@@ -342,113 +285,73 @@ export async function enterGames(
     }
   }
 
-  // Validation step: Check and refill any empty player inputs
   logger?.log("Validating all player inputs...");
-  const processedGames = Array.from(gameAssemblyMap.keys());
-  await validateAndRefillPlayerInputs({ page }, processedGames, logger);
+  await validateAndRefillPlayerInputs({ page }, encounter, games, teamType, logger);
 
   logger?.log(
-    `enterGames completed: processed ${gameAssemblyMap.size}/${orderedPositions.length} games for encounter ${encounter.id}`
+    `enterGames completed: entered ${games.length}/${encounter.games?.length ?? 0} games for encounter ${encounter.id}`
   );
+  return games;
 }
 
 /**
- * Validates all player inputs and refills any that are empty (value of 0)
- * @param page Puppeteer page object
- * @param games Array of games to validate
- * @param logger Logger instance for debugging
+ * Validates all player inputs and refills any that are empty (value of 0).
+ * Throws GAME_NOT_ENTERED when a player that should be there is still empty.
  */
 async function validateAndRefillPlayerInputs(
   pupeteer: {
     page: Page;
   },
+  encounter: EncounterCompetition,
   games: Game[],
+  teamType: SubEventTypeEnum,
   logger?: Logger
 ): Promise<void> {
   const { page } = pupeteer;
   logger?.verbose(`validate player inputs`);
-  try {
-    logger?.log("Starting player input validation...");
 
-    // Get all games that have visualCode (matchId)
-    const gamesWithMatchId = games.filter((game) => game.visualCode);
+  for (const game of games.filter((g) => g.visualCode)) {
+    const matchId = game.visualCode;
+    const order = game.order as number;
+    const header = headerForGameOrder(teamType, order);
 
-    for (const game of gamesWithMatchId) {
-      const matchId = game.visualCode;
-      logger?.debug(`Validating player inputs for game ${game.order} with matchId: ${matchId}`);
+    for (const { position, team, player: playerNum } of PLAYER_POSITIONS) {
+      const selectorId = `match_${matchId}_${position}`;
+      const player = game.players?.find(
+        (p) => p.GamePlayerMembership.team === team && p.GamePlayerMembership.player === playerNum
+      );
+      // A position without a player (e.g. the second one of a single) stays empty.
+      if (!player) continue;
 
-      // Check all player positions for this game
-      const playerPositions = ["t1p1", "t1p2", "t2p1", "t2p2"];
+      const selector = await page.$(`#${selectorId}`);
+      if (!selector) {
+        throw gameNotEntered(encounter, order, header, `${selectorId} not found on the form`);
+      }
+      const readValue = () => page.evaluate((el) => (el as HTMLSelectElement).value, selector);
 
-      for (const position of playerPositions) {
-        const selectorId = `match_${matchId}_${position}`;
+      if ((await readValue()) !== "0") continue;
 
-        try {
-          // Check if the selector exists and get its value
-          const selector = await page.$(`#${selectorId}`);
-          if (!selector) {
-            logger?.warn(`Selector #${selectorId} not found for game ${game.order}`);
-            continue;
-          }
-
-          const selectedValue = await page.evaluate((el) => {
-            const select = el as HTMLSelectElement;
-            return select.value;
-          }, selector);
-
-          logger?.debug(`Selector #${selectorId} has value: "${selectedValue}"`);
-
-          // If the value is "0" (empty), try to refill it
-          if (selectedValue === "0") {
-            logger?.warn(`Empty player input detected for ${selectorId}, attempting to refill...`);
-
-            // Find the player for this position
-            const player = game.players?.find((p) => {
-              const membership = p.GamePlayerMembership;
-              if (position === "t1p1") return membership.team === 1 && membership.player === 1;
-              if (position === "t1p2") return membership.team === 1 && membership.player === 2;
-              if (position === "t2p1") return membership.team === 2 && membership.player === 1;
-              if (position === "t2p2") return membership.team === 2 && membership.player === 2;
-              return false;
-            });
-
-            if (player && player.memberId) {
-              logger?.debug(
-                `Refilling ${position} with player ${player.memberId} (${player.fullName})`
-              );
-              await selectPlayer(
-                { page },
-                player.memberId,
-                position as "t1p1" | "t1p2" | "t2p1" | "t2p2",
-                matchId,
-                logger
-              );
-
-              // Wait a moment and verify the refill worked
-              await new Promise((resolve) => setTimeout(resolve, 1000));
-              const newValue = await page.evaluate((el) => {
-                const select = el as HTMLSelectElement;
-                return select.value;
-              }, selector);
-
-              if (newValue !== "0") {
-                logger?.debug(`Successfully refilled ${selectorId} with value: "${newValue}"`);
-              } else {
-                logger?.error(`Failed to refill ${selectorId}, still has value "0"`);
-              }
-            } else {
-              logger?.error(`No player found for position ${position} in game ${game.order}`);
-            }
-          }
-        } catch (error) {
-          logger?.error(`Error validating selector #${selectorId}:`, error);
-        }
+      logger?.warn(`Empty player input detected for ${selectorId}, attempting to refill...`);
+      if (player.memberId) {
+        await selectPlayer(
+          { page },
+          player.memberId,
+          position,
+          matchId as string,
+          logger as Logger
+        );
+        // Give the form a moment to apply the selection before reading it back.
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if ((await readValue()) === "0") {
+        throw gameNotEntered(
+          encounter,
+          order,
+          header,
+          `player ${player.memberId ?? player.fullName} could not be selected`
+        );
       }
     }
-
-    logger?.log("Player input validation completed");
-  } catch (error) {
-    logger?.error("Error during player input validation:", error);
-    throw error;
   }
+  logger?.log("Player input validation completed");
 }

@@ -64,9 +64,15 @@ function makeSyncQueue() {
 
 function makeQueueJob(
   state: string,
-  overrides: { name?: string; encounterId?: string; failedReason?: string } = {}
+  overrides: {
+    name?: string;
+    encounterId?: string;
+    failedReason?: string;
+    finishedOn?: number;
+  } = {}
 ) {
   return {
+    finishedOn: overrides.finishedOn,
     name: overrides.name ?? Sync.EnterScores,
     data: { encounterId: overrides.encounterId ?? "enc-1" },
     failedReason: overrides.failedReason,
@@ -268,6 +274,69 @@ describe("RetryFailedEncounterSyncProcessor", () => {
       await processor.retryFailedEncounters(makeJob() as any);
 
       expect(corrected.retry).toHaveBeenCalled();
+    });
+
+    describe("a push that failed with GAME_NOT_ENTERED", () => {
+      const failedAt = new Date("2026-11-20T10:00:00Z");
+      const reason = "[GAME_NOT_ENTERED] Game 3 (HD3) of encounter VC001 could not be entered: x";
+      const before = new Date("2026-11-19T10:00:00Z");
+      const after = new Date("2026-11-21T10:00:00Z");
+
+      function failedJob() {
+        return makeQueueJob("failed", { failedReason: reason, finishedOn: failedAt.getTime() });
+      }
+
+      it("selects the update times of the encounter, its games and their players", async () => {
+        await processor.retryFailedEncounters(makeJob() as any);
+
+        const [query] = findAllSpy.mock.calls[0];
+        expect(query.attributes).toContain("updatedAt");
+        const gameInclude = query.include.find((i: any) => i.model.name === "Game");
+        expect(gameInclude.attributes).toContain("updatedAt");
+        expect(gameInclude.include[0].model.name).toBe("Player");
+        expect(gameInclude.include[0].attributes).toContain("updatedAt");
+      });
+
+      it.each([
+        ["the encounter", { updatedAt: after }],
+        ["a game", { games: [{ id: "g1", updatedAt: after, players: [] }] }],
+        [
+          "a player of a game",
+          {
+            games: [{ id: "g1", updatedAt: before, players: [{ id: "p1", updatedAt: after }] }],
+          },
+        ],
+      ])("retries it when %s changed after the failure", async (_, changed) => {
+        findAllSpy.mockResolvedValue([makeEncounter({ updatedAt: before, ...changed })] as any);
+        const failed = failedJob();
+        syncQueue.getJob.mockResolvedValue(failed);
+
+        await processor.retryFailedEncounters(makeJob() as any);
+
+        expect(failed.retry).toHaveBeenCalled();
+      });
+
+      it("counts an unchanged encounter as skipped and does not retry it", async () => {
+        findAllSpy.mockResolvedValue([
+          makeEncounter({
+            updatedAt: before,
+            games: [{ id: "g1", updatedAt: before, players: [{ id: "p1", updatedAt: before }] }],
+          }),
+        ] as any);
+        const failed = failedJob();
+        syncQueue.getJob.mockResolvedValue(failed);
+        const logSpy = jest.spyOn(Logger.prototype, "log").mockImplementation();
+        const debugSpy = jest.spyOn(Logger.prototype, "debug").mockImplementation();
+
+        await processor.retryFailedEncounters(makeJob() as any);
+
+        expect(failed.retry).not.toHaveBeenCalled();
+        expect(syncQueue.add).not.toHaveBeenCalled();
+        expect(debugSpy).toHaveBeenCalledWith(
+          "Skipping encounter VC001 (enc-1) — data unchanged since GAME_NOT_ENTERED"
+        );
+        expect(logSpy).toHaveBeenCalledWith("Retry complete: 0 queued, 0 retried, 1 skipped");
+      });
     });
 
     it("queues, retries and skips per encounter when mixed", async () => {
