@@ -29,7 +29,7 @@ All code references are to `main` at `df214cf7d` (v7.2.0). Production figures co
 
 **Decision**: `enterGames` returns the list of games it entered and throws `EnterScoresError` with a new code `GAME_NOT_ENTERED` when a played game cannot be entered completely. Causes, each named in the message with game order and reason: no header for the order/team type, header row not found on the form, target row not empty in a fresh push, a player without `memberId`, player not selectable. The throw happens in the `enter_games` step, before `save`, so nothing is persisted on Toernooi.nl and `scoresSyncedAt` stays null.
 
-**Rationale**: Today these cases are a `continue` or `abandonGame` followed by a successful save (`enterGames.ts:206-216`, `287-300`). The job's existing retry policy (3 attempts, exponential backoff, then the dev mail from `handleFailure`) and the `RetryFailedEncounterSync` cron already cover a thrown error; no new notification path is needed (spec FR-005a).
+**Rationale**: Today these cases are a `continue` or `abandonGame` followed by a successful save (`enterGames.ts:206-216`, `287-300`). No new notification path is needed (spec FR-005a): the existing dev mail from `handleFailure` is reused. The retry policy is changed for this code only. A `GAME_NOT_ENTERED` failure is deterministic until someone corrects the data, and the cron re-requests failed jobs on every run; a job past its attempts counts each of those as final and would mail again each time. Therefore the job is discarded on first failure (one mail), and `requestEnterScores` retries it only when the encounter's data changed after the failure (see `contracts/enter-scores-push.md`).
 
 **Alternatives considered**: Reuse `ENTER_GAMES`. Rejected: that code also wraps transient page errors; a distinct code lets logs, Sentry tags and the retry cron tell "data problem" from "browser problem".
 
@@ -45,7 +45,7 @@ All code references are to `main` at `df214cf7d` (v7.2.0). Production figures co
 | Every played Badman game is already on its own row and equal | Nothing to enter: set `scoresSyncedAt`, audit as already complete, no save. |
 | Any filled row differs from the Badman game with that row's order (including a Badman game sitting on another row) | Skip, `RESULT_ALREADY_PRESENT` (today's behaviour). |
 
-A filled row *equals* a Badman game when the set of home member ids, the set of away member ids and the set scores are identical (player order within a pair ignored; winner compared when the row has one).
+A filled row *equals* a Badman game when the set of home member ids, the set of away member ids and the set scores are identical (player order within a pair ignored). The winner is compared only when neither side has set scores (walkover-type results); with scores present it follows from them. What the form's winner field holds for a normal game is checked on a real form before the repair (tasks, manual no-save check).
 
 Comparison is **strictly row by row**: the row with header H is compared with the Badman game whose order maps to H (R1). A missing game is only ever entered on its own row, which must be empty.
 
@@ -64,7 +64,7 @@ Comparison is **strictly row by row**: the row with header H is compared with th
 
 **Decision**: A script in `apps/scripts` (`repair-incomplete-result-pushes`) with two modes:
 - default (dry run): select the encounters of the current season with `scoresSyncedAt` set and at least one played game without `visualCode`, and write the list (event, match, date, missing game orders) to a file for review and for the federation's approval;
-- `--apply --list <file>`: for each encounter in the reviewed list, clear `scoresSyncedAt` and request an `EnterScores` job through `requestEnterScores`; afterwards report per encounter from the audit log (completed / already complete / skipped).
+- `--apply --list <file>`: for each encounter in the reviewed list, remember its `scoresSyncedAt`, clear it and request an `EnterScores` job through `requestEnterScores`; afterwards report per encounter from the audit log (completed / already complete / skipped / failed) and restore the remembered `scoresSyncedAt` for the skipped and failed ones, so the retry cron does not keep picking them up.
 
 **Rationale**:
 - A played game without `visualCode` is a precise marker: `enterGames` writes `visualCode` only for rows it enters. It reproduces the 32 encounters found by replaying the matcher and also covers the 9 earlier cases.

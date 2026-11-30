@@ -14,6 +14,7 @@ What should be covered:
 - classification of an existing result: empty, team result only, conflict (including a Badman game on another row than its own), matches, already complete;
 - complete mode: `clearFields` not called, only missing games entered, existing rows untouched;
 - audit meta: `games` = entered only, `alreadyPresent`, `mode`;
+- `GAME_NOT_ENTERED` retry rule: job discarded on first failure, one dev mail, retried only after the encounter's data changed or a user saves the encounter;
 - `createAssembly`: game leader allowed for home and away from the planned start until 36 hours after, `ENCOUNTER_NOT_STARTED` before, `RESULT_EDIT_WINDOW_CLOSED` after, not allowed for another encounter, existing roles unchanged;
 - `updateTempTeamCaptain`: the same period for the game leader, other roles unchanged.
 
@@ -46,3 +47,9 @@ Then check `system."Logs"` for one `ResultPushed` (`mode` completed or already_c
 ## Success measure after release
 
 Weekly: number of encounters with `scoresSyncedAt` set and a played game without `visualCode`. Target 0 (was 15–17 per week).
+
+Also weekly, for the first two weeks:
+
+- encounters with a line-up saved after the planned start (SC-007; 28–46 per week before v7.2.0, 14 after);
+- pushed encounters with a played game whose players differ from the saved line-up (SC-008; replay query from the bug assessment, target below 1%);
+- logged refusals of a game leader's line-up or temporary-captain change, by reason (SC-009).

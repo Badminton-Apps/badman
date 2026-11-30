@@ -140,12 +140,14 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - A player who is not known in the Toernooi.nl player list is handled as today (added as an unknown player); if that fails, the push fails without saving.
 - A player in Badman without a federation member number: the game cannot be entered, so the whole push fails without saving and names that game and player.
 - Two games in Badman claim the same game number, or a game has no game number: the push fails without saving.
+- A push failed because of the encounter's data and nobody has changed anything since: it is not retried and not reported again; once the data is corrected it is retried automatically.
+- An encounter of a team type without a row mapping (national): the push fails without saving and names the cause.
 - The saved line-up of one or both teams is missing entirely: the push no longer depends on it and proceeds.
 - Toernooi.nl rejects the save (for example a player has played too many games): handled as today, the push fails and nothing is recorded as pushed.
 - The season of the encounter is closed: no push, as today.
 - During a repair, a game on Toernooi.nl has the same players as Badman but in a different order within the pair: treated as identical.
 - The game leader opens the form on the day but before the planned start (for example the teams begin early): line-up and temporary-captain changes by the game leader are refused until the planned start; a captain or club administrator can make them.
-- The game leader of an encounter is replaced during the encounter: only the current game leader may save line-ups on that ground.
+- The game leader of an encounter is replaced during the encounter: only the current game leader may save line-ups on that ground; the previous one is refused.
 - A game leader saves a line-up that would be invalid under the line-up rules (for example a player in too many games): handled as today; this feature only changes who may save, not what may be saved.
 - A line-up save succeeds but the game save then fails: the form reports that the game was not saved; the line-up keeps the new players and saving the game again brings both in step.
 - A game that Badman pushed earlier sits on a different row on Toernooi.nl than the row of its game number (known for 9 encounters): this counts as a difference, so nothing is changed and the encounter is reported as skipped for manual completion.
@@ -156,19 +158,19 @@ When a game leader saves a game with changed players and the line-up cannot be s
 ### Functional Requirements
 
 - **FR-001**: The system MUST enter every played game of a finished encounter on Toernooi.nl when it pushes the result.
-- **FR-002**: The system MUST determine the Toernooi.nl row of a game from the game's own number and type in Badman, and MUST NOT require the game's players to match the line-up saved for the team.
+- **FR-002**: The system MUST determine the Toernooi.nl row of a game from the game's own number in Badman, and MUST NOT require the game's players to match the line-up saved for the team.
 - **FR-003**: The system MUST enter each game with the players recorded on that game in Badman.
 - **FR-004**: The system MUST NOT save a result on Toernooi.nl when one or more played games could not be entered completely.
 - **FR-005**: When a push is abandoned under FR-004, the system MUST record it as failed with a machine-readable reason and a description that identifies the game concerned and the cause.
-- **FR-005a**: A push that finally fails under FR-004 MUST be reported to the dev team only, through the existing failed-push notification, naming the encounter, the game and the cause. Game leaders, clubs and the federation are not notified automatically.
-- **FR-006**: A push abandoned under FR-004 MUST NOT mark the encounter as synchronised and MUST remain eligible for the existing automatic retries.
+- **FR-005a**: A push that fails under FR-004 MUST be reported to the dev team only, through the existing failed-push notification, naming the encounter, the game and the cause. It MUST be reported once per failure and MUST NOT be reported again while the encounter's data is unchanged. Game leaders, clubs and the federation are not notified automatically.
+- **FR-006**: A push abandoned under FR-004 MUST NOT mark the encounter as synchronised. Because the cause lies in the encounter's data, it MUST NOT be retried blindly; it MUST be retried automatically once the encounter, one of its games or one of the players in those games has been changed since the failure, and whenever a user saves the encounter again.
 - **FR-007**: The record of a successful push MUST list exactly the games that were entered on Toernooi.nl in that push.
 - **FR-008**: When Toernooi.nl already holds games for the encounter, the system MUST compare each of them, row by row, with the game that has that row's game number in Badman, on players and set scores, before changing anything. A game found on another row than its own counts as a difference.
 - **FR-009**: When every game already on Toernooi.nl is identical to Badman, the system MUST enter only the games that are empty on Toernooi.nl, each on the row of its own game number, and MUST NOT clear or modify the games already present.
 - **FR-010**: When any game already on Toernooi.nl differs from Badman, or a team result was entered without individual games, the system MUST NOT change anything on Toernooi.nl and MUST record the push as skipped because a result is present, as it does today.
 - **FR-011**: When the result on Toernooi.nl is already complete and identical to Badman, the system MUST record the encounter as synchronised without changing Toernooi.nl.
 - **FR-012**: The record of a push that completed an existing result MUST state which games were already present and which were added.
-- **FR-013**: The system MUST provide a one-off way to push again every encounter of the current season that was pushed with played games missing. The set MUST be determined when the repair runs, MUST be reviewable as an explicit list before anything is pushed, and the repair MUST NOT touch encounters outside that list. It MUST report per encounter whether it was completed, already complete, or skipped.
+- **FR-013**: The system MUST provide a one-off way to push again every encounter of the current season that was pushed with played games missing. The set MUST be determined when the repair runs, MUST be reviewable as an explicit list before anything is pushed, and the repair MUST NOT touch encounters outside that list. It MUST report per encounter whether it was completed, already complete, skipped or failed. An encounter that the repair skips or fails MUST be left marked as synchronised as it was before the repair, so it is not picked up again automatically.
 - **FR-013a**: The one-off repair MUST NOT be run until the federation's competition manager has explicitly approved it, having seen the list of encounters; the approval is recorded with the repair outcome. The completing behaviour of FR-008 to FR-012 is not gated by this approval.
 - **FR-014**: The rules for closed seasons and for results entered by a club or the sports commission MUST remain unchanged: Badman never overwrites such a result.
 - **FR-015**: The documented result-entry rules MUST be updated to describe when Badman completes an existing result and when it leaves it alone.
@@ -201,14 +203,14 @@ When a game leader saves a game with changed players and the line-up cannot be s
 - **SC-005**: Every push that could not enter all played games is visible as a failed push naming the game, within the same time frame in which other failed pushes are reported today.
 - **SC-006**: The share of finished encounters that reach Toernooi.nl complete on the first push does not drop below the pre-release level (99% or higher).
 - **SC-007**: The number of encounters per week in which a team's line-up is updated during the encounter returns to the pre-release range (28 to 46 per week, against 14 now).
-- **SC-008**: For encounters finished after both parts are live, fewer than 1% have a played game whose players differ from the registered line-up for that game (against about 10% now).
-- **SC-009**: A game leader who changes players during an encounter they lead completes the change without an error message in at least 99% of attempts.
+- **SC-008**: For encounters finished after both parts are live, fewer than 1% have a played game whose players differ from the registered line-up for that game (against about 10% now), measured weekly with the comparison used in the bug assessment.
+- **SC-009**: A game leader who changes players during the period in which they may do so (planned start until 36 hours after) is never refused for lack of permission; every refusal of a game leader's line-up or temporary-captain change is logged with its reason so this can be checked.
 
 ## Assumptions
 
-- The game number of a game in Badman corresponds one-to-one to a fixed row on the Toernooi.nl form for each team type (men, women, mixed, national). To be verified during planning against the six incomplete encounters from before the release as well.
+- The game number of a game in Badman corresponds one-to-one to a fixed row on the Toernooi.nl form for men's, women's and mixed teams; verified on this season's production data during planning (research R1). The national team type has no row mapping and no encounters this season: a push for such an encounter fails without saving and names the cause.
 - "Played" means the game has a winner or at least one set score in Badman.
-- "Identical" for the comparison in story 3 means the same set of players per side and the same set scores; the order of the two players within a pair is not significant.
+- "Identical" for the comparison in story 3 means the same set of players per side and the same set scores; the order of the two players within a pair is not significant. For a game without set scores (for example a walkover) the recorded outcome is compared instead.
 - Completing a partial result that Badman itself pushed does not change anything already present on Toernooi.nl, so it ships with the fix without separate approval. The one-off repair run does require the competition manager's explicit approval first (see Clarifications).
 - The game leader's rights on line-ups and temporary captains run from the encounter's planned start until 36 hours after it. The 36-hour end is taken from the federation's rule for result corrections; the federation confirmed that rule for results only, so its use for line-ups and temporary captains is confirmed with the competition manager together with the repair approval. Encounter administrators are not limited by the period; captains, temporary captains and club administrators keep the rights they have today.
 - A game leader is appointed by the home club, possibly days in advance. Without a start to the period the home side could change the away team's line-up or temporary captain before the encounter; the start bound exists to prevent that.

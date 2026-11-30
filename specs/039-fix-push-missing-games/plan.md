@@ -27,7 +27,7 @@ Research and decisions: [research.md](./research.md).
 **Project Type**: Backend monorepo (Turborepo + pnpm): one worker app, one GraphQL package, one scripts app  
 **Performance Goals**: None new; pushes stay serialized one at a time, 150–190 per week. Complete mode is faster than a fresh push (no `clearFields`)  
 **Constraints**: Never clear or modify a row that already holds a result on Toernooi.nl (BAD-352, C320 art. 62); never save a partial result; production hotfix off `main`; no frontend code in this repository (Constitution V)  
-**Scale/Scope**: ~8 source files changed in `worker-sync`, 2 resolvers, the window helper and the error registry in `backend-graphql`, 1 new script, 2 docs; repair set 41 encounters on 2026-11-30
+**Scale/Scope**: ~9 source files changed in `worker-sync`, 1 in `backend-queue`, 2 resolvers, the window helper and the error registry in `backend-graphql`, 1 new script, 2 docs; repair set 41 encounters on 2026-11-30
 
 ## Constitution Check
 
@@ -80,6 +80,13 @@ apps/worker/sync/src/app/processors/enter-scores/
 │   └── __tests__/                     # gameRows.spec, classifyExistingResult.spec,
 │                                      #   readExistingResult.spec (extended), enterGames coverage
 └── __tests__/enter-scores.processor.spec.ts   # new paths
+
+packages/backend-queue/src/
+├── enter-scores-request.ts            # GAME_NOT_ENTERED: retry only after a data change
+└── enter-scores-request.spec.ts
+
+apps/worker/sync/src/app/processors/retry-failed-encounters/
+└── retry-failed-encounters.processor.ts   # pass the latest data change to requestEnterScores
 
 packages/backend-graphql/src/resolvers/event/competition/
 ├── assembly.resolver.ts               # _canEditAssembly: game leader within start..+36h
@@ -138,12 +145,21 @@ load_encounter → season_check → cookie_accept → sign_in → edit_mode
 
 | Risk | Mitigation |
 | --- | --- |
-| More failed pushes and dev mails right after release | Intended (spec assumption); message names game and cause so they can be handled quickly |
+| More failed pushes right after release | Intended (spec assumption); the message names game and cause. A data failure is mailed once and retried only after the data changed, so the cron cannot repeat the mail on every run |
 | Game leaders who used to prepare line-ups before the start (30 of 548 saves) are now refused | Accepted; a captain or club administrator can still save before the start. The message tells them the encounter has not started |
 | A wrong equality rule completes a result it should have skipped | Equality is strict on players and sets; any doubt classifies as conflict; unit tests on real shapes from the 41 encounters; manual no-save check per quickstart before the repair |
 | Player label on the form does not contain the member id for some players (e.g. added as unknown) | Such a row cannot be matched → conflict → skip and report; never a write |
 | 9 known encounters have a game on another row than its own and are skipped by the repair | Accepted (decision of 2026-11-30); they are listed in the repair report for manual completion by the federation |
 | `matchGamesToAssembly` used elsewhere | Check usages before deleting; keep the file if another caller exists |
+
+### Terms
+
+| In the spec | In code and tasks |
+| --- | --- |
+| line-up | assembly (`personal.Assemblies`); "team formation" in the frontend |
+| game number | `Game.order` (1–8) |
+| correction period | result edit window (`result-edit-window.ts`) |
+| push | `EnterScores` job in worker-sync |
 
 ## Complexity Tracking
 

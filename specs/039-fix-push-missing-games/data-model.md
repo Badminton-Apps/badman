@@ -83,6 +83,6 @@ matches_badman, missing ≠ [] → enter each missing game on its own row → sa
 ### Repair list entry (script output/input)
 
 ```text
-encounterId, eventVisualCode, matchVisualCode, date, missingOrders[]
+encounterId, eventVisualCode, matchVisualCode, date, missingOrders[], previousScoresSyncedAt
 outcome (after apply): completed | already_complete | skipped(reason) | failed(reason)
 ```
