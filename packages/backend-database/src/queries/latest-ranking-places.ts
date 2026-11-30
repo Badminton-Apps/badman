@@ -87,13 +87,14 @@ export async function findLatestRankingPlaces(
     quoteTable(table: ReturnType<typeof RankingPlace.getTableName>): string;
   };
   const table = queryGenerator.quoteTable(RankingPlace.getTableName());
-  const fields = `"id", "playerId", "rankingDate", "single", "double", "mix", "updatePossible"`;
+  const columns = ["id", "playerId", "rankingDate", "single", "double", "mix", "updatePossible"];
+  const fields = columns.map((name) => `"${name}"`).join(", ");
   const sql =
     sequelize.getDialect() === "postgres"
       ? `SELECT "latest".*
          FROM unnest(ARRAY[:playerIds]::uuid[]) AS "player"("id")
          CROSS JOIN LATERAL (
-           SELECT ${fields}
+           SELECT ${columns.map((name) => `"place"."${name}"`).join(", ")}
            FROM ${table} AS "place"
            WHERE "place"."playerId" = "player"."id"
              AND ${conditions((name) => `"place"."${name}"`)}

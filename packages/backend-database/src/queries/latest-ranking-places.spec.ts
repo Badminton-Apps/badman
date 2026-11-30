@@ -192,16 +192,20 @@ describe("findLatestRankingPlaces", () => {
     const postgresSql = async (options: Partial<Parameters<typeof findLatestRankingPlaces>[0]>) => {
       const dialect = jest.spyOn(sequelize, "getDialect").mockReturnValue("postgres");
       const query = jest.spyOn(sequelize, "query").mockResolvedValue([] as never);
-      await findLatestRankingPlaces({
-        playerIds: [player.id, other.id],
-        systemId: systemA.id,
-        onOrBefore: "2026-06-10",
-        ...options,
-      });
-      const [sql, queryOptions] = query.mock.calls[0] as [string, { replacements: object }];
-      dialect.mockRestore();
-      query.mockRestore();
-      return { sql: sql.replace(/\s+/g, " "), replacements: queryOptions.replacements };
+      try {
+        await findLatestRankingPlaces({
+          playerIds: [player.id, other.id],
+          systemId: systemA.id,
+          onOrBefore: "2026-06-10",
+          ...options,
+        });
+        const [sql, queryOptions] = query.mock.calls[0] as [string, { replacements: object }];
+        return { sql: sql.replace(/\s+/g, " "), replacements: queryOptions.replacements };
+      } finally {
+        // The SQLite instance is shared with the other tests.
+        dialect.mockRestore();
+        query.mockRestore();
+      }
     };
 
     it("takes one place per player from the index instead of reading every history", async () => {
@@ -209,6 +213,7 @@ describe("findLatestRankingPlaces", () => {
 
       expect(sql).toContain("unnest(ARRAY[:playerIds]::uuid[])");
       expect(sql).toContain("CROSS JOIN LATERAL");
+      expect(sql).toContain('"place"."playerId" = "player"."id"');
       expect(sql).toContain('ORDER BY "place"."rankingDate" DESC LIMIT 1');
       expect(sql).not.toContain("ROW_NUMBER");
       expect(replacements).toMatchObject({
@@ -221,6 +226,7 @@ describe("findLatestRankingPlaces", () => {
       const { sql } = await postgresSql({ onOrAfter: "2026-05-01", updatePossibleOnly: true });
 
       const lateral = sql.slice(sql.indexOf("CROSS JOIN LATERAL"));
+      expect(lateral).toContain('"place"."systemId" = :systemId');
       expect(lateral).toContain('"place"."rankingDate" >= :start');
       expect(lateral).toContain('"place"."rankingDate" < :endExclusive');
       expect(lateral).toContain('"place"."updatePossible" = :updatePossible');
