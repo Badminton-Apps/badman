@@ -25,6 +25,9 @@ export class RankingSystemService {
   private readonly byIdCache = new Map<string, CacheEntry<RankingSystem>>();
   private readonly byIdInflight = new Map<string, Promise<RankingSystem | null>>();
 
+  /** Raised by invalidate(); a read only fills the cache if it did not change meanwhile. */
+  private generation = 0;
+
   /**
    * Returns the row with primary=true, or null if none exists.
    * Memoized up to TTL_MS. Concurrent callers share one DB round trip.
@@ -41,10 +44,13 @@ export class RankingSystemService {
 
     this.logger.debug("RankingSystemService: getPrimary miss");
 
+    const generation = this.generation;
     this.primaryInflight = (async () => {
       try {
         const value = await RankingSystem.findOne({ where: { primary: true } });
-        this.primaryCache = { value, expiresAt: Date.now() + TTL_MS };
+        if (generation === this.generation) {
+          this.primaryCache = { value, expiresAt: Date.now() + TTL_MS };
+        }
         return value;
       } finally {
         this.primaryInflight = null;
@@ -75,10 +81,11 @@ export class RankingSystemService {
 
     this.logger.debug(`RankingSystemService: getById miss (${id})`);
 
+    const generation = this.generation;
     const promise = (async () => {
       try {
         const value = await RankingSystem.findByPk(id);
-        if (value) {
+        if (value && generation === this.generation) {
           this.byIdCache.set(id, { value, expiresAt: Date.now() + TTL_MS });
         }
         return value;
@@ -93,7 +100,12 @@ export class RankingSystemService {
 
   invalidate(): void {
     this.logger.debug("RankingSystemService: invalidate");
+    this.generation++;
     this.primaryCache = null;
     this.byIdCache.clear();
+    // Reads still in flight may return the row from before the change; new
+    // callers start their own read instead of joining them.
+    this.primaryInflight = null;
+    this.byIdInflight.clear();
   }
 }
