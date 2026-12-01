@@ -266,7 +266,7 @@ describe("GamesResolver — result rights", () => {
   });
 });
 
-describe("GamesResolver — rankingPoints (BAD-415, S2 B1)", () => {
+describe("GamesResolver — rankingPoints (BAD-415, S2 B1 and B4)", () => {
   it("batches ranking points without arguments and keeps the old query when the client filters", async () => {
     const encounterLoader = makeEncounterLoaderMock();
     encounterLoader.rankingPoints.mockResolvedValue([{ id: "r1" }]);
@@ -299,6 +299,15 @@ describe("GamesResolver — rankingPoints (BAD-415, S2 B1)", () => {
     expect(await resolver.rankingPoints(game, { where: { points: { $gt: 0 } } } as never)).toEqual([
       { id: "filtered" },
     ]);
-    expect(game.getRankingPoints).toHaveBeenCalledTimes(2);
+    expect(
+      await resolver.rankingPoints(game, {
+        where: { systemId: "s1" },
+        order: [{ field: "points", direction: "DESC" }],
+      } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(
+      await resolver.rankingPoints(game, { where: { systemId: "s1" }, skip: 10 } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(game.getRankingPoints).toHaveBeenCalledTimes(4);
   });
 });

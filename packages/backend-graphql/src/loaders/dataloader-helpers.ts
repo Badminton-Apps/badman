@@ -103,3 +103,43 @@ export function plainFilterKey(where: PlainFilter): string {
       .map((key) => [key, where[key]])
   );
 }
+
+const FILTER_SEPARATOR = "\u0000";
+
+/** The DataLoader key for `id` under a plain filter: "<filter>\u0000<id>". */
+export function filterKey(where: PlainFilter, id: string): string {
+  return `${plainFilterKey(where)}${FILTER_SEPARATOR}${id}`;
+}
+
+/**
+ * Batch function body for loaders keyed with {@link filterKey}: groups the keys
+ * per filter, runs `load(where, ids)` once per filter (in parallel), and lines
+ * the results up with `keys`. `load` must return one list per id, in id order.
+ * A filter whose query fails gives that error to its own keys only, so one bad
+ * filter does not fail the other fields of the request.
+ */
+export async function batchByFilter<V>(
+  keys: readonly string[],
+  load: (where: PlainFilter, ids: string[]) => Promise<V[][]>
+): Promise<(V[] | Error)[]> {
+  const groups = new Map<string, string[]>();
+  for (const key of keys) {
+    const at = key.indexOf(FILTER_SEPARATOR);
+    const filter = key.slice(0, at);
+    groups.set(filter, [...(groups.get(filter) ?? []), key.slice(at + 1)]);
+  }
+  const results = new Map<string, V[] | Error>();
+  await Promise.all(
+    [...groups].map(async ([filter, ids]) => {
+      const where = Object.fromEntries(JSON.parse(filter) as [string, unknown][]) as PlainFilter;
+      try {
+        const lists = await load(where, ids);
+        ids.forEach((id, i) => results.set(`${filter}${FILTER_SEPARATOR}${id}`, lists[i] ?? []));
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        ids.forEach((id) => results.set(`${filter}${FILTER_SEPARATOR}${id}`, failure));
+      }
+    })
+  );
+  return keys.map((key) => results.get(key) ?? []);
+}
