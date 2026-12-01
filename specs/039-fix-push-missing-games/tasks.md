@@ -163,11 +163,11 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T048 [P] Run `prettier --check .` and `pnpm turbo run lint test --affected` with `TURBO_SCM_BASE=origin/main`
-- [ ] T049 Open the PR `hotfix/039-fix-push-missing-games` → `main` with a Conventional Commit title (`fix(sync): …`); state in the description that Constitution Principles III, IV and V are touched and how; link the spec, plan and bug assessment
+- [x] T048 [P] Run `prettier --check .` and `pnpm turbo run lint test --affected` with `TURBO_SCM_BASE=origin/main`
+- [x] T049 Open the PR `hotfix/039-fix-push-missing-games` → `main` with a Conventional Commit title (`fix(sync): …`); state in the description that Constitution Principles III, IV and V are touched and how; link the spec, plan and bug assessment
 - [ ] T050 After the production deploy, run the weekly success queries from `quickstart.md` ("Success measure after release") for the first two weeks and add the numbers to the Linear issue: pushed-with-missing-games (SC-001), line-ups saved during the encounter (SC-007), games deviating from the line-up (SC-008), and the count of logged game-leader refusals (SC-009)
 - [ ] T051 Carry the hotfix to `develop` by cherry-pick (the automatic back-merge is disabled) and open the PR into `develop`
-- [ ] T052 [P] Add an entry to `docs/tech-debt.md` only if T017 kept `matchGamesToAssembly.ts` as dead code
+- [x] T052 [P] Add an entry to `docs/tech-debt.md` only if T017 kept `matchGamesToAssembly.ts` as dead code (not needed: T017 deleted it)
 
 ---
 
