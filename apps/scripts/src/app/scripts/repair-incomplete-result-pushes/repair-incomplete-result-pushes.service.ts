@@ -40,6 +40,7 @@ export type RepairOutcome =
   | "skipped"
   | "failed"
   | "pending"
+  | "lost"
   | "not requested";
 
 export interface RepairReportRow {
@@ -205,9 +206,19 @@ export class RepairIncompleteResultPushesService {
     }
 
     const job = await this.syncQueue.getJob(enterScoresJobId(entry.encounterId));
-    const state = job ? await job.getState() : "missing";
+    if (!job) {
+      // Completed jobs are removed from the queue, so without a record the encounter itself
+      // says whether the push finished.
+      const encounter = await EncounterCompetition.findByPk(entry.encounterId, {
+        attributes: ["id", "scoresSyncedAt"],
+      });
+      return encounter?.scoresSyncedAt
+        ? { ...base, outcome: "fresh", reason: "pushed, but no push record was written" }
+        : { ...base, outcome: "lost", reason: "no job and no push record; apply it again" };
+    }
+    const state = await job.getState();
     if (state === "failed") {
-      return { ...base, outcome: "failed", reason: job?.failedReason };
+      return { ...base, outcome: "failed", reason: job.failedReason };
     }
     return { ...base, outcome: "pending", reason: state };
   }

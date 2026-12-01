@@ -1,4 +1,4 @@
-import { EncounterCompetition, Logging } from "@badman/backend-database";
+import { EncounterCompetition, Game, Logging } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
 import { mkdtemp, readFile, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -65,17 +65,28 @@ describe("RepairIncompleteResultPushesService", () => {
       expect(list).toEqual([entry()]);
       const options = findAll.mock.calls[0][0] as any;
       expect(options.where.finished).toBe(true);
+      expect(options.where.scoresSyncedAt).toEqual({ [Op.ne]: null });
       expect(JSON.stringify(options.include)).toContain('"season":2026');
+
+      const games = options.include.find((include: any) => include.model === Game);
+      expect(games.required).toBe(true);
+      expect(games.where.visualCode).toBeNull();
+      const played = games.where[Op.or];
+      expect(played[0]).toEqual({ winner: { [Op.gt]: 0 } });
+      expect(played.slice(1)).toEqual(
+        [1, 2, 3].map((set) => ({
+          [`set${set}Team1`]: { [Op.ne]: null },
+          [`set${set}Team2`]: { [Op.ne]: null },
+          [Op.not]: { [`set${set}Team1`]: 0, [`set${set}Team2`]: 0 },
+        }))
+      );
     });
 
-    it("writes nothing", async () => {
+    it("requests no push", async () => {
       jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([affectedEncounter()]);
-      const update = jest.fn();
-      jest.spyOn(EncounterCompetition, "update").mockImplementation(update);
 
       await service.findAffected(2026);
 
-      expect(update).not.toHaveBeenCalled();
       expect(mockRequestEnterScores).not.toHaveBeenCalled();
     });
   });
@@ -245,6 +256,34 @@ describe("RepairIncompleteResultPushesService", () => {
 
       await service.report(path);
 
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("reports a job that is gone without a record as finished when the encounter is synced", async () => {
+      jest.spyOn(Logging, "findAll").mockResolvedValue([]);
+      queue.getJob.mockResolvedValue(null);
+      jest
+        .spyOn(EncounterCompetition, "findByPk")
+        .mockResolvedValue({ ...affectedEncounter(), update: jest.fn() } as never);
+      const path = await appliedList();
+
+      const report = await service.report(path);
+
+      expect(report[0]).toMatchObject({ outcome: "fresh" });
+    });
+
+    it("reports a job that is gone without a record as lost when the encounter is not synced", async () => {
+      jest.spyOn(Logging, "findAll").mockResolvedValue([]);
+      queue.getJob.mockResolvedValue(null);
+      const update = jest.fn();
+      jest
+        .spyOn(EncounterCompetition, "findByPk")
+        .mockResolvedValue({ ...affectedEncounter({ scoresSyncedAt: null }), update } as never);
+      const path = await appliedList();
+
+      const report = await service.report(path);
+
+      expect(report[0]).toMatchObject({ outcome: "lost" });
       expect(update).not.toHaveBeenCalled();
     });
 
