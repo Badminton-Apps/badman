@@ -33,10 +33,12 @@ export class RankingSystemResolver {
   async rankingSystem(
     @Args("id", { type: () => ID, nullable: true }) id?: string
   ): Promise<RankingSystem> {
+    // Through the 5-minute cache (BAD-415): every page asks for the system, and
+    // the mutations below invalidate the cache when a system changes.
     const rankingSystem =
       (id ?? null) != null
-        ? await RankingSystem.findByPk(id)
-        : await RankingSystem.findOne({ where: { primary: true } });
+        ? await this.rankingSystemService.getById(id)
+        : await this.rankingSystemService.getPrimary();
 
     if (!rankingSystem) {
       throw new NotFoundException(id);
@@ -52,7 +54,7 @@ export class RankingSystemResolver {
   @Query(() => RankingSystem)
   async primaryRankingSystem(): Promise<RankingSystem> {
     this.logger.log("Fetching primary ranking system");
-    const primaryRankingSystem = await RankingSystem.findOne({ where: { primary: true } });
+    const primaryRankingSystem = await this.rankingSystemService.getPrimary();
     this.logger.debug("Primary ranking system found", primaryRankingSystem);
     if (!primaryRankingSystem) {
       this.logger.error("No primary ranking system found");
