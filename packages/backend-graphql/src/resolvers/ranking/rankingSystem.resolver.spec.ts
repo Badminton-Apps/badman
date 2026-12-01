@@ -107,3 +107,48 @@ describe("RankingSystemResolver — invalidation hook", () => {
     });
   });
 });
+
+describe("RankingSystemResolver — cached reads (BAD-415, S2 B5)", () => {
+  let resolver: RankingSystemResolver;
+  let rankingSystemService: { getById: jest.Mock; getPrimary: jest.Mock; invalidate: jest.Mock };
+
+  beforeEach(async () => {
+    rankingSystemService = {
+      getById: jest.fn().mockResolvedValue({ id: "by-id" }),
+      getPrimary: jest.fn().mockResolvedValue({ id: "primary" }),
+      invalidate: jest.fn(),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        RankingSystemResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: rankingSystemService },
+      ],
+    }).compile();
+    resolver = module.get(RankingSystemResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("reads a system by id and the primary system through the 5-minute cache", async () => {
+    const findByPk = jest.spyOn(RankingSystem, "findByPk");
+    const findOne = jest.spyOn(RankingSystem, "findOne");
+
+    expect(await resolver.rankingSystem("s1")).toEqual({ id: "by-id" });
+    expect(await resolver.rankingSystem()).toEqual({ id: "primary" });
+    expect(await resolver.primaryRankingSystem()).toEqual({ id: "primary" });
+    expect(rankingSystemService.getById).toHaveBeenCalledWith("s1");
+    expect(findByPk).not.toHaveBeenCalled();
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it("still fails when the system does not exist", async () => {
+    rankingSystemService.getById.mockResolvedValue(null);
+    rankingSystemService.getPrimary.mockResolvedValue(null);
+
+    await expect(resolver.rankingSystem("missing")).rejects.toThrow("missing");
+    await expect(resolver.primaryRankingSystem()).rejects.toThrow(
+      "No primary ranking system found"
+    );
+  });
+});
