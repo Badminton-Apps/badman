@@ -1,3 +1,4 @@
+import { enrollmentSeason } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import {
@@ -435,6 +436,12 @@ describe("PlayersResolver — teams (BAD-415, S2 B2)", () => {
     ]);
     expect(loader.teams).toHaveBeenCalledWith("p1", { season: 2025 });
     expect(player.getTeams).not.toHaveBeenCalled();
+  });
+
+  it("batches with the enrollment season when the client sends no filter", async () => {
+    await resolver.teams(player, {} as never);
+
+    expect(loader.teams).toHaveBeenCalledWith("p1", { season: enrollmentSeason() });
   });
 
   it("keeps the per-player query for operators or paging", async () => {

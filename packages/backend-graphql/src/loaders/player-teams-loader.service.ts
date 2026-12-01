@@ -25,7 +25,11 @@ const SEPARATOR = "\u0000";
 export class PlayerTeamsLoaderService {
   private readonly loader = new DataLoader<string, TeamOfPlayer[]>((keys) => this.batch(keys));
 
-  /** Whether `where` is a plain filter (no operators, lists or nesting). */
+  /**
+   * Whether `where` is a plain filter on Team's own columns: no operators, lists
+   * or nesting, and no "$association.column$" or "table.column" keys, which only
+   * work inside the join that `player.getTeams()` builds.
+   */
   static canBatch(where: unknown): where is PlainTeamFilter {
     if (where === null || typeof where !== "object" || Array.isArray(where)) {
       return false;
@@ -33,8 +37,14 @@ export class PlayerTeamsLoaderService {
     if (Object.getOwnPropertySymbols(where).length > 0) {
       return false;
     }
-    return Object.values(where).every(
-      (value) => value === null || ["string", "number", "boolean"].includes(typeof value)
+    return Object.entries(where).every(
+      ([key, value]) =>
+        !key.startsWith("$") &&
+        !key.includes(".") &&
+        (value === null ||
+          typeof value === "string" ||
+          typeof value === "boolean" ||
+          (typeof value === "number" && Number.isFinite(value)))
     );
   }
 
@@ -64,13 +74,23 @@ export class PlayerTeamsLoaderService {
       const teams =
         teamIds.length === 0
           ? []
-          : await Team.findAll({ where: { ...where, id: { [Op.in]: teamIds } } });
+          : // Op.and keeps a client id filter instead of overwriting it.
+            await Team.findAll({ where: { [Op.and]: [where, { id: { [Op.in]: teamIds } }] } });
       const teamById = new Map(teams.map((team) => [team.id, team]));
       const rows: { playerId?: string; team: TeamOfPlayer }[] = [];
       for (const membership of memberships) {
         const team = membership.teamId ? teamById.get(membership.teamId) : undefined;
         if (team) {
+          // Its own data per player, with the membership in dataValues too, so
+          // get(), toJSON() and saves behave as on the instances getTeams() made.
+          const internals = team as unknown as {
+            dataValues: Record<string, unknown>;
+            _previousDataValues: Record<string, unknown>;
+          };
           const copy = Object.assign(Object.create(Object.getPrototypeOf(team)), team, {
+            dataValues: { ...internals.dataValues, TeamPlayerMembership: membership },
+            _previousDataValues: { ...internals._previousDataValues },
+            _changed: new Set<string>(),
             TeamPlayerMembership: membership,
           }) as TeamOfPlayer;
           rows.push({ playerId: membership.playerId, team: copy });
