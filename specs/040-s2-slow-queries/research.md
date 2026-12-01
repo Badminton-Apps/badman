@@ -82,7 +82,9 @@ B2, done in BAD-415:
 
 The full responses of `Encounters`, `GetClubTeams` and `GetClubPlayers` before and after are identical (apart from the enrollment validation's per-request id).
 
-B5, done in BAD-415 for the API's read queries: `rankingSystem` and `primaryRankingSystem` read through `RankingSystemService` (5-minute cache, already invalidated by the mutations that change a system). The responses are identical. Left as they are: the lookups inside `@badman/backend-assembly`, `@badman/backend-enrollment` and `@badman/backend-encounter-games`, which do not depend on `@badman/backend-ranking`. Wiring that module (and its queues) into them, and into the sync worker that uses the game generation, costs more risk than one fast query per request saves (69k in 30 days, under two a minute). Two mutations (`team.resolver`, `createPlayer`) also keep their own lookup.
+B5, done in BAD-415 for the API's read queries: `rankingSystem` and `primaryRankingSystem` read through `RankingSystemService` (5-minute cache, already invalidated by the mutations that change a system). The responses are identical. Left as they are: the lookups inside `@badman/backend-assembly`, `@badman/backend-enrollment` and `@badman/backend-encounter-games`, which do not depend on `@badman/backend-ranking`. Wiring that module (and its queues) into them, and into the sync worker that uses the game generation, costs more risk than one fast query per request saves (a share of the 69k in 30 days, under two a minute in total). The line-up export's average level (`apps/api`) keeps its lookup too: one per export request. Two mutations (`team.resolver`, `createPlayer`) also keep their own lookup.
+
+The workers (ranking calculation, ranking sync) update `calculationLastUpdate`, `updateLastUpdate` and `runCurrently` from their own processes, so the API shows those fields up to 5 minutes late; each API instance has its own cache. A read that was in flight during `invalidate()` no longer refills the cache with the old row.
 
 ### Group D: sync worker (User Story 5)
 

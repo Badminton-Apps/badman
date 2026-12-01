@@ -215,4 +215,44 @@ describe("RankingSystemService", () => {
       ).toBe(true);
     });
   });
+
+  describe("invalidate() during a read (BAD-415)", () => {
+    const deferred = <T>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => (resolve = r));
+      return { promise, resolve };
+    };
+
+    it("does not let a primary read that started before invalidate() refill the cache", async () => {
+      const stale = deferred<RankingSystem>();
+      const findOne = jest
+        .spyOn(RankingSystem, "findOne")
+        .mockReturnValueOnce(stale.promise as never)
+        .mockResolvedValueOnce({ id: "fresh" } as never);
+
+      const before = service.getPrimary();
+      service.invalidate();
+      stale.resolve({ id: "stale" } as RankingSystem);
+      await before;
+
+      await expect(service.getPrimary()).resolves.toEqual({ id: "fresh" });
+      expect(findOne).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not let a by-id read that started before invalidate() refill the cache", async () => {
+      const stale = deferred<RankingSystem>();
+      const findByPk = jest
+        .spyOn(RankingSystem, "findByPk")
+        .mockReturnValueOnce(stale.promise as never)
+        .mockResolvedValueOnce({ id: "s1", name: "fresh" } as never);
+
+      const before = service.getById("s1");
+      service.invalidate();
+      stale.resolve({ id: "s1", name: "stale" } as unknown as RankingSystem);
+      await before;
+
+      await expect(service.getById("s1")).resolves.toEqual({ id: "s1", name: "fresh" });
+      expect(findByPk).toHaveBeenCalledTimes(2);
+    });
+  });
 });

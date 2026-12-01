@@ -130,7 +130,7 @@ describe("RankingSystemResolver — cached reads (BAD-415, S2 B5)", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("reads a system by id and the primary system through the 5-minute cache", async () => {
+  it("routes reads by id and of the primary system to the cached service", async () => {
     const findByPk = jest.spyOn(RankingSystem, "findByPk");
     const findOne = jest.spyOn(RankingSystem, "findOne");
 
@@ -150,5 +150,39 @@ describe("RankingSystemResolver — cached reads (BAD-415, S2 B5)", () => {
     await expect(resolver.primaryRankingSystem()).rejects.toThrow(
       "No primary ranking system found"
     );
+  });
+});
+
+describe("RankingSystemResolver — with the real cache (BAD-415, S2 B5)", () => {
+  it("reads a system once, and again after a mutation invalidated the cache", async () => {
+    const transaction = { commit: jest.fn(), rollback: jest.fn() };
+    const module = await Test.createTestingModule({
+      providers: [
+        RankingSystemResolver,
+        RankingSystemService,
+        { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(transaction) } },
+      ],
+    }).compile();
+    const resolver = module.get(RankingSystemResolver);
+    const findByPk = jest
+      .spyOn(RankingSystem, "findByPk")
+      .mockResolvedValue({ id: "s1", name: "before" } as never);
+
+    await resolver.rankingSystem("s1");
+    await resolver.rankingSystem("s1");
+    expect(findByPk).toHaveBeenCalledTimes(1);
+
+    findByPk.mockResolvedValue({
+      id: "s1",
+      name: "after",
+      primary: false,
+      update: jest.fn().mockResolvedValue({ id: "s1" }),
+    } as never);
+    const user = { hasAnyPermission: jest.fn().mockResolvedValue(true) } as unknown as Player;
+    await resolver.updateRankingSystem(user, { id: "s1" } as never);
+
+    const after = await resolver.rankingSystem("s1");
+    expect(after).toMatchObject({ name: "after" });
+    jest.restoreAllMocks();
   });
 });
