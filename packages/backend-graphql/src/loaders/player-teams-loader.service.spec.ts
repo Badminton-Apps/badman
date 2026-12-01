@@ -16,7 +16,12 @@ describe("PlayerTeamsLoaderService", () => {
   afterEach(() => jest.restoreAllMocks());
 
   const team = (id: string) =>
-    Object.assign(Object.create({ kind: "team" }), { id, name: `team ${id}` }) as Team;
+    Object.assign(Object.create({ kind: "team" }), {
+      id,
+      name: `team ${id}`,
+      dataValues: { id, name: `team ${id}` },
+      _previousDataValues: { id, name: `team ${id}` },
+    }) as Team;
 
   it("loads the teams of many players in two queries, each with that player's membership", async () => {
     const memberships = [
@@ -42,7 +47,7 @@ describe("PlayerTeamsLoaderService", () => {
     });
     expect(findTeams).toHaveBeenCalledTimes(1);
     expect(findTeams).toHaveBeenCalledWith({
-      where: { season: 2025, id: { [Op.in]: ["t1", "t2", "old"] } },
+      where: { [Op.and]: [{ season: 2025 }, { id: { [Op.in]: ["t1", "t2", "old"] } }] },
     });
     expect(p1.map((t) => [t.id, t.TeamPlayerMembership.membershipType])).toEqual([
       ["t1", "REGULAR"],
@@ -57,6 +62,24 @@ describe("PlayerTeamsLoaderService", () => {
     expect(p1[0]).not.toBe(p2[0]);
     expect((p1[0] as unknown as { kind: string }).kind).toBe("team");
     expect(p1[0].name).toBe("team t1");
+    // Each copy has its own data, with its own membership in it.
+    const data = (t: Team) => (t as unknown as { dataValues: Record<string, unknown> }).dataValues;
+    expect(data(p1[0]).TeamPlayerMembership).toBe(memberships[0]);
+    expect(data(p2[0]).TeamPlayerMembership).toBe(memberships[1]);
+    expect(data(p1[0])).not.toBe(data(p2[0]));
+  });
+
+  it("keeps a client id filter next to the batch's own id list", async () => {
+    jest
+      .spyOn(TeamPlayerMembership, "findAll")
+      .mockResolvedValue([{ playerId: "p1", teamId: "t1" }] as never);
+    const findTeams = jest.spyOn(Team, "findAll").mockResolvedValue([] as never);
+
+    await service.teams("p1", { id: "t9", season: 2025 });
+
+    expect(findTeams).toHaveBeenCalledWith({
+      where: { [Op.and]: [{ id: "t9", season: 2025 }, { id: { [Op.in]: ["t1"] } }] },
+    });
   });
 
   it("runs one batch per distinct filter", async () => {
@@ -77,5 +100,10 @@ describe("PlayerTeamsLoaderService", () => {
     expect(PlayerTeamsLoaderService.canBatch({ season: { [Op.gte]: 2024 } })).toBe(false);
     expect(PlayerTeamsLoaderService.canBatch({ [Op.or]: [{ season: 2025 }] })).toBe(false);
     expect(PlayerTeamsLoaderService.canBatch({ season: [2024, 2025] })).toBe(false);
+    expect(
+      PlayerTeamsLoaderService.canBatch({ "$TeamPlayerMembership.membershipType$": "BACKUP" })
+    ).toBe(false);
+    expect(PlayerTeamsLoaderService.canBatch({ "Team.season": 2025 })).toBe(false);
+    expect(PlayerTeamsLoaderService.canBatch({ season: Number.NaN })).toBe(false);
   });
 });
