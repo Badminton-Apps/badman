@@ -67,3 +67,39 @@ export function groupByKey<K, V>(
   }
   return keys.map((k) => map.get(k) ?? []);
 }
+
+/** A filter made of plain column = value pairs on a model's own columns. */
+export type PlainFilter = Record<string, string | number | boolean | null>;
+
+/**
+ * Whether `where` is a plain filter: no operators, lists or nesting, and no
+ * "$association.column$" or "table.column" keys (those only work inside the
+ * join of the per-row getter). Loaders batch only such filters; anything else
+ * keeps the caller's own query.
+ */
+export function isPlainFilter(where: unknown): where is PlainFilter {
+  if (where === null || typeof where !== "object" || Array.isArray(where)) {
+    return false;
+  }
+  if (Object.getOwnPropertySymbols(where).length > 0) {
+    return false;
+  }
+  return Object.entries(where).every(
+    ([key, value]) =>
+      !key.startsWith("$") &&
+      !key.includes(".") &&
+      (value === null ||
+        typeof value === "string" ||
+        typeof value === "boolean" ||
+        (typeof value === "number" && Number.isFinite(value)))
+  );
+}
+
+/** A stable key for a plain filter, independent of property order. */
+export function plainFilterKey(where: PlainFilter): string {
+  return JSON.stringify(
+    Object.keys(where)
+      .sort()
+      .map((key) => [key, where[key]])
+  );
+}

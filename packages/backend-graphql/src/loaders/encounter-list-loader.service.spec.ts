@@ -151,6 +151,25 @@ describe("EncounterListLoaderService", () => {
     expect(result.map((c) => c?.id ?? null)).toEqual(["c3", "c2", null]);
   });
 
+  it("loads ranking points with a plain filter in one query per filter", async () => {
+    const findAll = jest.spyOn(RankingPoint, "findAll").mockResolvedValue([
+      { id: "r1", gameId: "g1" },
+      { id: "r2", gameId: "g2" },
+    ] as never);
+
+    const [g1, g2] = await Promise.all([
+      service.rankingPoints("g1", { systemId: "s1" }),
+      service.rankingPoints("g2", { systemId: "s1" }),
+    ]);
+
+    expect(findAll).toHaveBeenCalledTimes(1);
+    expect(findAll).toHaveBeenCalledWith({
+      where: { [Op.and]: [{ systemId: "s1" }, { gameId: { [Op.in]: ["g1", "g2"] } }] },
+    });
+    expect(g1.map((r) => r.id)).toEqual(["r1"]);
+    expect(g2.map((r) => r.id)).toEqual(["r2"]);
+  });
+
   it("loads the dates of many changes in one query", async () => {
     const findAll = jest.spyOn(EncounterChangeDate, "findAll").mockResolvedValue([
       { id: "d1", encounterChangeId: "c1" },

@@ -2,13 +2,13 @@ import { Team, TeamPlayerMembership } from "@badman/backend-database";
 import { Injectable, Scope } from "@nestjs/common";
 import DataLoader from "dataloader";
 import { Op } from "sequelize";
-import { groupByKey } from "./dataloader-helpers";
+import { groupByKey, isPlainFilter, PlainFilter } from "./dataloader-helpers";
 
 /** A team as `player.getTeams()` returns it: with the player's membership attached. */
 export type TeamOfPlayer = Team & { TeamPlayerMembership: TeamPlayerMembership };
 
 /** A team filter made of plain column = value pairs, the only kind this loader batches. */
-export type PlainTeamFilter = Record<string, string | number | boolean | null>;
+export type PlainTeamFilter = PlainFilter;
 
 const SEPARATOR = "\u0000";
 
@@ -25,27 +25,9 @@ const SEPARATOR = "\u0000";
 export class PlayerTeamsLoaderService {
   private readonly loader = new DataLoader<string, TeamOfPlayer[]>((keys) => this.batch(keys));
 
-  /**
-   * Whether `where` is a plain filter on Team's own columns: no operators, lists
-   * or nesting, and no "$association.column$" or "table.column" keys, which only
-   * work inside the join that `player.getTeams()` builds.
-   */
+  /** Whether `where` is a plain filter on Team's own columns (see isPlainFilter). */
   static canBatch(where: unknown): where is PlainTeamFilter {
-    if (where === null || typeof where !== "object" || Array.isArray(where)) {
-      return false;
-    }
-    if (Object.getOwnPropertySymbols(where).length > 0) {
-      return false;
-    }
-    return Object.entries(where).every(
-      ([key, value]) =>
-        !key.startsWith("$") &&
-        !key.includes(".") &&
-        (value === null ||
-          typeof value === "string" ||
-          typeof value === "boolean" ||
-          (typeof value === "number" && Number.isFinite(value)))
-    );
+    return isPlainFilter(where);
   }
 
   /** The player's teams matching `where`, like `player.getTeams({ where })`. */

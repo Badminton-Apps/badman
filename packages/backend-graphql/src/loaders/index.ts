@@ -7,3 +7,4 @@ export * from "./team-loader.service";
 export * from "./encounter-list-loader.service";
 export * from "./loaders.module";
 export * from "./player-teams-loader.service";
+export * from "./dataloader-helpers";
