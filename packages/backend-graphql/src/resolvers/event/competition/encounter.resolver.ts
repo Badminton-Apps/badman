@@ -29,6 +29,7 @@ import {
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
+import { gamePlayerFilterAsSubquery, referencesGames } from "./encounter-filters";
 import { assertResultEditWindowOpen } from "./result-edit-window";
 import { requestEnterScores, Sync, SyncQueue } from "@badman/backend-queue";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
@@ -53,7 +54,7 @@ import {
 } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Sequelize } from "sequelize-typescript";
-import { QueryTypes, Op } from "sequelize";
+import { QueryTypes, Op, literal } from "sequelize";
 import { ListArgs } from "../../../utils";
 import { DrawCompetitionLoaderService, TeamLoaderService } from "../../../loaders";
 
@@ -273,13 +274,22 @@ export class EncounterCompetitionResolver {
   ): Promise<{ count: number; rows: EncounterCompetition[] }> {
     try {
       // Games and their players are only joined when the filter or the order
-      // refers to them (the player calendar filters on "$games.players.id$").
-      // The games field resolver loads games itself, so the join only serves
-      // the filter, and it multiplies every encounter by its games and players
-      // (S2 research C3). Checked before toFindOptions, which turns "$or" and
-      // friends into symbol keys that JSON.stringify drops.
+      // still refers to them. The games field resolver loads games itself, so
+      // the join only serves the filter, and it multiplies every encounter by
+      // its games and players (S2 research C3). The player calendar's
+      // "$games.players.id$" filter becomes an id subquery, so it needs no join
+      // either (BAD-414).
+      const findOptions = ListArgs.toFindOptions(listArgs);
+      const where = gamePlayerFilterAsSubquery(findOptions.where, (playerIds) =>
+        literal(
+          `(SELECT "g"."linkId" FROM event."Games" AS "g"
+            JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
+            WHERE "g"."linkType" = 'competition'
+              AND "gpm"."playerId" IN (${playerIds.map((id) => this._sequelize.escape(id)).join(", ")}))`
+        )
+      );
       const filtersOnGames =
-        JSON.stringify(listArgs.where ?? {}).includes('"$games.') ||
+        referencesGames(where) ||
         (listArgs.order ?? []).some(({ field }) => /^\$?games\./.test(field));
       const result = await EncounterCompetition.findAndCountAll({
         include: [
@@ -311,7 +321,8 @@ export class EncounterCompetitionResolver {
               ]
             : []),
         ],
-        ...ListArgs.toFindOptions(listArgs),
+        ...findOptions,
+        where,
       });
 
       return result;
