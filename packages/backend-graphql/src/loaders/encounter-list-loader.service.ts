@@ -83,7 +83,11 @@ export class EncounterListLoaderService {
         ids,
         await EncounterChange.findAll({
           where: { encounterId: { [Op.in]: [...ids] } },
-          order: [["createdAt", "ASC"]],
+          // id breaks ties on createdAt, mirroring _getLatestEncounterChange.
+          order: [
+            ["createdAt", "ASC"],
+            ["id", "ASC"],
+          ],
         }),
         (c) => c.encounterId
       )

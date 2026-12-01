@@ -949,7 +949,11 @@ export class EncounterCompetitionResolver {
     return EncounterChange.findOne({
       ...options,
       where: { encounterId },
-      order: [["createdAt", "DESC"]],
+      // id breaks ties on createdAt, so encounterChange and changeStatus agree.
+      order: [
+        ["createdAt", "DESC"],
+        ["id", "DESC"],
+      ],
     });
   }
 }

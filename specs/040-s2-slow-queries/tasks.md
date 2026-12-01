@@ -12,7 +12,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [x] T003 Restore the production copy locally with production's planner settings; measurement scripts in specs/040-s2-slow-queries/measurements/
 - [x] T004 Same-answers check and speed of PR #1052 (C1) in research.md
 - [x] T005 Before and after for group A, C2 and P1 in research.md
-- [x] T006 Before measurements for B1–B5 (queries per GraphQL request on the local API against the copy) in research.md
+- [x] T006 Before measurements for B1 and B2 (B3–B5 are measured with their fix) (queries per GraphQL request on the local API against the copy) in research.md
 
 ## Phase 2: Base
 

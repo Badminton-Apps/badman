@@ -1213,3 +1213,44 @@ describe("EncounterCompetitionResolver — batched encounter fields (BAD-415, S2
     expect(await resolver.isPlayerPlayed(encounter, undefined)).toBe(false);
   });
 });
+
+describe("EncounterCompetitionResolver — latest change tiebreak and assemblies without a user (BAD-415)", () => {
+  let resolver: EncounterCompetitionResolver;
+  let loader: ReturnType<typeof makeEncounterLoaderMock>;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get(EncounterCompetitionResolver);
+    loader = module.get(EncounterListLoaderService);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("breaks ties on createdAt by id, like the batched loader", async () => {
+    const findOne = jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+
+    await (
+      resolver as unknown as { _getLatestEncounterChange(id: string): Promise<unknown> }
+    )._getLatestEncounterChange("enc-1");
+
+    expect(findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: [
+          ["createdAt", "DESC"],
+          ["id", "DESC"],
+        ],
+      })
+    );
+  });
+
+  it("returns no assemblies without a user and does not load them", async () => {
+    expect(
+      await resolver.assemblies(
+        makePlayer(undefined),
+        { id: "enc-1" } as EncounterCompetition,
+        {} as never
+      )
+    ).toEqual([]);
+    expect(loader.assemblies).not.toHaveBeenCalled();
+  });
+});
