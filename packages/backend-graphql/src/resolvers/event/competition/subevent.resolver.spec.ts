@@ -158,6 +158,12 @@ describe("SubEventCompetitionResolver — averageLevel (BAD-414, S2 C4)", () => 
     const [sql, options] = query.mock.calls[0];
     const flat = (sql as string).replace(/\s+/g, " ");
     expect(flat).toContain('"g"."linkType" = \'competition\'');
+    expect(flat).toContain('"d"."subeventId" = :subEventId');
+    expect(flat).toContain(`"p"."gender" IN ('M', 'F')`);
+    expect(flat).toContain(
+      'JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"'
+    );
+    expect(flat).toContain('JOIN public."Players" AS "p" ON "p"."id" = "gpm"."playerId"');
     expect(flat).toMatch(/GROUP BY "p"\."id", "p"\."gender"/);
     expect(options).toMatchObject({
       type: QueryTypes.SELECT,
@@ -196,5 +202,6 @@ describe("SubEventCompetitionResolver — averageLevel (BAD-414, S2 C4)", () => 
     await expect(resolver.averageLevel(subEvent(SubEventTypeEnum.M))).rejects.toBeInstanceOf(
       NotFoundException
     );
+    expect(query).not.toHaveBeenCalled();
   });
 });
