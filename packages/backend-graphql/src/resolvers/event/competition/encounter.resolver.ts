@@ -24,6 +24,7 @@ import {
   ChangeEncounterDateStatus,
   ChangeEncounterParty,
   EncounterChangeViewState,
+  GameLinkType,
   LoggingAction,
 } from "@badman/utils";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
@@ -289,17 +290,20 @@ export class EncounterCompetitionResolver {
       // "$games.players.id$" filter becomes an id subquery, so it needs no join
       // either (BAD-414).
       const findOptions = ListArgs.toFindOptions(listArgs);
-      const where = gamePlayerFilterAsSubquery(findOptions.where, (playerIds) =>
+      const rewritten = gamePlayerFilterAsSubquery(findOptions.where, (playerIds) =>
         literal(
           `(SELECT "g"."linkId" FROM event."Games" AS "g"
             JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
-            WHERE "g"."linkType" = 'competition'
+            WHERE "g"."linkType" = ${this._sequelize.escape(GameLinkType.COMPETITION)}
               AND "gpm"."playerId" IN (${playerIds.map((id) => this._sequelize.escape(id)).join(", ")}))`
         )
       );
+      // All or nothing: if another games condition is left, keep the original
+      // filter so both conditions still apply to the same joined game.
+      const where = referencesGames(rewritten) ? findOptions.where : rewritten;
       const filtersOnGames =
         referencesGames(where) ||
-        (listArgs.order ?? []).some(({ field }) => /^\$?games\./.test(field));
+        (listArgs.order ?? []).some(({ field }) => /^\$?games(\.|->)/.test(field));
       const result = await EncounterCompetition.findAndCountAll({
         include: [
           {
