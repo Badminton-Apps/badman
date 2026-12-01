@@ -2,15 +2,19 @@ import { Team, TeamPlayerMembership } from "@badman/backend-database";
 import { Injectable, Scope } from "@nestjs/common";
 import DataLoader from "dataloader";
 import { Op } from "sequelize";
-import { groupByKey, isPlainFilter, PlainFilter } from "./dataloader-helpers";
+import {
+  batchByFilter,
+  filterKey,
+  groupByKey,
+  isPlainFilter,
+  PlainFilter,
+} from "./dataloader-helpers";
 
 /** A team as `player.getTeams()` returns it: with the player's membership attached. */
 export type TeamOfPlayer = Team & { TeamPlayerMembership: TeamPlayerMembership };
 
 /** A team filter made of plain column = value pairs, the only kind this loader batches. */
 export type PlainTeamFilter = PlainFilter;
-
-const SEPARATOR = "\u0000";
 
 /**
  * Request-scoped batching for a player list's `teams` field (BAD-415, S2
@@ -32,23 +36,11 @@ export class PlayerTeamsLoaderService {
 
   /** The player's teams matching `where`, like `player.getTeams({ where })`. */
   teams(playerId: string, where: PlainTeamFilter): Promise<TeamOfPlayer[]> {
-    const filter = JSON.stringify(
-      Object.keys(where)
-        .sort()
-        .map((key) => [key, where[key]])
-    );
-    return this.loader.load(`${filter}${SEPARATOR}${playerId}`);
+    return this.loader.load(filterKey(where, playerId));
   }
 
-  private async batch(keys: readonly string[]): Promise<TeamOfPlayer[][]> {
-    const byFilter = new Map<string, string[]>();
-    for (const key of keys) {
-      const [filter, playerId] = key.split(SEPARATOR);
-      byFilter.set(filter, [...(byFilter.get(filter) ?? []), playerId]);
-    }
-    const results = new Map<string, TeamOfPlayer[]>();
-    for (const [filter, playerIds] of byFilter) {
-      const where = Object.fromEntries(JSON.parse(filter) as [string, unknown][]);
+  private batch(keys: readonly string[]): Promise<(TeamOfPlayer[] | Error)[]> {
+    return batchByFilter(keys, async (where, playerIds) => {
       const memberships = await TeamPlayerMembership.findAll({
         where: { playerId: { [Op.in]: playerIds } },
       });
@@ -78,13 +70,9 @@ export class PlayerTeamsLoaderService {
           rows.push({ playerId: membership.playerId, team: copy });
         }
       }
-      groupByKey(playerIds, rows, (row) => row.playerId).forEach((list, i) =>
-        results.set(
-          `${filter}${SEPARATOR}${playerIds[i]}`,
-          list.map((row) => row.team)
-        )
+      return groupByKey(playerIds, rows, (row) => row.playerId).map((list) =>
+        list.map((row) => row.team)
       );
-    }
-    return keys.map((key) => results.get(key) ?? []);
+    });
   }
 }

@@ -1,5 +1,11 @@
 import { Op } from "sequelize";
-import { groupByKey, isPlainFilter, reindexByKey } from "./dataloader-helpers";
+import {
+  batchByFilter,
+  filterKey,
+  groupByKey,
+  isPlainFilter,
+  reindexByKey,
+} from "./dataloader-helpers";
 
 describe("reindexByKey", () => {
   it("preserves keys order even when rows arrive shuffled", () => {
@@ -109,5 +115,45 @@ describe("isPlainFilter", () => {
     expect(isPlainFilter({ season: Number.NaN })).toBe(false);
     expect(isPlainFilter(null)).toBe(false);
     expect(isPlainFilter([])).toBe(false);
+  });
+});
+
+describe("batchByFilter", () => {
+  it("runs one load per filter and lines the results up with the keys", async () => {
+    const load = jest.fn(async (where: Record<string, unknown>, ids: string[]) =>
+      ids.map((id) => [`${id}:${JSON.stringify(where)}`])
+    );
+    const keys = [
+      filterKey({ systemId: "s1" }, "g1"),
+      filterKey({}, "g1"),
+      filterKey({ systemId: "s1" }, "g2"),
+      filterKey({ systemId: null }, "g3"),
+    ];
+
+    const result = await batchByFilter(keys, load);
+
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledWith({ systemId: "s1" }, ["g1", "g2"]);
+    expect(load).toHaveBeenCalledWith({}, ["g1"]);
+    expect(load).toHaveBeenCalledWith({ systemId: null }, ["g3"]);
+    expect(result).toEqual([
+      ['g1:{"systemId":"s1"}'],
+      ["g1:{}"],
+      ['g2:{"systemId":"s1"}'],
+      ['g3:{"systemId":null}'],
+    ]);
+  });
+
+  it("gives a failing filter's error to its own keys only", async () => {
+    const result = await batchByFilter(
+      [filterKey({ bad: 1 }, "g1"), filterKey({}, "g2")],
+      async (where, ids) => {
+        if ("bad" in where) throw new Error("unknown column");
+        return ids.map(() => ["ok"]);
+      }
+    );
+
+    expect(result[0]).toBeInstanceOf(Error);
+    expect(result[1]).toEqual(["ok"]);
   });
 });
