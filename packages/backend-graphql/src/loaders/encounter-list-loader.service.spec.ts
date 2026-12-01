@@ -10,32 +10,12 @@ import {
 } from "@badman/backend-database";
 import { GameLinkType } from "@badman/utils";
 import { Op } from "sequelize";
-import { groupByKey } from "./dataloader-helpers";
 import { EncounterListLoaderService } from "./encounter-list-loader.service";
 
 /**
  * Batched lookups for the fields of an encounter list (BAD-415, S2 research B1).
  * Every loader turns the lookups of one request tick into one query.
  */
-describe("groupByKey", () => {
-  it("groups rows per key in key order, keeping row order, with an empty list for missing keys", () => {
-    const rows = [
-      { id: 1, k: "b" },
-      { id: 2, k: "a" },
-      { id: 3, k: "b" },
-    ];
-
-    expect(groupByKey(["a", "b", "c"], rows, (r) => r.k)).toEqual([
-      [{ id: 2, k: "a" }],
-      [
-        { id: 1, k: "b" },
-        { id: 3, k: "b" },
-      ],
-      [],
-    ]);
-  });
-});
-
 describe("EncounterListLoaderService", () => {
   let service: EncounterListLoaderService;
 
@@ -108,6 +88,23 @@ describe("EncounterListLoaderService", () => {
     expect(g2.map(({ player }) => player.id)).toEqual(["p1"]);
   });
 
+  it("asks for a key once when it is loaded twice in one tick", async () => {
+    const findAll = jest.spyOn(Location, "findAll").mockResolvedValue([{ id: "l1" }] as never);
+
+    await Promise.all([service.location("l1"), service.location("l1")]);
+
+    expect(findAll).toHaveBeenCalledTimes(1);
+    expect(findAll).toHaveBeenCalledWith({ where: { id: { [Op.in]: ["l1"] } } });
+  });
+
+  it("does not query players when the games have no memberships", async () => {
+    jest.spyOn(GamePlayerMembership, "findAll").mockResolvedValue([] as never);
+    const findPlayers = jest.spyOn(Player, "findAll");
+
+    await expect(service.gamePlayers("g1")).resolves.toEqual([]);
+    expect(findPlayers).not.toHaveBeenCalled();
+  });
+
   it("skips memberships whose player no longer exists, like the old join", async () => {
     jest
       .spyOn(GamePlayerMembership, "findAll")
@@ -146,7 +143,10 @@ describe("EncounterListLoaderService", () => {
 
     expect(findAll).toHaveBeenCalledWith({
       where: { encounterId: { [Op.in]: ["e1", "e2", "e3"] } },
-      order: [["createdAt", "ASC"]],
+      order: [
+        ["createdAt", "ASC"],
+        ["id", "ASC"],
+      ],
     });
     expect(result.map((c) => c?.id ?? null)).toEqual(["c3", "c2", null]);
   });

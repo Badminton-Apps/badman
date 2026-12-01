@@ -64,7 +64,7 @@ C4, done in BAD-414: one query counts the games per player for the whole sub-eve
 
 | ID | Where | Evidence | Fix | Before | After |
 | --- | --- | --- | --- | --- | --- |
-| B1 | Encounter field resolvers: location, games, game players, ranking points, encounter change, assemblies (`encounter.resolver.ts`, `game.resolver.ts`) | S: `Encounters` 21.6k requests, 440 ms average; location lookups 20–27 ms each | Request-scoped DataLoaders | `Encounters`, one club month (50 encounters): 1,060 queries, 0.5 s; player calendar (4 encounters): 107 queries | 27 queries, 0.29 s; player calendar 34 queries (BAD-415) |
+| B1 | Encounter field resolvers: location, games, game players, ranking points, encounter change, assemblies (`encounter.resolver.ts`, `game.resolver.ts`) | S: `Encounters` 21.6k requests, 440 ms average; location lookups 20–27 ms each | Request-scoped DataLoaders | `Encounters`, one club month (50 encounters): 1,060 queries, 0.5 s; player calendar (4 encounters): 107 queries | 26 queries, 0.3 s; player calendar 30 queries (BAD-415) |
 | B2 | Player rankings in club and team lists (`player.resolver.ts` `rankingPlaces`, `rankingLastPlaces`, `teams`; `PlayerTeamResolver` skips the existing loader) | A; S: `GetClubTeams`, `GetPlayerInfo` | Batch by player ids | `GetClubTeams`, the club with the most teams (29 teams): 320 queries, 0.5–2.1 s | |
 | B3 | `Player.getCurrentRanking` per player in assembly fields | A | Batch lookup; the sort bug is a separate ticket | | |
 | B4 | `PlayerGames`: games, then players and ranking points per game | A | Same loaders as B1 | | |
@@ -72,7 +72,7 @@ C4, done in BAD-414: one query counts the games per player for the whole sub-eve
 
 Measured for BAD-415 (T006) on the local API against the copy, with the frontend's exact query documents, unauthenticated. Queries are counted as committed transactions of the copy's database (`pg_stat_database.xact_commit`); every separate query of the API is one. `GetPlayerInfo` for the most active player: 17 queries, so not a candidate. Without a logged-in user `assemblies` returns nothing, so in production the `Encounters` numbers before were higher still.
 
-B1, done in BAD-415: one request-scoped loader service (`EncounterListLoaderService`) batches location, games, game players, ranking points, the latest change request, its dates and the assemblies; the game leader and temporary captains go through the existing `PlayerLoaderService`. The full GraphQL responses before and after are identical for the club month, the player calendar and `GetClubTeams` (apart from an id the enrollment validation generates per request).
+B1, done in BAD-415: one request-scoped loader service (`EncounterListLoaderService`) batches location, games, game players, ranking points, the latest change request, its dates and the assemblies; the game leader and temporary captains go through the existing `PlayerLoaderService`. The loaders are provided by one `LoadersModule`, so a request has one instance of each, shared by the encounter, game and change resolvers. The full GraphQL responses before and after are identical for the club month, the player calendar and `GetClubTeams` (apart from an id the enrollment validation generates per request). These ran without a logged-in user, so the `assemblies` loader was not part of that comparison; it replaces `getAssemblies()` without arguments, which has no filter, order or limit.
 
 ### Group D: sync worker (User Story 5)
 

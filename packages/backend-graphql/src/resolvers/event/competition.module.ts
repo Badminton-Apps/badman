@@ -9,9 +9,8 @@ import { RankingModule } from "@badman/backend-ranking";
 import { Module } from "@nestjs/common";
 import {
   DrawCompetitionLoaderService,
-  EncounterListLoaderService,
   EventCompetitionLoaderService,
-  PlayerLoaderService,
+  LoadersModule,
   SubEventCompetitionLoaderService,
   TeamLoaderService,
 } from "../../loaders";
@@ -36,6 +35,7 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
 
 @Module({
   imports: [
+    LoadersModule,
     DatabaseModule,
     NotificationsModule,
     QueueModule,
@@ -66,8 +66,6 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
     DrawCompetitionLoaderService,
     EventCompetitionLoaderService,
     SubEventCompetitionLoaderService,
-    EncounterListLoaderService,
-    PlayerLoaderService,
   ],
 })
 export class CompetitionResolverModule {}

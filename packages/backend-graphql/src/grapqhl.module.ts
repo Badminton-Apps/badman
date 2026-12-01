@@ -13,7 +13,7 @@ import { ApolloServerPluginUsageReporting } from "@apollo/server/plugin/usageRep
 import { ConfigType } from "@badman/utils";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { join } from "node:path";
-import { PlayerLoaderService } from "./loaders";
+import { LoadersModule } from "./loaders";
 import { ResilientDateTimeScalar } from "./scalars";
 import {
   AvailabilityModule,
@@ -94,8 +94,8 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
     CronJobResolverModule,
     QueueResolverModule,
     SettingResolverModule,
+    LoadersModule,
   ],
-  providers: [PlayerLoaderService],
-  exports: [PlayerLoaderService],
+  exports: [LoadersModule],
 })
 export class GrapqhlModule {}
