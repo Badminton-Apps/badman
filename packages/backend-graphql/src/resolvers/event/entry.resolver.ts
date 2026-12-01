@@ -24,6 +24,7 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
 import { EnrollmentValidationCacheService } from "./enrollment-validation-cache.service";
 import { FinishEventEntryResult } from "./finish-event-entry-result.object";
 import {
+  PlayerLoaderService,
   StandingLoaderService,
   SubEventCompetitionLoaderService,
   TeamLoaderService,
@@ -188,8 +189,11 @@ export class EventEntryResolver {
 
 @Resolver(() => EntryCompetitionPlayersType)
 export class EntryCompetitionPlayersResolver {
+  constructor(private readonly playerLoader: PlayerLoaderService) {}
+
+  // Batched per request (BAD-415): a club page asks for every line-up player.
   @ResolveField(() => Player)
   async player(@Parent() eventEntryPlayer: EntryCompetitionPlayer): Promise<Player | null> {
-    return Player.findByPk(eventEntryPlayer.id);
+    return this.playerLoader.load(eventEntryPlayer.id);
   }
 }
