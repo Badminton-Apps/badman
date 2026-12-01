@@ -11,8 +11,8 @@ import { LoadersModule, StandingLoaderService } from "../../loaders";
 
 @Module({
   imports: [
-    LoadersModule,
     ConfigModule,
+    LoadersModule,
     CompetitionResolverModule,
     TournamentResolverModule,
     NotificationsModule,

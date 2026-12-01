@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { EncounterListLoaderService } from "./encounter-list-loader.service";
 import { PlayerLoaderService } from "./player-loader.service";
+import { PlayerTeamsLoaderService } from "./player-teams-loader.service";
 import { SubEventCompetitionLoaderService } from "./sub-event-competition-loader.service";
 import { TeamLoaderService } from "./team-loader.service";
 
@@ -13,6 +14,7 @@ import { TeamLoaderService } from "./team-loader.service";
 const SHARED_LOADERS = [
   EncounterListLoaderService,
   PlayerLoaderService,
+  PlayerTeamsLoaderService,
   SubEventCompetitionLoaderService,
   TeamLoaderService,
 ];

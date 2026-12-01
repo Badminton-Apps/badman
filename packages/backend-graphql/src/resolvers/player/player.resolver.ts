@@ -1,3 +1,4 @@
+import { PlayerTeamsLoaderService } from "../../loaders";
 import { LoggedInUser, User } from "@badman/backend-authorization";
 import {
   Claim,
@@ -70,7 +71,8 @@ export class PlayersResolver {
     private _sequelize: Sequelize,
     private pointService: PointsService,
     protected readonly rankingSystemService: RankingSystemService,
-    protected readonly playerAssociations: PlayerAssociationService
+    protected readonly playerAssociations: PlayerAssociationService,
+    protected readonly playerTeamsLoader: PlayerTeamsLoaderService
   ) {}
 
   protected async loadSystemsByIds(
@@ -266,6 +268,17 @@ export class PlayersResolver {
       ...args.where,
     };
 
+    // Batched per request for a plain filter without order or paging, which is
+    // what player lists send (BAD-415); anything else keeps the per-player query.
+    if (
+      player.id &&
+      !listArgs.order?.length &&
+      listArgs.take == null &&
+      !listArgs.skip &&
+      PlayerTeamsLoaderService.canBatch(args.where)
+    ) {
+      return this.playerTeamsLoader.teams(player.id, args.where);
+    }
     return player.getTeams(args);
   }
 

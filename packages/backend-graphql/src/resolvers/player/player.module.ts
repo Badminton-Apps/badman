@@ -1,3 +1,4 @@
+import { LoadersModule } from "../../loaders";
 import { DatabaseModule } from "@badman/backend-database";
 import { Module } from "@nestjs/common";
 import {
@@ -10,7 +11,7 @@ import { PlayerAssociationService } from "./player-association.service";
 import { RankingModule } from "@badman/backend-ranking";
 
 @Module({
-  imports: [DatabaseModule, RankingModule],
+  imports: [DatabaseModule, RankingModule, LoadersModule],
   providers: [
     PlayersResolver,
     PlayerClubResolver,
