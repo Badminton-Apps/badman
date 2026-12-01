@@ -31,19 +31,24 @@ Follow [`docs/enter-scores-local-browser.md`](../../docs/enter-scores-local-brow
 
 ## Repair run (production, after release and federation approval)
 
-The exact invocation follows how the other scripts in `apps/scripts` are started; the commands below are indicative and are fixed during implementation.
+The script runs from `apps/scripts` with `SCRIPT=repair-incomplete-result-pushes`. It needs the production database **and the production Redis** (the queue worker-sync reads), and `NODE_ENV` must not be `test` (the database module wipes the database in test mode).
 
 ```bash
-# 1. Dry run: writes the list for review and for the federation
 pnpm turbo run build --filter=scripts
-node apps/scripts/dist/main.js repair-incomplete-result-pushes
 
-# 2. After approval: apply for exactly the reviewed list
-node apps/scripts/dist/main.js repair-incomplete-result-pushes --apply --list <reviewed-list.json>
+# 1. List (read-only): writes the affected encounters of the season to a file for review
+SCRIPT=repair-incomplete-result-pushes REPAIR_MODE=list REPAIR_SEASON=2026 REPAIR_FILE=repair-2026.json node apps/scripts/dist/main.js
+
+# 2. Apply, only after the competition manager approved this exact list
+SCRIPT=repair-incomplete-result-pushes REPAIR_MODE=apply REPAIR_FILE=repair-2026.json REPAIR_APPROVED_BY="<name, where and when>" node apps/scripts/dist/main.js
+
+# 3. Report, once the worker has processed the jobs; run again while some are pending
+SCRIPT=repair-incomplete-result-pushes REPAIR_MODE=report REPAIR_FILE=repair-2026.json node apps/scripts/dist/main.js
 ```
 
-Then check `system."Logs"` for one `ResultPushed` (`mode` completed or already_complete) or `ResultPushSkipped` per encounter, and send the skipped ones to the federation.
-
+- `apply` touches only the encounters in the file, clears their sync mark, requests a push, and records the approval and the request time in the file. To repair one encounter first, apply a copy of the file with that single entry.
+- `report` writes `repair-2026.report.json`: `completed`, `already_complete`, `fresh`, `skipped` (with the reason), `failed` (with the job error) or `pending`. For `skipped` and `failed` it restores the previous sync mark, so the daily retry does not pick them up again. Send the skipped ones to the federation.
+- A read-only run of step 1 on 2026-12-01 listed 42 encounters with 65 missing games (33 encounters pushed since 16 November).
 ## Success measure after release
 
 Weekly: number of encounters with `scoresSyncedAt` set and a played game without `visualCode`. Target 0 (was 15–17 per week).
