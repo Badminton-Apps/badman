@@ -15,15 +15,27 @@ import { SyncQueue } from "@badman/backend-queue";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../utils/error-codes";
 import { GamesResolver } from "./game.resolver";
+import { EncounterListLoaderService } from "../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 describe("GamesResolver — players ResolveField (cache)", () => {
   let resolver: GamesResolver;
   let rankingSystemService: { getPrimary: jest.Mock };
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
 
   beforeEach(async () => {
     rankingSystemService = {
       getPrimary: jest.fn(),
     };
+    encounterLoader = makeEncounterLoaderMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -41,6 +53,10 @@ describe("GamesResolver — players ResolveField (cache)", () => {
         {
           provide: getQueueToken(SyncQueue),
           useValue: { add: jest.fn() },
+        },
+        {
+          provide: EncounterListLoaderService,
+          useValue: encounterLoader,
         },
       ],
     }).compile();
@@ -65,14 +81,13 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       const player = {
         id: `player-${i}`,
         toJSON: () => ({ id: `player-${i}` }),
-        GamePlayerMembership: gpm,
       };
-      return player;
+      return { player, membership: gpm };
     });
 
-    return {
-      getPlayers: jest.fn().mockResolvedValue(gamePlayers),
-    } as unknown as Game;
+    // The players come from the request-scoped loader (BAD-415).
+    encounterLoader.gamePlayers.mockResolvedValue(gamePlayers);
+    return { id: "game-1" } as unknown as Game;
   };
 
   it("does NOT call rankingSystemService.getPrimary when all memberships have non-null rankings", async () => {
@@ -154,6 +169,10 @@ describe("GamesResolver — result rights", () => {
         { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(tx) } },
         { provide: RankingSystemService, useValue: { getPrimary: jest.fn() } },
         { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        {
+          provide: EncounterListLoaderService,
+          useValue: makeEncounterLoaderMock(),
+        },
       ],
     }).compile();
 
@@ -244,5 +263,33 @@ describe("GamesResolver — result rights", () => {
       );
       expect(findGameSpy).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("GamesResolver — rankingPoints (BAD-415, S2 B1)", () => {
+  it("batches ranking points without arguments and keeps the old query when the client filters", async () => {
+    const encounterLoader = makeEncounterLoaderMock();
+    encounterLoader.rankingPoints.mockResolvedValue([{ id: "r1" }]);
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        GamesResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: {} },
+        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: EncounterListLoaderService, useValue: encounterLoader },
+      ],
+    }).compile();
+    const resolver = module.get(GamesResolver);
+    const game = {
+      id: "game-1",
+      getRankingPoints: jest.fn().mockResolvedValue([{ id: "filtered" }]),
+    } as unknown as Game;
+
+    expect(await resolver.rankingPoints(game, {} as never)).toEqual([{ id: "r1" }]);
+    expect(encounterLoader.rankingPoints).toHaveBeenCalledWith("game-1");
+    expect(await resolver.rankingPoints(game, { where: { systemId: "s1" } } as never)).toEqual([
+      { id: "filtered" },
+    ]);
+    expect(game.getRankingPoints).toHaveBeenCalledTimes(1);
   });
 });

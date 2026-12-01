@@ -10,9 +10,20 @@ import { GraphQLError } from "graphql";
 import { EncounterChangeCompetitionResolver } from "./encounter-change.resolver";
 import { EncounterChangeService } from "./encounter-change.service";
 import { ErrorCode } from "../../../utils/error-codes";
+import { EncounterListLoaderService } from "../../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 describe("EncounterChangeCompetitionResolver", () => {
   let resolver: EncounterChangeCompetitionResolver;
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
   let mockSyncQueue: { add: jest.Mock };
   let mockNotificationService: {
@@ -33,6 +44,7 @@ describe("EncounterChangeCompetitionResolver", () => {
     }) as unknown as Player;
 
   beforeEach(async () => {
+    encounterLoader = makeEncounterLoaderMock();
     mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
     mockSyncQueue = { add: jest.fn().mockResolvedValue(undefined) };
     mockNotificationService = {
@@ -57,6 +69,10 @@ describe("EncounterChangeCompetitionResolver", () => {
         { provide: NotificationService, useValue: mockNotificationService },
         { provide: EncounterValidationService, useValue: mockEncounterService },
         { provide: EncounterChangeService, useValue: mockEncounterChangeService },
+        {
+          provide: EncounterListLoaderService,
+          useValue: encounterLoader,
+        },
       ],
     }).compile();
 
@@ -262,30 +278,27 @@ describe("EncounterChangeCompetitionResolver", () => {
   // ---------------------------------------------------------------------------
   // T018/T019: dates ResolveField — availability symbols pass-through
   // availabilityHome/availabilityAway are stored columns, not computed.
-  // The dates() ResolveField calls getDates() and returns rows as-is.
+  // The dates() ResolveField loads the dates through the request loader and returns rows as-is.
   // ---------------------------------------------------------------------------
   describe("dates (ResolveField)", () => {
-    it("returns dates via getDates() with stored availability values", async () => {
+    it("returns dates via the batched loader with stored availability values", async () => {
       const fakeDates = [
         { id: "d1", availabilityHome: "POSSIBLE", availabilityAway: "NOT_POSSIBLE" },
         { id: "d2", availabilityHome: "NOT_POSSIBLE", availabilityAway: "POSSIBLE" },
       ];
-      const fakeChange = {
-        getDates: jest.fn().mockResolvedValue(fakeDates),
-      } as unknown as EncounterChange;
+      encounterLoader.changeDates.mockResolvedValue(fakeDates);
+      const fakeChange = { id: "change-1" } as unknown as EncounterChange;
 
       const result = await resolver.dates(fakeChange);
 
-      expect(fakeChange.getDates).toHaveBeenCalledTimes(1);
+      expect(encounterLoader.changeDates).toHaveBeenCalledWith("change-1");
       expect(result[0].availabilityHome).toBe("POSSIBLE");
       expect(result[0].availabilityAway).toBe("NOT_POSSIBLE");
       expect(result[1].availabilityHome).toBe("NOT_POSSIBLE");
     });
 
     it("returns empty array when encounter change has no dates", async () => {
-      const fakeChange = {
-        getDates: jest.fn().mockResolvedValue([]),
-      } as unknown as EncounterChange;
+      const fakeChange = { id: "change-1" } as unknown as EncounterChange;
 
       const result = await resolver.dates(fakeChange);
       expect(result).toHaveLength(0);
