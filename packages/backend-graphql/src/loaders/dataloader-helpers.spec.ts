@@ -1,4 +1,5 @@
-import { groupByKey, reindexByKey } from "./dataloader-helpers";
+import { Op } from "sequelize";
+import { groupByKey, isPlainFilter, reindexByKey } from "./dataloader-helpers";
 
 describe("reindexByKey", () => {
   it("preserves keys order even when rows arrive shuffled", () => {
@@ -90,5 +91,23 @@ describe("groupByKey", () => {
       ],
       [],
     ]);
+  });
+});
+
+describe("isPlainFilter", () => {
+  it("accepts column = value pairs on the model's own columns", () => {
+    expect(isPlainFilter({ season: 2025, type: "M", active: true, end: null })).toBe(true);
+    expect(isPlainFilter({})).toBe(true);
+  });
+
+  it("rejects operators, lists, nesting, association keys and non-finite numbers", () => {
+    expect(isPlainFilter({ season: { [Op.gte]: 2024 } })).toBe(false);
+    expect(isPlainFilter({ [Op.or]: [{ season: 2025 }] })).toBe(false);
+    expect(isPlainFilter({ season: [2024, 2025] })).toBe(false);
+    expect(isPlainFilter({ "$team.season$": 2025 })).toBe(false);
+    expect(isPlainFilter({ "Team.season": 2025 })).toBe(false);
+    expect(isPlainFilter({ season: Number.NaN })).toBe(false);
+    expect(isPlainFilter(null)).toBe(false);
+    expect(isPlainFilter([])).toBe(false);
   });
 });

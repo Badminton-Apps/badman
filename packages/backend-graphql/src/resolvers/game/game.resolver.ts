@@ -1,4 +1,4 @@
-import { EncounterListLoaderService } from "../../loaders";
+import { EncounterListLoaderService, isPlainFilter } from "../../loaders";
 import { User } from "@badman/backend-authorization";
 import {
   DrawTournament,
@@ -66,10 +66,19 @@ export class GamesResolver {
 
   @ResolveField(() => [RankingPoint])
   async rankingPoints(@Parent() game: Game, @Args() listArgs: ListArgs): Promise<RankingPoint[]> {
-    if (ListArgs.isEmpty(listArgs)) {
-      return this.encounterLoader.rankingPoints(game.id);
+    // Batched per request without order or paging, also with a plain filter
+    // such as { systemId } (BAD-415); anything else keeps the per-game query.
+    const options = ListArgs.toFindOptions(listArgs);
+    const where = options.where ?? {};
+    if (
+      !listArgs?.order?.length &&
+      listArgs?.take == null &&
+      !listArgs?.skip &&
+      isPlainFilter(where)
+    ) {
+      return this.encounterLoader.rankingPoints(game.id, where);
     }
-    return game.getRankingPoints(ListArgs.toFindOptions(listArgs));
+    return game.getRankingPoints(options);
   }
 
   @ResolveField(() => EncounterCompetition)
