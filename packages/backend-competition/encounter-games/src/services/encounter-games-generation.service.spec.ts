@@ -348,6 +348,42 @@ describe("EncounterGamesGenerationService", () => {
         expect(result.map((g) => g.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       });
 
+      it("finds a player's place whatever the case of the id in the assembly", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce([]);
+        (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
+          Promise.resolve({ id: `game-${data["order"]}`, ...data })
+        );
+        (RankingLastPlace.findAll as jest.Mock).mockResolvedValue(
+          allPlayerIds.map((playerId) => ({ playerId: playerId.toLowerCase(), single: 5 }))
+        );
+        const upper = {
+          ...mockEncounter,
+          getAssemblies: jest
+            .fn()
+            .mockResolvedValue([{ teamId: homeTeamId, assembly: { single1: "P9" } }]),
+        };
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(upper);
+
+        await service.generateGames(encounterId);
+
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toContainEqual(expect.objectContaining({ playerId: "P9", single: 5 }));
+      });
+
+      it("returns games ordered like the database: by order, null orders last", async () => {
+        const games = unplayedGames();
+        const extra = [
+          { ...games[0], id: "dup-1" },
+          { ...games[1], id: "no-order", order: null },
+        ];
+        (Game.findAll as jest.Mock).mockResolvedValueOnce([extra[1], ...games.reverse(), extra[0]]);
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+
+        const result = await service.generateGames(encounterId);
+
+        expect(result.map((g) => g.order)).toEqual([1, 1, 2, 3, 4, 5, 6, 7, 8, null]);
+      });
+
       it("reads no memberships, places or ranking system when no slot needs players", async () => {
         const finished = { ...mockEncounter, finished: true };
         (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(finished);

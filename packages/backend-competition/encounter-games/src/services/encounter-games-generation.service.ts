@@ -221,7 +221,8 @@ export class EncounterGamesGenerationService {
             transaction,
           })
         : [];
-    const placeByPlayer = new Map(places.map((p) => [p.playerId, p]));
+    // Keyed in lower case: Postgres compares uuids without case, a Map does not.
+    const placeByPlayer = new Map(places.map((p) => [`${p.playerId}`.toLowerCase(), p]));
 
     const existingGameIds = wanted.filter((w) => w.existing).map((w) => w.gameId);
     const stored =
@@ -238,7 +239,7 @@ export class EncounterGamesGenerationService {
     const rows: MembershipRow[] = [];
     for (const { gameId, existing, players } of wanted) {
       const gameRows = players.map(({ playerId, team, player }) => {
-        const place = placeByPlayer.get(playerId);
+        const place = placeByPlayer.get(playerId.toLowerCase());
         return {
           playerId,
           gameId,
