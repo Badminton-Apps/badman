@@ -45,6 +45,15 @@ if (process.env["RUN_RANKING_HARNESS"] === "1" && reason) {
 }
 const describeOrSkip = reason ? describe.skip : describe;
 
+// Every column in a fixed position: NULL becomes "-", so values cannot shift.
+const FINGERPRINT_FIELDS = [
+  'p."memberId"',
+  ...["single", "double", "mix"].flatMap((t) => [`rp.${t}`, `rp."${t}Points"`]),
+  ...["single", "double", "mix"].map((t) => `rp."${t}PointsDowngrade"`),
+  ...["single", "double", "mix"].map((t) => `rp."${t}Inactive"`),
+  'rp."updatePossible"',
+];
+
 describeOrSkip("places calculation harness (BAD-417)", () => {
   const recorder = new QueryRecorder();
   let sequelize: Sequelize;
@@ -107,11 +116,9 @@ describeOrSkip("places calculation harness (BAD-417)", () => {
 
         [fingerprint] = await sequelize.query<{ places: string; md5: string }>(
           `SELECT COUNT(*) AS places,
-                  md5(string_agg(concat_ws('|', p."memberId", rp.single, rp.double, rp.mix,
-                    rp."singlePoints", rp."doublePoints", rp."mixPoints",
-                    rp."singlePointsDowngrade", rp."doublePointsDowngrade", rp."mixPointsDowngrade",
-                    rp."singleInactive", rp."doubleInactive", rp."mixInactive", rp."updatePossible"),
-                    ',' ORDER BY p."memberId", rp."playerId")) AS md5
+                  md5(string_agg(concat_ws('|', ${FINGERPRINT_FIELDS.map(
+                    (f) => `coalesce(${f}::text, '-')`
+                  ).join(", ")}), ',' ORDER BY p."memberId", rp."playerId")) AS md5
              FROM ranking."RankingPlaces" rp JOIN public."Players" p ON p.id = rp."playerId"
             WHERE rp."systemId" = :systemId AND rp."rankingDate" = :date`,
           {

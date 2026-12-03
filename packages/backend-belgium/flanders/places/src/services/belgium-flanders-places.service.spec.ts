@@ -9,6 +9,7 @@ import {
   RankingSystem,
 } from "@badman/backend-database";
 import { GameType } from "@badman/utils";
+import moment from "moment";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import { BelgiumFlandersPlacesService } from "./belgium-flanders-places.service";
 
@@ -116,15 +117,26 @@ describe("BelgiumFlandersPlacesService.newPlaceForPlayer", () => {
     });
   });
 
-  it("counts the games inside the edges of the period", async () => {
+  // A 0-point game lowers the average: 70 alone gives 70, with a 0 it gives 35.
+  it("counts a game on the first day of the period", async () => {
     const p = await player();
-    await game(p.id, GameType.S, start, 70);
-    await game(p.id, GameType.S, stop, 70);
+    await game(p.id, GameType.S, weeksBefore(stop, 1), 70);
+    await game(p.id, GameType.S, start, 0);
+
+    await service.newPlaceForPlayer(p, system, stop, start, {});
+
+    expect((await place(p.id))?.singlePoints).toBe(35);
+  });
+
+  it("counts a game on the calculation date and none after it", async () => {
+    const p = await player();
+    await game(p.id, GameType.S, weeksBefore(stop, 1), 70);
+    await game(p.id, GameType.S, stop, 0);
     await game(p.id, GameType.S, new Date(stop.getTime() + 1000), 900);
 
     await service.newPlaceForPlayer(p, system, stop, start, {});
 
-    expect((await place(p.id))?.singlePoints).toBe(70);
+    expect((await place(p.id))?.singlePoints).toBe(35);
   });
 
   it("checks inactivity over the longer inactivity window, per game type", async () => {
@@ -146,6 +158,37 @@ describe("BelgiumFlandersPlacesService.newPlaceForPlayer", () => {
       mixInactive: true,
       singleInactive: true,
     });
+  });
+
+  it("counts a game on the first day of the inactivity window", async () => {
+    const p = await player();
+    // 3 games, the 4th on the edge: active only when the edge counts
+    await game(p.id, GameType.D, weeksBefore(stop, 2), 100);
+    await game(p.id, GameType.D, weeksBefore(stop, 3), 100);
+    await game(p.id, GameType.D, weeksBefore(start, 10), 100);
+    await game(p.id, GameType.D, moment(stop).subtract(103, "weeks").toDate(), 100);
+
+    await service.newPlaceForPlayer(p, system, stop, start, {});
+
+    expect((await place(p.id))?.doubleInactive).toBe(false);
+  });
+
+  it("reads the whole period when the inactivity window is shorter", async () => {
+    const p = await player();
+    await system.update({ inactivityAmount: 26 });
+    try {
+      // Within 26 weeks only the 0-point game: inactive. The period still
+      // holds all three: (0 + 100 + 100) / 3 = 67.
+      await game(p.id, GameType.MX, weeksBefore(stop, 1), 0);
+      await game(p.id, GameType.MX, weeksBefore(stop, 30), 100);
+      await game(p.id, GameType.MX, weeksBefore(stop, 40), 100);
+
+      await service.newPlaceForPlayer(p, system, stop, start, {});
+
+      expect(await place(p.id)).toMatchObject({ mixPoints: 67, mixInactive: true });
+    } finally {
+      await system.update({ inactivityAmount: 103 });
+    }
   });
 
   it("uses the latest games first when the system limits the games to use", async () => {
