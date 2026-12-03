@@ -32,7 +32,7 @@ export class TournamentSyncStandingProcessor extends StepProcessor {
     await runParallel(
       this.draws?.map((e) => {
         const filtered = this.games?.filter((g) => g.linkId === e.draw.id) ?? [];
-        return this._processDraws(e.draw, filtered);
+        return () => this._processDraws(e.draw, filtered);
       }) ?? []
     );
   }
