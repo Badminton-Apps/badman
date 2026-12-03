@@ -251,6 +251,96 @@ describe("RankingPlace last-place hook", () => {
     expect((await lastPlace(older.id))?.single).toBe(8);
   });
 
+  it("applies two places of one player in one batch in order", async () => {
+    const [newerFirst, olderFirst] = await players(2);
+
+    await RankingPlace.bulkCreate([
+      { playerId: newerFirst.id, systemId: system.id, rankingDate: date("2026-11-22"), single: 2 },
+      { playerId: newerFirst.id, systemId: system.id, rankingDate: date("2026-11-15"), single: 3 },
+      { playerId: olderFirst.id, systemId: system.id, rankingDate: date("2026-11-15"), single: 3 },
+      {
+        playerId: olderFirst.id,
+        systemId: system.id,
+        rankingDate: date("2026-11-22"),
+        double: 4,
+      },
+    ]);
+
+    expect(await lastPlace(newerFirst.id)).toMatchObject({
+      single: 2,
+      rankingDate: date("2026-11-22"),
+    });
+    expect(await lastPlace(olderFirst.id)).toMatchObject({
+      single: 3,
+      double: 4,
+      rankingDate: date("2026-11-22"),
+    });
+  });
+
+  it("updates the last place when a place is updated", async () => {
+    const [player] = await players(1);
+    const place = await RankingPlace.create({
+      playerId: player.id,
+      systemId: system.id,
+      rankingDate: date("2026-11-22"),
+      single: 4,
+    });
+
+    await place.update({ single: 3 });
+
+    expect((await lastPlace(player.id))?.single).toBe(3);
+  });
+
+  describe("a last place another writer added or changed after it was read", () => {
+    // Simulate the race: the hook reads no last place, but one exists.
+    const hideStored = () => jest.spyOn(RankingLastPlace, "findAll").mockResolvedValueOnce([]);
+    afterEach(() => jest.restoreAllMocks());
+
+    it("keeps a newer stored last place", async () => {
+      const [player] = await players(1);
+      await RankingLastPlace.create({
+        playerId: player.id,
+        systemId: system.id,
+        rankingDate: date("2026-11-22"),
+        single: 8,
+      });
+      hideStored();
+
+      await RankingPlace.bulkCreate([
+        { playerId: player.id, systemId: system.id, rankingDate: date("2026-11-15"), single: 3 },
+      ]);
+
+      expect(await lastPlace(player.id)).toMatchObject({
+        single: 8,
+        rankingDate: date("2026-11-22"),
+      });
+    });
+
+    it("keeps the stored values the place leaves empty", async () => {
+      const [player] = await players(1);
+      await RankingLastPlace.create({
+        playerId: player.id,
+        systemId: system.id,
+        rankingDate: date("2026-11-15"),
+        single: 12,
+        double: 12,
+        mix: 12,
+      });
+      hideStored();
+
+      await RankingPlace.bulkCreate([
+        { playerId: player.id, systemId: system.id, rankingDate: date("2026-11-22"), single: 5 },
+      ]);
+
+      expect(await lastPlace(player.id)).toMatchObject({
+        single: 5,
+        double: 12,
+        mix: 12,
+        rankingDate: date("2026-11-22"),
+      });
+    });
+  });
+
   it("updates the last place when a single place is created", async () => {
     const [player] = await players(1);
 
