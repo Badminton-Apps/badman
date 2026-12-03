@@ -5,6 +5,9 @@
  * Pass functions, not promises: a promise is already running when it is
  * created, so a list of promises cannot be limited (BAD-416, D1).
  *
+ * The limit applies per call: a task that calls runParallel itself starts its
+ * own workers. A limit below 1 or NaN counts as 1.
+ *
  * When a task fails, no new tasks start; the run waits for the tasks still
  * running and then rejects with the first error. That way nothing keeps using
  * a transaction after the caller has seen the error and rolled it back.
@@ -14,7 +17,8 @@ export async function runParallel<T>(
   parallelism = 10
 ): Promise<T[]> {
   const results = new Array<T>(tasks.length);
-  const limit = Math.max(1, Math.floor(parallelism));
+  // NaN would start no workers at all and silently skip every task.
+  const limit = Number.isNaN(parallelism) ? 1 : Math.max(1, Math.floor(parallelism));
   let next = 0;
   let failed = false;
   let firstError: unknown;
