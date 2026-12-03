@@ -48,7 +48,7 @@ export class CompetitionSyncRankingProcessor extends StepProcessor {
     this.event.official = true;
     await this.event.save({ transaction: this.transaction });
 
-    await runParallel(this.subEvents?.map((e) => this._addRankingGroups(e, groups)) ?? []);
+    await runParallel(this.subEvents?.map((e) => () => this._addRankingGroups(e, groups)) ?? []);
   }
 
   private async _addRankingGroups(
