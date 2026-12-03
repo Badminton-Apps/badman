@@ -168,6 +168,38 @@ describe("prefetchCompetitionVisual (BAD-416, D6)", () => {
     expect(visual.getTeamMatch).toHaveBeenCalledTimes(1);
   });
 
+  it("stops at the first failed call, keeps what it fetched and leaves the rest to the sync", async () => {
+    visual.getSubEvents.mockResolvedValue([{ Code: "10" }, { Code: "11" }]);
+    const failure = new Error("Visual timeout");
+    visual.getDraws.mockImplementation(async (_code: string, subEvent: number) => {
+      if (subEvent === 11) {
+        throw failure;
+      }
+      return [{ Code: "100" }];
+    });
+
+    const prefetched = await prefetchCompetitionVisual(asVisual(visual), xmlTournament, now);
+
+    expect(prefetched.failure).toBe(failure);
+    expect(visual.getDraw).not.toHaveBeenCalled();
+    expect(visual.getPlayers).not.toHaveBeenCalled();
+    // What it fetched is still answered; the failed call goes to Visual again
+    const service = prefetched.asVisualService();
+    await service.getDraws("T-1", 10);
+    await expect(service.getDraws("T-1", 11)).rejects.toBe(failure);
+    expect(prefetched.misses).toEqual(new Map([["getDraws", 1]]));
+  });
+
+  it("does not throw when reading the event fails", async () => {
+    const failure = new Error("connection lost");
+    findEvent.mockRejectedValue(failure);
+
+    const prefetched = await prefetchCompetitionVisual(asVisual(visual), xmlTournament, now);
+
+    expect(prefetched.failure).toBe(failure);
+    expect(prefetched.size).toBe(0);
+  });
+
   it("stops after getTournament when Visual does not know the event", async () => {
     findEvent.mockResolvedValue(null);
     visual.getTournament.mockResolvedValue(undefined);

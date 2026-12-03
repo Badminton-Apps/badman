@@ -46,6 +46,8 @@ export class PrefetchedVisualService {
   private readonly responses = new Map<string, unknown>();
   /** Calls answered by Visual during the sync, per method. */
   readonly misses = new Map<string, number>();
+  /** Why the prefetch stopped early, if it did; the sync then calls Visual for the rest. */
+  failure?: unknown;
 
   constructor(private readonly visual: VisualService) {}
 
@@ -100,6 +102,11 @@ export class PrefetchedVisualService {
  * getClubs), encounter (getGames), player (getPlayers) and game
  * (getTeamMatch for played, unfinished encounters). getTeam (entries before
  * the season starts) is left to the live fallback.
+ *
+ * Never throws: at the first failed call it stops, keeps what it fetched and
+ * sets `failure`. The steps then make the remaining calls themselves, at the
+ * same point as without the prefetch, so a call that fails, or that the sync
+ * never reaches because a step stops it, fails or is skipped as before.
  */
 export async function prefetchCompetitionVisual(
   visual: VisualService,
@@ -107,6 +114,19 @@ export async function prefetchCompetitionVisual(
   now: Date = new Date()
 ): Promise<PrefetchedVisualService> {
   const prefetched = new PrefetchedVisualService(visual);
+  try {
+    await fetchAll(prefetched, xmlTournament, now);
+  } catch (error) {
+    prefetched.failure = error;
+  }
+  return prefetched;
+}
+
+async function fetchAll(
+  prefetched: PrefetchedVisualService,
+  xmlTournament: XmlTournament,
+  now: Date
+): Promise<void> {
   const code = xmlTournament.Code;
 
   const event = await EventCompetition.findOne({
@@ -122,7 +142,7 @@ export async function prefetchCompetitionVisual(
     season = tournament ? getYear(new Date(tournament.StartDate)) : undefined;
   }
   if (!season) {
-    return prefetched;
+    return;
   }
 
   // subEvent step: canChange = before 1 September of the season
@@ -201,6 +221,4 @@ export async function prefetchCompetitionVisual(
       return prefetched.fetch("getTeamMatch", code, parseInt(match.Code, 10), !isLastWeek);
     })
   );
-
-  return prefetched;
 }
