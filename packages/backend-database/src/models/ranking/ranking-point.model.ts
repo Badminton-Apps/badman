@@ -10,7 +10,6 @@ import {
   DataType,
   Default,
   ForeignKey,
-  Index,
   IsUUID,
   Model,
   PrimaryKey,
@@ -24,6 +23,14 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "ranking",
+  // @Table({ indexes }) replaces the @Index decorators of a model, so every
+  // index of this model is declared here. point_player_system_index exists in
+  // the database since 20220531163325-cleanup_old.js; the points calculation
+  // upserts on it (BAD-417).
+  indexes: [
+    { name: "point_system_index", fields: ["systemId", "playerId"] },
+    { name: "point_player_system_index", unique: true, fields: ["playerId", "gameId", "systemId"] },
+  ],
 })
 @ObjectType({ description: "A RankingPoint" })
 export class RankingPoint extends Model {
@@ -73,13 +80,11 @@ export class RankingPoint extends Model {
   differenceInLevel?: number;
 
   @ForeignKey(() => RankingSystem)
-  @Index("point_system_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   systemId?: string;
 
   @ForeignKey(() => Player)
-  @Index("point_system_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   playerId?: string;
