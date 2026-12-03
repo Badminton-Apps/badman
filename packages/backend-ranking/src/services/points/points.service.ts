@@ -209,6 +209,8 @@ export class PointsService {
     game: Game,
     options?: {
       transaction?: Transaction;
+      /** See BelgiumFlandersPointsService.createRankingPointforGame. */
+      existingPoints?: RankingPoint[];
     }
   ) {
     return await this.belgiumFlandersPointsService.createRankingPointforGame(system, game, options);

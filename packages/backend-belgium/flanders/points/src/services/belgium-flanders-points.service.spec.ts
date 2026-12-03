@@ -676,6 +676,32 @@ describe("BelgiumFlandersPointsService", () => {
       expect(save).not.toHaveBeenCalled();
     });
 
+    it("uses the existing points it is given instead of reading them (BAD-416, D3)", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      const existingPoints = await RankingPoint.findAll({ where: { gameId: game.id } });
+
+      const findAll = jest.spyOn(RankingPoint, "findAll");
+      const save = jest.spyOn(RankingPoint.prototype, "save");
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      expect(findAll).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("creates the points missing from the existing points it is given", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      const existingPoints = await RankingPoint.findAll({ where: { playerId: winnerId } });
+      await RankingPoint.destroy({ where: { playerId: loserId } });
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      const points = await RankingPoint.findAll({ where: { gameId: game.id } });
+      expect(points.map((p) => p.playerId).sort()).toEqual([winnerId, loserId].sort());
+    });
+
     it("saves points whose difference in level changed", async () => {
       const game = await buildGame();
       await service.createRankingPointforGame(system, game);
