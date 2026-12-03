@@ -452,3 +452,58 @@ describe("PlayersResolver — teams (BAD-415, S2 B2)", () => {
     expect(player.getTeams).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("PlayersResolver — rankingPlaces (BAD-415, S2 T024a)", () => {
+  let resolver: PlayersResolver;
+  const place = (id: string) => ({ id, systemId: "s1", single: 5, double: 6, mix: 7 });
+  const player = {
+    id: "p1",
+    getRankingPlaces: jest.fn().mockResolvedValue([place("per-player")]),
+  } as unknown as Player;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        PlayersResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: PointsService, useValue: {} },
+        {
+          provide: RankingSystemService,
+          useValue: {
+            getById: jest
+              .fn()
+              .mockResolvedValue({ id: "s1", amountOfLevels: 12, maxDiffLevels: 2 }),
+          },
+        },
+        { provide: PlayerAssociationService, useValue: {} },
+        { provide: PlayerTeamsLoaderService, useValue: { teams: jest.fn() } },
+      ],
+    }).compile();
+    resolver = module.get(PlayersResolver);
+    (player.getRankingPlaces as jest.Mock).mockClear();
+  });
+
+  it("sorts newest first when the client sends no order (it used to be overridden)", async () => {
+    await resolver.rankingPlaces(player, { where: { systemId: "s1" }, take: 1 } as never);
+
+    expect(player.getRankingPlaces).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: [
+          ["rankingDate", "DESC"],
+          ["id", "DESC"],
+        ],
+      })
+    );
+  });
+
+  it("keeps the client's own order", async () => {
+    await resolver.rankingPlaces(player, {
+      order: [{ field: "rankingDate", direction: "ASC" }],
+      take: 1,
+    } as never);
+
+    expect(player.getRankingPlaces).toHaveBeenCalledWith(
+      expect.objectContaining({ order: [["rankingDate", "ASC"]], limit: 1 })
+    );
+  });
+});
