@@ -1,8 +1,10 @@
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import {
   EncounterCompetition,
+  findLatestRankingPlaces,
   Game,
   GamePlayerMembership,
+  LatestRankingPlace,
   Player,
   RankingSystem,
 } from "@badman/backend-database";
@@ -20,6 +22,7 @@ import {
   GameType,
   getRankingProtected,
   runParallel,
+  toCalendarDate,
 } from "@badman/utils";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { isAfter, isBefore, subWeeks } from "date-fns";
@@ -28,6 +31,12 @@ import { StepOptions, StepProcessor } from "../../../../processing";
 import { correctWrongPlayers } from "../../../../utils";
 import { EncounterStepData } from "./encounter";
 import { reverseMapWinnerValue } from "../../../../utils/mapWinnerValues";
+
+/** A game whose players are rewritten, with the players Visual lists for it. */
+interface GamePlayersToWrite {
+  game: Game;
+  slots: { team: number; player: number; dbPlayer: Player }[];
+}
 
 export class CompetitionSyncGameProcessor extends StepProcessor {
   public players?: Map<string, Player>;
@@ -136,6 +145,7 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     );
 
     const visualMatch = result.filter((m) => m != null || m != undefined) as XmlMatch[];
+    const toWrite: GamePlayersToWrite[] = [];
 
     // Merge toernooi data into local games. Toernooi is the source of truth
     // and will overwrite fields where it has data; the per-field guards below
@@ -303,36 +313,19 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
         await game.save({ transaction: this.transaction });
       }
 
-      try {
-        const memberships = await this._createGamePlayers(xmlMatch, game);
-
-        // Only update player memberships if game didn't have a winner BEFORE this sync
-        // If original game had no winner (null/0), create/update memberships
-        // If original game already had a winner, skip (memberships already exist)
-        if (originalWinner == null || originalWinner === 0) {
-          // First destroy any existing memberships to prevent duplicates
-          await GamePlayerMembership.destroy({
-            where: { gameId: game.id },
-            transaction: this.transaction,
-          });
-
-          // Then create new memberships
-          await GamePlayerMembership.bulkCreate(memberships, {
-            transaction: this.transaction,
-            updateOnDuplicate: ["single", "double", "mix"],
-          });
-        } else {
-          this.logger.debug(
-            `Skipping player membership update for game ${game.id} - game already had winner: ${originalWinner}`
-          );
-        }
-      } catch (e) {
-        this.logger.error(
-          `Error on bulk create game player membership: ${e.message}, for game: ${game.id} and ${xmlMatch.Code}`
+      // Only rewrite the player memberships if the game had no winner BEFORE
+      // this sync; a game with a winner already has them. Checked before the
+      // ranking lookups, which are only needed for the rewrite (BAD-416, D4).
+      if (originalWinner == null || originalWinner === 0) {
+        toWrite.push({ game, slots: this._gamePlayerSlots(xmlMatch) });
+      } else {
+        this.logger.debug(
+          `Skipping player membership update for game ${game.id} - game already had winner: ${originalWinner}`
         );
-        throw e;
       }
     }
+
+    await this._writeGamePlayers(toWrite, encounter);
 
     // Note: we intentionally do NOT delete games with visualCode == null here.
     // Those are local slots (created by generateGames or entered manually) and
@@ -345,153 +338,115 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     this._games = this._games.concat(games);
   }
 
-  private async _createGamePlayers(xmlMatch: XmlMatch, game: Game) {
-    const gamePlayers = [];
-    game.players = [];
-
+  /**
+   * The players Visual lists for a game, by team and position. A doubles
+   * partner equal to the first player of the team is left out.
+   */
+  private _gamePlayerSlots(xmlMatch: XmlMatch): GamePlayersToWrite["slots"] {
     const team1player1 = this._getPlayer(xmlMatch?.Team1?.Player1);
     const team1player2 = this._getPlayer(xmlMatch?.Team1?.Player2);
     const team2player1 = this._getPlayer(xmlMatch?.Team2?.Player1);
     const team2player2 = this._getPlayer(xmlMatch?.Team2?.Player2);
 
-    if (!this._system) {
+    const slots: GamePlayersToWrite["slots"] = [];
+    if (team1player1) {
+      slots.push({ team: 1, player: 1, dbPlayer: team1player1 });
+    }
+    if (team1player2 && team1player2.id !== team1player1?.id) {
+      slots.push({ team: 1, player: 2, dbPlayer: team1player2 });
+    }
+    if (team2player1) {
+      slots.push({ team: 2, player: 1, dbPlayer: team2player1 });
+    }
+    if (team2player2 && team2player2.id !== team2player1?.id) {
+      slots.push({ team: 2, player: 2, dbPlayer: team2player2 });
+    }
+    return slots;
+  }
+
+  /**
+   * Rewrites the player memberships of the given games of one encounter. The
+   * players' ranking places are looked up in one query per play date, instead
+   * of one query per player per game (BAD-416, D4).
+   */
+  private async _writeGamePlayers(toWrite: GamePlayersToWrite[], encounter: EncounterCompetition) {
+    if (toWrite.length === 0) {
+      return;
+    }
+    const system = this._system;
+    if (!system) {
       throw new Error("No ranking system");
     }
 
-    if (team1player1) {
-      const rankingt1p1 = await team1player1.getRankingPlaces({
-        where: {
-          systemId: this._system?.id,
-          rankingDate: {
-            [Op.lte]: game.playedAt,
-          },
-        },
-        order: [["rankingDate", "DESC"]],
-        limit: 1,
-        transaction: this.transaction,
-      });
-
-      const place = getRankingProtected(rankingt1p1?.[0], this._system);
-
-      const gp = new GamePlayerMembership({
-        gameId: game.id,
-        playerId: team1player1.id,
-        team: 1,
-        player: 1,
-        single: place.single,
-        double: place.double,
-        mix: place.mix,
-        systemId: this._system?.id,
-      });
-      gamePlayers.push(gp.toJSON());
-
-      // Push to list
-      game.players.push({
-        ...team1player1.toJSON(),
-        GamePlayerMembership: gp,
-      } as Player & { GamePlayerMembership: GamePlayerMembership });
+    // Every game has a play date here: the merge fills it from the encounter.
+    const playDate = (game: Game) => toCalendarDate(new Date(game.playedAt ?? encounter.date));
+    const placesByDate = new Map<string, Map<string, LatestRankingPlace>>();
+    for (const date of new Set(toWrite.map(({ game }) => playDate(game)))) {
+      const playerIds = [
+        ...new Set(
+          toWrite
+            .filter(({ game }) => playDate(game) === date)
+            .flatMap(({ slots }) => slots.map((slot) => slot.dbPlayer.id))
+        ),
+      ];
+      placesByDate.set(
+        date,
+        await findLatestRankingPlaces({
+          playerIds,
+          systemId: system.id,
+          onOrBefore: date,
+          transaction: this.transaction,
+        })
+      );
     }
 
-    if (team1player2 && team1player2?.id !== team1player1?.id) {
-      const rankingt1p2 = await team1player2.getRankingPlaces({
-        where: {
-          systemId: this._system?.id,
-          rankingDate: {
-            [Op.lte]: game.playedAt,
-          },
-        },
-        order: [["rankingDate", "DESC"]],
-        limit: 1,
-        transaction: this.transaction,
+    for (const { game, slots } of toWrite) {
+      const places = placesByDate.get(playDate(game));
+      game.players = [];
+      const memberships = slots.map(({ team, player, dbPlayer }) => {
+        const found = places?.get(dbPlayer.id);
+        // getRankingProtected changes the object it gets: pass a copy, the
+        // same place is used for every game of the player.
+        const place = getRankingProtected(
+          found ? { single: found.single, double: found.double, mix: found.mix } : {},
+          system
+        );
+        const gp = new GamePlayerMembership({
+          gameId: game.id,
+          playerId: dbPlayer.id,
+          team,
+          player,
+          single: place.single,
+          double: place.double,
+          mix: place.mix,
+          systemId: system.id,
+        });
+        game.players?.push({
+          ...dbPlayer.toJSON(),
+          GamePlayerMembership: gp,
+        } as Player & { GamePlayerMembership: GamePlayerMembership });
+        return gp.toJSON();
       });
 
-      const place = getRankingProtected(rankingt1p2?.[0], this._system);
+      try {
+        // First destroy any existing memberships to prevent duplicates
+        await GamePlayerMembership.destroy({
+          where: { gameId: game.id },
+          transaction: this.transaction,
+        });
 
-      const gp = new GamePlayerMembership({
-        gameId: game.id,
-        playerId: team1player2.id,
-        team: 1,
-        player: 2,
-        single: place.single,
-        double: place.double,
-        mix: place.mix,
-        systemId: this._system?.id,
-      });
-      gamePlayers.push(gp.toJSON());
-      // Push to list
-      game.players.push({
-        ...team1player2.toJSON(),
-        GamePlayerMembership: gp,
-      } as Player & { GamePlayerMembership: GamePlayerMembership });
+        // Then create new memberships
+        await GamePlayerMembership.bulkCreate(memberships, {
+          transaction: this.transaction,
+          updateOnDuplicate: ["single", "double", "mix"],
+        });
+      } catch (e) {
+        this.logger.error(
+          `Error on bulk create game player membership: ${e.message}, for game: ${game.id} and ${game.visualCode}`
+        );
+        throw e;
+      }
     }
-
-    if (team2player1) {
-      const rankingt2p1 = await team2player1.getRankingPlaces({
-        where: {
-          systemId: this._system?.id,
-          rankingDate: {
-            [Op.lte]: game.playedAt,
-          },
-        },
-        order: [["rankingDate", "DESC"]],
-        limit: 1,
-        transaction: this.transaction,
-      });
-
-      const place = getRankingProtected(rankingt2p1?.[0], this._system);
-
-      const gp = new GamePlayerMembership({
-        gameId: game.id,
-        playerId: team2player1.id,
-        team: 2,
-        player: 1,
-        single: place.single,
-        double: place.double,
-        mix: place.mix,
-        systemId: this._system?.id,
-      });
-      gamePlayers.push(gp.toJSON());
-      // Push to list
-      game.players.push({
-        ...team2player1.toJSON(),
-        GamePlayerMembership: gp,
-      } as Player & { GamePlayerMembership: GamePlayerMembership });
-    }
-
-    if (team2player2 && team2player2?.id !== team2player1?.id) {
-      const rankingtt2p2 = await team2player2.getRankingPlaces({
-        where: {
-          systemId: this._system?.id,
-          rankingDate: {
-            [Op.lte]: game.playedAt,
-          },
-        },
-        order: [["rankingDate", "DESC"]],
-        limit: 1,
-        transaction: this.transaction,
-      });
-
-      const place = getRankingProtected(rankingtt2p2?.[0], this._system);
-
-      const gp = new GamePlayerMembership({
-        gameId: game.id,
-        playerId: team2player2.id,
-        team: 2,
-        player: 2,
-        single: place.single,
-        double: place.double,
-        mix: place.mix,
-        systemId: this._system?.id,
-      });
-      gamePlayers.push(gp.toJSON());
-      // Push to list
-      game.players.push({
-        ...team2player2.toJSON(),
-        GamePlayerMembership: gp,
-      } as Player & { GamePlayerMembership: GamePlayerMembership });
-    }
-
-    return gamePlayers;
   }
 
   private _getGameType(type: XmlMatchTypeID): GameType {
