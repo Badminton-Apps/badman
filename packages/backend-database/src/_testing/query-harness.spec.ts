@@ -73,6 +73,16 @@ describe("QueryRecorder", () => {
     expect(bucket.others.get("SAVEPOINT")).toBe(1);
   });
 
+  it("counts queries in another transaction as outside once the harness transaction is known", () => {
+    const recorder = new QueryRecorder();
+    recorder.current = "phase";
+    recorder.transactionId = "harness-txn";
+    recorder.onQuery('Executed (harness-txn): UPDATE "a"."B" SET x = 1', 1);
+    recorder.onQuery('Executed (other-txn): INSERT INTO "a"."B" (x) VALUES (1)', 1);
+
+    expect(recorder.bucket("phase")).toMatchObject({ outsideTxn: 1, outsideTxnWrites: 1 });
+  });
+
   it("classifies findOrCreate's temporary function as an insert", () => {
     expect(classifyQuery("CREATE OR REPLACE FUNCTION pg_temp.testfunc() ...")).toBe("insert");
     expect(classifyQuery("WITH x AS (SELECT 1) SELECT * FROM x")).toBe("select");

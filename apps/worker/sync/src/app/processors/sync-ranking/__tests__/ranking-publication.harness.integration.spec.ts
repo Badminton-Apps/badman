@@ -42,7 +42,9 @@ import { RankingSyncer } from "../ranking-sync";
  * `pnpm turbo run build --filter=worker-sync^...`):
  *   docker exec badman-next-postgres-1 createdb -U badman -T badman_prod_copy badman_s2_sync
  *   RUN_RANKING_HARNESS=1 RANKING_HARNESS_DB=badman_s2_sync pnpm exec jest ranking-publication.harness
- * Optional: RANKING_HARNESS_JSON=<file> writes the report as JSON.
+ * Optional: RANKING_HARNESS_JSON=<file> writes the report as JSON, and
+ * RANKING_HARNESS_NEW_PLAYERS=<n> (default 20) adds that many players Badman
+ * does not know yet, as a weekly publication usually has a few.
  */
 
 const reason = harnessSkipReason("RUN_RANKING_HARNESS", "RANKING_HARNESS_DB");
@@ -137,16 +139,32 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
         { type: QueryTypes.SELECT, replacements: { systemId: system.id } }
       );
       const rows = await sequelize.query<PlaceRow>(
-        `SELECT p."memberId", p.gender,
+        `SELECT p."memberId", COALESCE(rp.gender, p.gender) AS gender,
                 rp.single, rp."singlePoints", rp."singleRank",
                 rp.double, rp."doublePoints", rp."doubleRank",
                 rp.mix, rp."mixPoints", rp."mixRank"
            FROM ranking."RankingPlaces" rp
            JOIN public."Players" p ON p.id = rp."playerId"
           WHERE rp."systemId" = :systemId AND rp."rankingDate" = :date
-            AND p."memberId" IS NOT NULL AND p.gender IN ('M', 'F')`,
+            AND p."memberId" IS NOT NULL AND COALESCE(rp.gender, p.gender) IN ('M', 'F')`,
         { type: QueryTypes.SELECT, replacements: { systemId: system.id, date: latest.rankingDate } }
       );
+      const newPlayers = Number(process.env["RANKING_HARNESS_NEW_PLAYERS"] ?? 20);
+      for (let i = 0; i < newPlayers; i++) {
+        rows.push({
+          memberId: `${NEW_PLAYER_PREFIX}${i}`,
+          gender: i % 2 === 0 ? "M" : "F",
+          single: 12,
+          singlePoints: 0,
+          singleRank: 0,
+          double: 12,
+          doublePoints: 0,
+          doubleRank: 0,
+          mix: 12,
+          mixPoints: 0,
+          mixRank: 0,
+        });
+      }
       const points = fakePoints(rows);
 
       const date = mode === "new" ? addDays(latest.rankingDate, 7) : latest.rankingDate;
@@ -189,6 +207,8 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
 
       const stateBefore = await stateOf(sequelize, system.id, date);
       const transaction = await sequelize.transaction();
+      // Sequelize sets the id at runtime but does not type it.
+      recorder.transactionId = (transaction as unknown as { id: string }).id;
       let error: unknown;
       let stats: { places: number; newPlayers: number } | undefined;
       const start = performance.now();
@@ -210,14 +230,17 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
       } finally {
         recorder.current = null;
         recorder.bucket("publication").ms = performance.now() - start;
-        if (!error) {
-          recorder.bucket("publication").rows = diffRows(
-            await transactionRowStats(sequelize, transaction),
-            new Map()
-          );
+        try {
+          if (!error) {
+            recorder.bucket("publication").rows = diffRows(
+              await transactionRowStats(sequelize, transaction),
+              new Map()
+            );
+          }
+        } finally {
+          await transaction.rollback();
+          spy.mockRestore();
         }
-        await transaction.rollback();
-        spy.mockRestore();
       }
 
       const stateAfter = await stateOf(sequelize, system.id, date);
@@ -229,6 +252,7 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
       const report = {
         mode,
         players: rows.length,
+        newPlayers: stats?.newPlayers,
         places: stats?.places,
         phases: [
           bucketReport("publication", publicationBucket),
@@ -241,10 +265,12 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
         [
           "",
           "=== Ranking publication harness (BAD-417) ===",
-          `Mode: ${mode} (${rows.length} players with a place in the latest publication)`,
+          `Mode: ${mode} (${rows.length - newPlayers} players with a place in the latest publication, ` +
+            `${newPlayers} new players)`,
           "",
           formatBucketReports(report.phases),
           "wall ms of publication: without the hook and without the sync's fixed pauses.",
+          "Rows written cover the whole transaction, so the hook's last places are listed under publication.",
           report.rolledBack
             ? "Rollback check: the publication's places and the last places are unchanged"
             : "Rollback check FAILED: the publication's places or the last places changed",
@@ -267,12 +293,21 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
   );
 });
 
-/** The publication's place count and the newest last-place change, to check the rollback. */
+const NEW_PLAYER_PREFIX = "harness-new-";
+
+/**
+ * A fingerprint of everything the publication can write: its places, the
+ * system's last places and the harness's new players. Equal before and after
+ * means the rollback worked, also when the publication is stored again.
+ */
 async function stateOf(sequelize: Sequelize, systemId: string, date: Date): Promise<string> {
-  const [row] = await sequelize.query<{ places: string; lastChange: Date | null }>(
-    `SELECT (SELECT COUNT(*) FROM ranking."RankingPlaces" WHERE "systemId" = :systemId AND "rankingDate" = :date) AS places,
-            (SELECT MAX("updatedAt") FROM ranking."RankingLastPlaces" WHERE "systemId" = :systemId) AS "lastChange"`,
-    { type: QueryTypes.SELECT, replacements: { systemId, date } }
+  const [row] = await sequelize.query<{ places: string; lastPlaces: string; players: string }>(
+    `SELECT (SELECT md5(COALESCE(string_agg(rp::text, ',' ORDER BY rp.id), ''))
+               FROM ranking."RankingPlaces" rp WHERE "systemId" = :systemId AND "rankingDate" = :date) AS places,
+            (SELECT md5(COALESCE(string_agg(lp::text, ',' ORDER BY lp.id), ''))
+               FROM ranking."RankingLastPlaces" lp WHERE "systemId" = :systemId) AS "lastPlaces",
+            (SELECT COUNT(*) FROM public."Players" WHERE "memberId" LIKE :prefix) AS players`,
+    { type: QueryTypes.SELECT, replacements: { systemId, date, prefix: `${NEW_PLAYER_PREFIX}%` } }
   );
-  return `${row.places}/${row.lastChange?.toISOString()}`;
+  return `${row.places}/${row.lastPlaces}/${row.players}`;
 }

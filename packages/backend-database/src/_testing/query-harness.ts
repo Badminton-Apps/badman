@@ -95,7 +95,10 @@ export interface QueryBucket {
   update: number;
   delete: number;
   other: number;
-  /** Queries on the default connection, i.e. outside any transaction. */
+  /**
+   * Queries outside the harness transaction: on the default connection (no
+   * transaction), or, once `transactionId` is set, in any other transaction.
+   */
   outsideTxn: number;
   outsideTxnWrites: number;
   /** Write statements per table. */
@@ -146,6 +149,8 @@ function selectTable(sql: string): string {
  */
 export class QueryRecorder {
   current: string | null = null;
+  /** The id of the harness transaction; queries in any other transaction count as outside. */
+  transactionId: string | null = null;
   readonly buckets = new Map<string, QueryBucket>();
 
   bucket(name: string): QueryBucket {
@@ -195,8 +200,12 @@ export class QueryRecorder {
     if (kind === "insert" && /\bON CONFLICT\b/i.test(sql)) {
       bucket.upsert++;
     }
-    // Transaction queries run on a connection named after the transaction id.
-    if (connection === "default") {
+    // Transaction queries run on a connection named after the transaction id
+    // (savepoints share their parent's id).
+    if (
+      connection === "default" ||
+      (this.transactionId !== null && connection !== this.transactionId)
+    ) {
       bucket.outsideTxn++;
       if (isWrite) {
         bucket.outsideTxnWrites++;
