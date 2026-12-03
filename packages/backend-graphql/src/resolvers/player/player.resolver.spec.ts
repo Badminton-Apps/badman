@@ -496,6 +496,19 @@ describe("PlayersResolver — rankingPlaces (BAD-415, S2 T024a)", () => {
     );
   });
 
+  it("treats an explicit empty order like no order", async () => {
+    await resolver.rankingPlaces(player, { order: [], take: 1 } as never);
+
+    expect(player.getRankingPlaces).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: [
+          ["rankingDate", "DESC"],
+          ["id", "DESC"],
+        ],
+      })
+    );
+  });
+
   it("keeps the client's own order", async () => {
     await resolver.rankingPlaces(player, {
       order: [{ field: "rankingDate", direction: "ASC" }],
