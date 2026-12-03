@@ -81,6 +81,19 @@ describe("runParallel", () => {
     expect(order).toEqual(["start 0", "end 0", "start 1", "end 1", "start 2", "end 2"]);
   });
 
+  it("treats a NaN limit as 1 instead of running nothing", async () => {
+    const order: number[] = [];
+    const results = await runParallel(
+      [0, 1].map((i) => async () => {
+        order.push(i);
+        return i;
+      }),
+      Number.NaN
+    );
+    expect(results).toEqual([0, 1]);
+    expect(order).toEqual([0, 1]);
+  });
+
   it("treats a limit below 1 as 1", async () => {
     const started: number[] = [];
     const tasks = Array.from({ length: 2 }, (_, i) => deferredTask<number>(started, i));
