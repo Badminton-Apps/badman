@@ -73,8 +73,10 @@ export class CompetitionSyncPointProcessor extends StepProcessor {
             },
             include: [
               {
+                // Everything createRankingPointforGame compares, so it does not
+                // read the points of every game again (BAD-416, D3).
                 model: RankingPoint,
-                attributes: ["id"],
+                attributes: ["id", "gameId", "systemId", "playerId", "points", "differenceInLevel"],
                 required: false,
                 where: { systemId: rankingSystem.id },
               },
@@ -91,6 +93,8 @@ export class CompetitionSyncPointProcessor extends StepProcessor {
               (game) => () =>
                 this.pointService.createRankingPointforGame(rankingSystem, game, {
                   transaction: this.transaction,
+                  // undefined when not loaded: the service then reads them itself
+                  existingPoints: game.rankingPoints,
                 })
             ) ?? []
           );

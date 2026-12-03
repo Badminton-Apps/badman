@@ -28,6 +28,12 @@ export class BelgiumFlandersPointsService {
     game: Game,
     options?: {
       transaction?: Transaction;
+      /**
+       * The game's stored points for this system, with at least `playerId`,
+       * `points` and `differenceInLevel`. When given, they are not read again
+       * (BAD-416, D3); leave it out when they were not loaded.
+       */
+      existingPoints?: RankingPoint[];
     }
   ): Promise<RankingPoint[]> {
     const transaction = options?.transaction;
@@ -127,13 +133,15 @@ export class BelgiumFlandersPointsService {
 
     if (rankings.length > 0) {
       // get existing ranking points
-      const points = await RankingPoint.findAll({
-        where: {
-          gameId: game.id,
-          systemId: system.id,
-        },
-        transaction,
-      });
+      const points =
+        options?.existingPoints ??
+        (await RankingPoint.findAll({
+          where: {
+            gameId: game.id,
+            systemId: system.id,
+          },
+          transaction,
+        }));
 
       for (const ranking of rankings) {
         // find if there is already a ranking point for this player
