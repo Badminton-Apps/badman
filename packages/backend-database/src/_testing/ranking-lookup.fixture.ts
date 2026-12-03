@@ -1,11 +1,9 @@
-import { existsSync, readFileSync } from "fs";
-import { dirname, join } from "path";
-import { parseEnv } from "util";
 import { Op } from "sequelize";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import { SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
 import * as sequelizeModels from "../models";
 import { Player, RankingPlace, RankingSystem, Team, TeamPlayerMembership } from "../models";
+import { loadRootEnv } from "./root-env";
 
 /**
  * Shared fixture for the ranking-lookup integration tests (BAD-409).
@@ -41,29 +39,6 @@ export type RankingLookupFixture = {
 };
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];
-
-/**
- * Copies the repo root `.env` into `env`, without overriding set variables.
- * (Not `process.loadEnvFile`: Jest gives each test file its own copy of
- * `process.env`, which that would not update.)
- */
-function loadRootEnv(env: NodeJS.ProcessEnv): void {
-  let dir = __dirname;
-  while (!existsSync(join(dir, "pnpm-workspace.yaml"))) {
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return;
-    }
-    dir = parent;
-  }
-  const envFile = join(dir, ".env");
-  if (!existsSync(envFile)) {
-    return;
-  }
-  for (const [key, value] of Object.entries(parseEnv(readFileSync(envFile, "utf8")))) {
-    env[key] ??= value;
-  }
-}
 
 /**
  * Connects to the dev Postgres from the environment (DB_* variables, read from
