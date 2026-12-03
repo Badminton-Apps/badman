@@ -143,6 +143,7 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
 
     const visualMatch = result.filter((m) => m != null || m != undefined) as XmlMatch[];
     const toWrite: GamePlayersToWrite[] = [];
+    let gamesSaved = false;
 
     // Merge toernooi data into local games. Toernooi is the source of truth
     // and will overwrite fields where it has data; the per-field guards below
@@ -307,7 +308,10 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
       }
 
       if (game.changed()) {
-        await game.save({ transaction: this.transaction });
+        // Without hooks: the Game hook recalculates the encounter score after
+        // every save (two queries each); it is done once below (BAD-416, D5).
+        await game.save({ transaction: this.transaction, hooks: false });
+        gamesSaved = true;
       }
 
       // Only rewrite the player memberships if the game had no winner BEFORE
@@ -323,6 +327,11 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     }
 
     await this._writeGamePlayers(toWrite, encounter);
+
+    // What the Game hook (Game.onUpdate) did after each save, once per encounter.
+    if (gamesSaved && encounter.finished === false) {
+      await Game.updateEncounterScore(encounter, { transaction: this.transaction });
+    }
 
     // Note: we intentionally do NOT delete games with visualCode == null here.
     // Those are local slots (created by generateGames or entered manually) and

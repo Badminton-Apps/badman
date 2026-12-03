@@ -14,6 +14,7 @@ jest.mock("@badman/backend-database", () => ({
   EncounterCompetition: jest.fn(),
   Game: {
     findAll: jest.fn(),
+    updateEncounterScore: jest.fn().mockResolvedValue(undefined),
   },
   GamePlayerMembership: Object.assign(
     jest.fn().mockImplementation((values: Record<string, unknown>) => ({
@@ -424,6 +425,49 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
       for (const [memberships] of calls) {
         expect(memberships[0]).toMatchObject({ playerId: "p1", single: 3, double: 5, mix: 5 });
       }
+    });
+  });
+
+  describe("encounter score (BAD-416, D5)", () => {
+    it("saves games without hooks and recalculates the encounter score once", async () => {
+      const game2 = makeFakeGame({ id: "g2", order: 2, visualCode: "501" });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        makeXmlMatch({ Winner: 1 }),
+        makeXmlMatch({ Code: "501", MatchOrder: 2, Winner: 2 }),
+      ]);
+
+      await processor.process();
+
+      expect(fakeGame.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
+      expect(game2.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
+      expect(Game.updateEncounterScore).toHaveBeenCalledTimes(1);
+      expect(Game.updateEncounterScore).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "enc-1" }),
+        expect.objectContaining({ transaction: expect.anything() })
+      );
+    });
+
+    it("does not recalculate the score when no game changed", async () => {
+      fakeGame.changed.mockReturnValue(false);
+      visualService.getTeamMatch.mockResolvedValue([makeXmlMatch({ Winner: 1 })]);
+
+      await processor.process();
+
+      expect(fakeGame.save).not.toHaveBeenCalled();
+      expect(Game.updateEncounterScore).not.toHaveBeenCalled();
+    });
+
+    it("recalculates only when the encounter is explicitly not finished, like the hook", async () => {
+      processor.encounters = [
+        { encounter: makeEncounter({ finished: null }) as never, internalId: 100 },
+      ];
+      visualService.getTeamMatch.mockResolvedValue([makeXmlMatch({ Winner: 1 })]);
+
+      await processor.process();
+
+      expect(fakeGame.save).toHaveBeenCalled();
+      expect(Game.updateEncounterScore).not.toHaveBeenCalled();
     });
   });
 
