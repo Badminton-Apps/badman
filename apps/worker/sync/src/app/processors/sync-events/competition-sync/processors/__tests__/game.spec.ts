@@ -115,7 +115,8 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
     jest.clearAllMocks();
 
     visualService = { getTeamMatch: jest.fn() };
-    gamesService = { generateGames: jest.fn().mockResolvedValue(undefined) };
+    // generateGames returns all games of the encounter; serve them from the Game.findAll mock.
+    gamesService = { generateGames: jest.fn(() => (Game.findAll as jest.Mock)()) };
 
     fakeGame = makeFakeGame();
 
