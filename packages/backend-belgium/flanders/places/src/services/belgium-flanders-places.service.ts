@@ -1,4 +1,4 @@
-import { Player, RankingPlace, RankingPoint, RankingSystem } from "@badman/backend-database";
+import { Game, Player, RankingPlace, RankingPoint, RankingSystem } from "@badman/backend-database";
 import { GameType, getRankingProtected } from "@badman/utils";
 import { Injectable } from "@nestjs/common";
 import moment from "moment";
@@ -45,6 +45,16 @@ export class BelgiumFlandersPlacesService {
     // Get last ranking (thecnically should be only one)
     const lastRanking = lastRankings[0];
 
+    // All games the calculation needs, read once (BAD-417, E2): every game
+    // type, from the start of the period or of the inactivity window,
+    // whichever is earlier, newest first. _getNewPlace splits them.
+    const inactivityStart = this._inactivityStart(system, stop);
+    const games = await this._getGames(system, player, {
+      start: inactivityStart && inactivityStart < start ? inactivityStart : start,
+      stop,
+      transaction: options?.transaction,
+    });
+
     // Start creating the new one
     let newRanking = new RankingPlace({
       systemId: system.id,
@@ -60,6 +70,7 @@ export class BelgiumFlandersPlacesService {
       lastRanking: lastRanking.single ?? system.amountOfLevels,
       lastRankingInactive: lastRanking.singleInactive ?? false,
       gameType: GameType.S,
+      games,
     });
 
     // Mix
@@ -70,6 +81,7 @@ export class BelgiumFlandersPlacesService {
       lastRanking: lastRanking.mix ?? system.amountOfLevels,
       lastRankingInactive: lastRanking.mixInactive ?? false,
       gameType: GameType.MX,
+      games,
     });
 
     // Double
@@ -80,6 +92,7 @@ export class BelgiumFlandersPlacesService {
       lastRanking: lastRanking.double ?? system.amountOfLevels,
       lastRankingInactive: lastRanking.doubleInactive ?? false,
       gameType: GameType.D,
+      games,
     });
 
     const [single, mix, double] = await Promise.all([singlePromise, mixPromise, doublePromise]);
@@ -122,23 +135,17 @@ export class BelgiumFlandersPlacesService {
       lastRanking: number;
       lastRankingInactive: boolean;
       transaction?: Transaction;
+      /** The player's games of every type, newest first, covering the period and the inactivity window. */
+      games: Game[];
     }
   ) {
-    const { transaction, start, stop, lastRanking, lastRankingInactive, gameType, updateRanking } =
-      options ?? {};
+    const { start, stop, lastRanking, lastRankingInactive, gameType, updateRanking } = options;
 
-    const games = await this._getGames(system, player, {
-      start,
-      stop,
-      transaction,
-      gameType,
-    });
-    const inactive = await this._isInactive(system, games.length, player, {
-      start,
-      stop,
-      transaction,
-      gameType,
-    });
+    // The same games the separate queries returned: this type, inside the
+    // period (both ends included), newest first.
+    const ofType = options.games.filter((g) => g.gameType === gameType);
+    const games = ofType.filter((g) => isWithin(g, start, stop));
+    const inactive = this._isInactive(system, games.length, ofType, stop);
 
     const { upgrade, downgrade } = this._calculatePoints(
       system,
@@ -216,7 +223,7 @@ export class BelgiumFlandersPlacesService {
     }
 
     return await player.getGames({
-      attributes: ["id"],
+      attributes: ["id", "playedAt", "gameType"],
       where,
       include: [
         {
@@ -229,39 +236,37 @@ export class BelgiumFlandersPlacesService {
           },
         },
       ],
-      order: [["playedAt", "DESC"]],
+      // Games of one encounter share playedAt; without a tiebreaker their
+      // order, and so which of them fall within latestXGamesToUse, depended
+      // on the query plan (BAD-417, E2).
+      order: [
+        ["playedAt", "DESC"],
+        ["id", "DESC"],
+      ],
       transaction,
     });
   }
 
-  private async _isInactive(
+  /** The start of the window that decides inactivity, or undefined when the system has none. */
+  private _inactivityStart(system: RankingSystem, stop: Date): Date | undefined {
+    if (!system.inactivityAmount || !system.inactivityUnit || !system.gamesForInactivty) {
+      return undefined;
+    }
+    return moment(stop).subtract(system.inactivityAmount, system.inactivityUnit).toDate();
+  }
+
+  private _isInactive(
     system: RankingSystem,
     gamesAmount: number,
-    player: Player,
-    options: {
-      transaction?: Transaction;
-      start?: Date;
-      stop?: Date;
-      gameType?: GameType;
-    }
-  ) {
-    if (!system.inactivityAmount || !system.inactivityUnit || !system.gamesForInactivty) {
+    gamesOfType: Game[],
+    stop?: Date
+  ): boolean {
+    const inactivityStart = stop ? this._inactivityStart(system, stop) : undefined;
+    if (!inactivityStart || gamesAmount > (system.gamesForInactivty ?? 0)) {
       return false;
     }
-
-    if (gamesAmount <= system.gamesForInactivty) {
-      const start = moment(options.stop)
-        .subtract(system.inactivityAmount, system.inactivityUnit)
-        .toDate();
-      const allGames = await this._getGames(system, player, {
-        ...options,
-        start: start,
-      });
-
-      return allGames.length <= system.gamesForInactivty;
-    }
-
-    return false;
+    const allGames = gamesOfType.filter((g) => isWithin(g, inactivityStart, stop));
+    return allGames.length <= (system.gamesForInactivty ?? 0);
   }
 
   private _calculatePoints(system: RankingSystem, points: RankingPoint[], gameType: GameType) {
@@ -404,4 +409,13 @@ export class BelgiumFlandersPlacesService {
       return bottomLevelByDowngradePoints;
     }
   }
+}
+
+/** Whether a game was played between start and stop, both included, like SQL BETWEEN. */
+function isWithin(game: Game, start?: Date, stop?: Date): boolean {
+  const playedAt = game.playedAt ? new Date(game.playedAt).getTime() : NaN;
+  if (Number.isNaN(playedAt)) {
+    return false;
+  }
+  return (!start || playedAt >= start.getTime()) && (!stop || playedAt <= stop.getTime());
 }
