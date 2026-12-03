@@ -52,8 +52,7 @@ if (process.env["RUN_RANKING_HARNESS"] === "1" && reason) {
 }
 const describeOrSkip = reason ? describe.skip : describe;
 
-const DAY_MS = 24 * 3600 * 1000;
-const UNIT_MS: Record<string, number> = { days: DAY_MS, weeks: 7 * DAY_MS };
+const UNIT_DAYS: Record<string, number> = { days: 1, weeks: 7 };
 
 describeOrSkip("points calculation harness (BAD-417)", () => {
   const recorder = new QueryRecorder();
@@ -94,13 +93,16 @@ describeOrSkip("points calculation harness (BAD-417)", () => {
       if (!system?.calculationLastUpdate) {
         throw new Error("No primary ranking system with a last calculation on the clone");
       }
-      const unitMs = UNIT_MS[system.calculationIntervalUnit ?? ""];
-      if (!unitMs) {
+      const unitDays = UNIT_DAYS[system.calculationIntervalUnit ?? ""];
+      if (!unitDays) {
         throw new Error(`Unsupported calculation interval ${system.calculationIntervalUnit}`);
       }
-      // As createRankingPointsForPeriod: one interval up to the calculation date.
+      // As createRankingPointsForPeriod: one interval up to the calculation date,
+      // in local time (Europe/Brussels in the tests), as moment's subtract,
+      // so a week across a daylight saving change matches the points run.
       const stop = new Date(system.calculationLastUpdate);
-      const start = new Date(stop.getTime() - (system.calculationIntervalAmount ?? 1) * unitMs);
+      const start = new Date(stop);
+      start.setDate(start.getDate() - (system.calculationIntervalAmount ?? 1) * unitDays);
 
       // The week's games of the system's groups, as PointsService._getGames.
       const subEventsC: string[] = [];
