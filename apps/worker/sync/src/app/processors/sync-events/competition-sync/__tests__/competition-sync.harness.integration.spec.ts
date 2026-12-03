@@ -43,11 +43,17 @@ import { CompetitionSyncer } from "../competition-sync";
  *   name; default: the smallest event of SYNC_HARNESS_SEASON, default 2025,
  *   with at least 300 encounters).
  * - Builds Visual responses from the event's own rows, outside the
- *   transaction, so the sync sees "nothing changed in Visual". Inserts in the
- *   event, subevent, draw, entry and encounter steps mean the fake does not
- *   match the database (fidelity check); writes in the game, point and
- *   standing steps are the baseline that D2 and D3 are about.
+ *   transaction, so the sync sees "nothing changed in Visual". Writes in the
+ *   event, subevent, draw, entry and encounter steps (apart from the event's
+ *   lastSync) mean the fake does not match the database (fidelity check);
+ *   writes in the game, point and standing steps are the baseline that D2 and
+ *   D3 are about.
+ * - Fails when the sync stops early or writes outside the transaction.
  * - Runs the sync in one transaction and always rolls it back.
+ *
+ * The guard refuses the main database names and non-local hosts. It cannot
+ * tell a local server from a tunnel to a remote one: never run it through a
+ * tunnel or port-forward.
  *
  * Nothing leaves the machine: Visual is faked (any method the competition
  * sync does not use throws), the points queue throws when touched, and the
@@ -159,6 +165,7 @@ interface Bucket {
   outsideTxn: number;
   outsideTxnWrites: number;
   statements: Map<string, StatementCounts>;
+  selects: Map<string, number>;
   rows: Map<string, RowCounts>;
   logs: Map<string, number>;
 }
@@ -168,7 +175,8 @@ function classify(sql: string): QueryKind {
   if (head.startsWith("SELECT") || head.startsWith("WITH") || head.startsWith("SHOW")) {
     return "select";
   }
-  if (head.startsWith("INSERT")) {
+  // findOrCreate wraps its INSERT in a temporary function.
+  if (head.startsWith("INSERT") || /^CREATE OR REPLACE FUNCTION pg_temp\./i.test(sql)) {
     return "insert";
   }
   if (head.startsWith("UPDATE")) {
@@ -180,9 +188,18 @@ function classify(sql: string): QueryKind {
   return "other";
 }
 
+const TABLE = String.raw`((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)`;
+
 function writeTable(sql: string): string {
   const match =
-    /^(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)/i.exec(sql);
+    new RegExp(String.raw`^(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+${TABLE}`, "i").exec(sql) ??
+    new RegExp(String.raw`\bINSERT\s+INTO\s+${TABLE}`, "i").exec(sql);
+  return match ? match[1].replace(/"/g, "") : "?";
+}
+
+/** The first table a SELECT reads from. */
+function selectTable(sql: string): string {
+  const match = new RegExp(String.raw`\bFROM\s+${TABLE}`, "i").exec(sql);
   return match ? match[1].replace(/"/g, "") : "?";
 }
 
@@ -206,6 +223,7 @@ class Recorder {
         outsideTxn: 0,
         outsideTxnWrites: 0,
         statements: new Map(),
+        selects: new Map(),
         rows: new Map(),
         logs: new Map(),
       };
@@ -242,6 +260,10 @@ class Recorder {
       if (isWrite) {
         bucket.outsideTxnWrites++;
       }
+    }
+    if (kind === "select") {
+      const table = selectTable(sql);
+      bucket.selects.set(table, (bucket.selects.get(table) ?? 0) + 1);
     }
     if (isWrite) {
       const table = writeTable(sql);
@@ -989,6 +1011,7 @@ interface StepReport {
   outsideTxnWrites: number;
   rows: Record<string, RowCounts>;
   statements: Record<string, StatementCounts>;
+  selects: Record<string, number>;
   logs: Record<string, number>;
 }
 
@@ -1008,8 +1031,28 @@ function toReport(step: string, bucket: Bucket): StepReport {
     outsideTxnWrites: bucket.outsideTxnWrites,
     rows: Object.fromEntries(bucket.rows),
     statements: Object.fromEntries(bucket.statements),
+    selects: Object.fromEntries([...bucket.selects].sort((a, b) => b[1] - a[1])),
     logs: Object.fromEntries(bucket.logs),
   };
+}
+
+/**
+ * Rows written in the steps that only write when the fake differs from the
+ * database. The event step always updates the event's lastSync; that row is
+ * left out.
+ */
+function fidelityRowsWritten(steps: StepReport[]): number {
+  return steps
+    .filter((s) => FIDELITY_STEPS.includes(s.step))
+    .reduce(
+      (acc, s) =>
+        acc +
+        Object.entries(s.rows).reduce((a, [table, r]) => {
+          const lastSync = s.step === "event" && table === "event.EventCompetitions" ? 1 : 0;
+          return a + r.ins + r.del + Math.max(0, r.upd - lastSync);
+        }, 0),
+      0
+    );
 }
 
 function formatReport(args: {
@@ -1111,6 +1154,13 @@ function formatReport(args: {
     }
   }
 
+  lines.push("", "SELECTs per step and table (first table in FROM; top 6 per step)");
+  for (const s of steps) {
+    for (const [table, count] of Object.entries(s.selects).slice(0, 6)) {
+      lines.push(`  ${s.step.padEnd(20)}${table.padEnd(46)}${pad(count, 9)}`);
+    }
+  }
+
   lines.push("", "Log messages per step (counted, not printed)");
   for (const s of steps) {
     for (const [category, count] of Object.entries(s.logs)) {
@@ -1125,11 +1175,10 @@ function formatReport(args: {
       .join(", ")}`
   );
 
-  const fidelityInserts = steps
-    .filter((s) => FIDELITY_STEPS.includes(s.step))
-    .reduce((acc, s) => acc + Object.values(s.rows).reduce((a, r) => a + r.ins, 0), 0);
+  const fidelityRows = fidelityRowsWritten(steps);
   lines.push(
-    `Fidelity: ${fidelityInserts} rows inserted in the ${FIDELITY_STEPS.join("/")} steps (0 = the fake matches the database)`
+    `Fidelity: ${fidelityRows} rows inserted, updated or deleted in the ${FIDELITY_STEPS.join("/")} steps, ` +
+      "apart from the event's lastSync (0 = the fake matches the database)"
   );
   const outsideWrites = sum("outsideTxnWrites");
   if (outsideWrites > 0) {
@@ -1220,15 +1269,19 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
         step.execute = async (args?: unknown) => {
           recorder.current = name;
           const start = performance.now();
+          let result: unknown;
           try {
-            return await execute(args);
+            result = await execute(args);
           } finally {
             recorder.bucket(name).ms += performance.now() - start;
             recorder.current = HARNESS;
-            const rows = await transactionRowStats(sequelize, transaction);
-            recorder.bucket(name).rows = diffRows(rows, previousRows);
-            previousRows = rows;
           }
+          // Only after a step that succeeded: after a database error the
+          // transaction is aborted, and this query would hide the real error.
+          const rows = await transactionRowStats(sequelize, transaction);
+          recorder.bucket(name).rows = diffRows(rows, previousRows);
+          previousRows = rows;
+          return result;
         };
       }
 
@@ -1242,6 +1295,14 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
         recorder.current = HARNESS;
         logs.restore();
         await transaction.rollback();
+      }
+
+      const notRun = [...steps.keys()].filter((s) => !recorder.buckets.has(s));
+      if (!error && notRun.length > 0) {
+        error = new Error(
+          `the sync stopped early; steps not run: ${notRun.join(", ")}. ` +
+            "The fake data probably made a step return stop (e.g. a sub-event without a gender)"
+        );
       }
 
       const rolledBack = (await readLastSync()) === lastSyncBefore;
@@ -1264,6 +1325,7 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
       }
 
       expect(rolledBack).toBe(true);
+      expect(report.steps.reduce((acc, s) => acc + s.outsideTxnWrites, 0)).toBe(0);
       if (error) {
         throw error;
       }
