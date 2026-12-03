@@ -46,7 +46,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 - [x] T023 [US4] B1: DataLoaders for location, games, game players, ranking points, latest encounter change and assemblies; tests in packages/backend-graphql/src/loaders/
 - [x] T024 [US4] B2: batch the line-up players of entries (`GetClubTeams`) and the players' teams in club lists (`GetClubPlayers`)
-- [ ] T024a [US4] B2, rest: fix the default order of `rankingPlaces` (`take: 1` returns an arbitrary place) and batch it; make `PlayerTeamResolver`'s ranking fields use the loaders (its `rankingPlaces` already passes its default order correctly; the order bug is in `PlayersResolver`)
+- [x] T024a [US4] B2, rest: fix the default order of `rankingPlaces` (`take: 1` returned an arbitrary place); the players tab stops asking for the field in the frontend instead of batching it (see research). `PlayerTeamResolver`'s ranking fields already pass their order correctly
 - [x] T025 [US4] B3, B4: batch `getCurrentRanking` callers (no change needed, see research) and `PlayerGames`; B5: route the API's ranking system read queries through `RankingSystemService` (done; the package-level lookups stay, see research)
 - [ ] T026 [US4] Queries per request before and after on the local API; fill research.md
 
