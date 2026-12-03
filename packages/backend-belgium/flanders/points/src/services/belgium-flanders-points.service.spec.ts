@@ -702,6 +702,24 @@ describe("BelgiumFlandersPointsService", () => {
       expect(points.map((p) => p.playerId).sort()).toEqual([winnerId, loserId].sort());
     });
 
+    it("updates a changed point it is given with the sync's attribute list instead of adding one", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      await RankingPoint.update({ differenceInLevel: -1 }, { where: { playerId: loserId } });
+      // The attributes the competition point step loads (gamePoints.ts)
+      const existingPoints = await RankingPoint.findAll({
+        attributes: ["id", "gameId", "systemId", "playerId", "points", "differenceInLevel"],
+        where: { gameId: game.id, systemId: system.id },
+      });
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      const points = await RankingPoint.findAll({ where: { gameId: game.id } });
+      expect(points).toHaveLength(2);
+      const loser = points.find((p) => p.playerId === loserId);
+      expect(Number(loser?.differenceInLevel)).toBe(-2);
+    });
+
     it("saves points whose difference in level changed", async () => {
       const game = await buildGame();
       await service.createRankingPointforGame(system, game);

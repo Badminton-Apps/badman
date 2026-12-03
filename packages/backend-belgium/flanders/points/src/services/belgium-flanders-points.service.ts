@@ -29,9 +29,11 @@ export class BelgiumFlandersPointsService {
     options?: {
       transaction?: Transaction;
       /**
-       * The game's stored points for this system, with at least `playerId`,
-       * `points` and `differenceInLevel`. When given, they are not read again
-       * (BAD-416, D3); leave it out when they were not loaded.
+       * The game's stored points for this system, with at least `id`,
+       * `playerId`, `points` and `differenceInLevel`: without `playerId` every
+       * point looks missing and is inserted again, without `id` an update
+       * cannot be saved. When given, they are not read again (BAD-416, D3);
+       * leave it out when they were not loaded.
        */
       existingPoints?: RankingPoint[];
     }
