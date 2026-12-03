@@ -109,12 +109,12 @@ The game generation service (`@badman/backend-encounter-games`) is shared by the
 
 | ID | Where | Evidence | Fix | Before | After |
 | --- | --- | --- | --- | --- | --- |
-| E1 | `RankingPlace` after-create hook updates last places per row | A | One upsert per chunk | Storing a new weekly publication (7,916 players): the hook makes 23,764 queries (per player a SAVEPOINT, a SELECT and an UPDATE), 7.7 s of query time, 10.2 s. Storing the same publication again: 15,848 queries, 6.5 s | |
+| E1 | `RankingPlace` after-create hook updates last places per row | A | One upsert per chunk | Storing a new weekly publication (8,113 players and 20 new ones): the hook makes 24,416 queries (per player a SAVEPOINT, a SELECT and an UPDATE), 8.3 s of query time, 11.3 s. Storing the same publication again: 16,303 queries, 7.1 s | |
 | E2 | Places calculation fetches a player's games three to six times | A | Fetch once, split in memory | | |
 | E3 | Points calculation: one job per game, about seven queries each | A | Skip the lookup after the window was cleared; bulk insert | | |
-| E4 | Ranking sync matches players with `Array.find` per row | A | Map by member id | Storing a new weekly publication, apart from the hook and the sync's fixed pauses: 22 queries with 1.5 s of query time, but 6.9 s in all | |
+| E4 | Ranking sync matches players with `Array.find` per row | A | Map by member id | Storing a new weekly publication, apart from the hook and the sync's fixed pauses: 84 queries with 2.0 s of query time, but 7.7 s in all | |
 
-**Ranking harness.** The group E "Before" values come from `ranking-publication.harness.integration.spec.ts` in the sync worker (`apps/worker/sync/src/app/processors/sync-ranking/__tests__/`). It rebuilds the latest publication of the primary system on a throwaway clone of the production copy (7,916 players, 2026-11-22) as fake Visual responses and stores it the way the ranking sync does, by default as a new publication one week later, in a transaction that is rolled back. The sync pauses on purpose (100 ms per category, 1 s between chunks of 500 places); the report leaves those out.
+**Ranking harness.** The group E "Before" values come from `ranking-publication.harness.integration.spec.ts` in the sync worker (`apps/worker/sync/src/app/processors/sync-ranking/__tests__/`). It rebuilds the latest publication of the primary system on a throwaway clone of the production copy (8,113 players, 2026-11-22, plus 20 players Badman does not know yet) as fake Visual responses and stores it the way the ranking sync does, by default as a new publication one week later, in a transaction that is rolled back. The sync pauses on purpose (100 ms per category, 1 s between chunks of 500 places); the report leaves those out.
 
 ## PR #1052 check (C1)
 
