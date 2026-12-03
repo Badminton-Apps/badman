@@ -10,6 +10,17 @@ import { GameStatus, GameType, getRankingProtected, Ranking } from "@badman/util
 import { Injectable } from "@nestjs/common";
 import { Op, Transaction } from "sequelize";
 
+/**
+ * `differenceInLevel` is a DECIMAL column, which Postgres returns as a string,
+ * so compare the values as numbers (BAD-416, D3).
+ */
+const sameLevel = (stored: unknown, calculated: unknown): boolean => {
+  if (stored == null || calculated == null) {
+    return stored == calculated;
+  }
+  return Number(stored) === Number(calculated);
+};
+
 @Injectable()
 export class BelgiumFlandersPointsService {
   public async createRankingPointforGame(
@@ -131,7 +142,7 @@ export class BelgiumFlandersPointsService {
           // update points and difference in level
           if (
             existing.points !== ranking.points ||
-            existing.differenceInLevel !== ranking.differenceInLevel
+            !sameLevel(existing.differenceInLevel, ranking.differenceInLevel)
           ) {
             existing.points = ranking.points;
             existing.differenceInLevel = ranking.differenceInLevel;
