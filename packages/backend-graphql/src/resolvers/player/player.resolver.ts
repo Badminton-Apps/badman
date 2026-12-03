@@ -64,7 +64,7 @@ export class PlayerLevelsInput {
 }
 
 /** The order of a player's places when the client sends none: newest first. */
-const NEWEST_RANKING_PLACES_ORDER: [string, string][] = [
+const newestRankingPlacesOrder = (): [string, string][] => [
   ["rankingDate", "DESC"],
   ["id", "DESC"],
 ];
@@ -212,7 +212,7 @@ export class PlayersResolver {
     // place (BAD-415, T024a). Without a client order: newest first.
     const options = ListArgs.toFindOptions(listArgs);
     if (!listArgs?.order?.length) {
-      options.order = NEWEST_RANKING_PLACES_ORDER;
+      options.order = newestRankingPlacesOrder();
     }
     const places = await player.getRankingPlaces(options);
 
