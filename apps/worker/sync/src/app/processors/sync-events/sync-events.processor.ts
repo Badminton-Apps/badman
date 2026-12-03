@@ -175,6 +175,12 @@ export class SyncEventsProcessor {
               // held open (with its locks) while waiting on Visual (BAD-416, D6).
               const prefetched = await prefetchCompetitionVisual(this.visualService, xmlTournament);
               this.logger.debug(`Fetched ${prefetched.size} Visual responses before the sync`);
+              if (prefetched.failure) {
+                this.logger.warn(
+                  `Fetching from Visual before the sync of ${xmlTournament?.Name} stopped early; the sync calls Visual for the rest`,
+                  prefetched.failure
+                );
+              }
 
               transaction = await this._sequelize.transaction();
               resultData = (await this._competitionSync.process({

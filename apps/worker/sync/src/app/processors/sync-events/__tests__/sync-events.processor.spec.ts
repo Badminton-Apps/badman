@@ -337,7 +337,27 @@ describe("SyncEventsProcessor", () => {
       );
     });
 
-    it("opens no transaction when the prefetch fails, reports it and continues", async () => {
+    it("still syncs when the prefetch stopped early, with what it fetched", async () => {
+      (Sentry.captureException as jest.Mock).mockClear();
+      const event = makeXmlEvent();
+      visualService.getChangeEvents.mockResolvedValue([event] as any);
+      prefetchMock.mockResolvedValue({
+        size: 3,
+        misses: new Map(),
+        failure: new Error("Visual timeout"),
+        asVisualService: () => prefetchedVisual,
+      } as any);
+
+      await processor.syncEvents(makeJob() as any);
+
+      expect(competitionSyncSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ visualService: prefetchedVisual })
+      );
+      expect(sequelize._mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    });
+
+    it("opens no transaction when the prefetch throws anyway, reports it and continues", async () => {
       (Sentry.captureException as jest.Mock).mockClear();
       const event1 = makeXmlEvent({ Name: "Visual down", ID: "event-1" });
       const event2 = makeXmlEvent({ Name: "Good Event", ID: "event-2" });
