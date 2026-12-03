@@ -646,37 +646,34 @@ describe("BelgiumFlandersPointsService", () => {
      * Postgres returns DECIMAL columns as strings; the test database returns
      * numbers. Load the existing points the way Postgres does.
      */
-    const loadPointsAsPostgres = () => {
-      const findAll = RankingPoint.findAll.bind(RankingPoint);
-      return jest.spyOn(RankingPoint, "findAll").mockImplementation((async (
-        options?: Parameters<typeof RankingPoint.findAll>[0]
-      ) => {
-        const rows = (await findAll(options)) as RankingPoint[];
-        return rows.map((row) =>
-          RankingPoint.build(
-            {
-              ...row.get({ plain: true }),
-              differenceInLevel:
-                row.differenceInLevel == null ? row.differenceInLevel : `${row.differenceInLevel}`,
-            } as never,
-            { isNewRecord: false, raw: true }
-          )
-        );
-      }) as never);
-    };
+    const pointsAsPostgres = async (gameId: string) =>
+      (await RankingPoint.findAll({ where: { gameId } })).map((row) =>
+        RankingPoint.build(
+          {
+            ...row.get({ plain: true }),
+            differenceInLevel:
+              row.differenceInLevel == null ? row.differenceInLevel : `${row.differenceInLevel}`,
+          } as never,
+          { isNewRecord: false, raw: true }
+        )
+      );
+
+    const spyOnQueries = () => jest.spyOn(RankingPoint.sequelize as Sequelize, "query");
+    /** The queries on RankingPoints (reading the game's players is another one). */
+    const pointQueries = (query: ReturnType<typeof spyOnQueries>) =>
+      query.mock.calls.filter(([sql]) => `${sql}`.includes("RankingPoints")).length;
 
     afterEach(() => jest.restoreAllMocks());
 
-    it("does not save points that did not change (BAD-416, D3)", async () => {
+    it("writes nothing for existing points that did not change (BAD-416, D3)", async () => {
       const game = await buildGame();
       await service.createRankingPointforGame(system, game);
+      const existingPoints = await pointsAsPostgres(game.id);
 
-      loadPointsAsPostgres();
-      const save = jest.spyOn(RankingPoint.prototype, "save");
+      const query = spyOnQueries();
+      await service.createRankingPointforGame(system, game, { existingPoints });
 
-      await service.createRankingPointforGame(system, game);
-
-      expect(save).not.toHaveBeenCalled();
+      expect(pointQueries(query)).toBe(0);
     });
 
     it("uses the existing points it is given instead of reading them (BAD-416, D3)", async () => {
@@ -723,17 +720,16 @@ describe("BelgiumFlandersPointsService", () => {
       expect(Number(loser?.differenceInLevel)).toBe(-2);
     });
 
-    it("saves points whose difference in level changed", async () => {
+    it("writes existing points whose difference in level changed", async () => {
       const game = await buildGame();
       await service.createRankingPointforGame(system, game);
       await RankingPoint.update({ differenceInLevel: -1 }, { where: { playerId: loserId } });
+      const existingPoints = await pointsAsPostgres(game.id);
 
-      loadPointsAsPostgres();
-      const save = jest.spyOn(RankingPoint.prototype, "save");
+      const query = spyOnQueries();
+      await service.createRankingPointforGame(system, game, { existingPoints });
 
-      await service.createRankingPointforGame(system, game);
-
-      expect(save).toHaveBeenCalledTimes(1);
+      expect(pointQueries(query)).toBe(1);
       jest.restoreAllMocks();
       const loser = await RankingPoint.findOne({ where: { playerId: loserId } });
       expect(Number(loser?.differenceInLevel)).toBe(-2);

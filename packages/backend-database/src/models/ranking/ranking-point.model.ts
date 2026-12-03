@@ -23,12 +23,16 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "ranking",
-  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
-  // @Table({ indexes }) replaces the @Index decorators of a model, so every index
-  // of this model is declared here.
+  // @Table({ indexes }) replaces the @Index decorators of a model, so every
+  // index of this model is declared here. ranking_points_system_date_idx is
+  // S2 (BAD-412): keep in sync with
+  // database/migrations/20261130100000-add_s2_missing_indexes.js.
+  // point_player_system_index exists in the database since
+  // 20220531163325-cleanup_old.js; the points calculation upserts on it (BAD-417).
   indexes: [
     { name: "point_system_index", fields: ["systemId", "playerId"] },
     { name: "ranking_points_system_date_idx", fields: ["systemId", "rankingDate"] },
+    { name: "point_player_system_index", unique: true, fields: ["playerId", "gameId", "systemId"] },
   ],
 })
 @ObjectType({ description: "A RankingPoint" })
