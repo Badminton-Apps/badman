@@ -60,7 +60,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 ## Phase 8: Ranking workers (US6, group E)
 
-- [ ] T031 [US6] E1: test, then replace the per-row last-place hook with one upsert per chunk
+- [x] T031 [US6] E1: test, then replace the per-row last-place hook with one upsert per chunk
 - [ ] T032 [US6] E2–E4: fetch games once per player, skip the lookup after the points window is cleared, map players by member id
 - [ ] T033 [US6] Count queries for one publication sync and one places run before and after; fill research.md
 

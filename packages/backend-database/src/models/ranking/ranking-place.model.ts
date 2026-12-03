@@ -290,6 +290,9 @@ export class RankingPlace extends Model {
     type: "create" | "update" | "destroy"
   ) {
     const rankingLastPlaces = instances.map((r) => r.asLastRankingPlace());
+    if (rankingLastPlaces.length === 0) {
+      return;
+    }
     const whereOr = rankingLastPlaces?.map((r) => {
       if (!r) {
         throw new Error(`RankingLastPlace is undefined`);
@@ -320,37 +323,56 @@ export class RankingPlace extends Model {
       transaction: options.transaction,
     });
 
-    // Filter out if the last ranking is not newer than the current one
-    const updateInstances =
-      type == "create"
-        ? rankingLastPlaces
-        : rankingLastPlaces.filter(
-            (l) =>
-              current.findIndex((c) => c.playerId === l.playerId && c.systemId === l.systemId) > -1
-          );
+    // One write for the whole batch instead of a findOrCreate and an update
+    // per player (BAD-417, E1). Places are applied in order, so a later place
+    // of the same player sees what an earlier one wrote, as before.
+    const key = (playerId?: string, systemId?: string) => `${playerId}:${systemId}`;
+    const stored = new Map(
+      current.map((c) => [
+        key(c.playerId, c.systemId),
+        c.get({ plain: true }) as Partial<RankingLastPlace>,
+      ])
+    );
+    const toWrite = new Map<string, Partial<RankingLastPlace>>();
 
-    for (const instance of updateInstances || []) {
-      const [lastPlace, created] = await RankingLastPlace.findOrCreate({
-        where: {
-          playerId: instance.playerId,
-          systemId: instance.systemId,
-        },
-        defaults: instance,
-        transaction: options.transaction,
-      });
-
-      if (!created) {
-        if (
-          !lastPlace.rankingDate ||
-          !instance.rankingDate ||
-          new Date(instance.rankingDate) >= new Date(lastPlace.rankingDate)
-        ) {
-          const updateInstance = Object.fromEntries(
-            Object.entries(instance).filter(([_, value]) => value !== undefined && value !== null)
-          );
-          await lastPlace.update(updateInstance, { transaction: options.transaction });
+    for (const instance of rankingLastPlaces) {
+      const k = key(instance.playerId, instance.systemId);
+      const existing = toWrite.get(k) ?? stored.get(k);
+      if (!existing) {
+        // Only a created place starts a last place; update and destroy only
+        // change existing ones.
+        if (type === "create") {
+          toWrite.set(k, instance);
         }
+        continue;
       }
+      if (
+        existing.rankingDate &&
+        instance.rankingDate &&
+        new Date(instance.rankingDate) < new Date(existing.rankingDate)
+      ) {
+        continue;
+      }
+      // Like the update before: empty values in the place keep the stored ones.
+      const merged: Partial<RankingLastPlace> = {
+        ...existing,
+        ...Object.fromEntries(
+          Object.entries(instance).filter(([, value]) => value !== undefined && value !== null)
+        ),
+      };
+      if (toWrite.has(k) || LAST_PLACE_FIELDS.some((f) => !sameValue(existing[f], merged[f]))) {
+        // bulkCreate keeps a given updatedAt; the update before moved it on.
+        toWrite.set(k, { ...merged, updatedAt: new Date() });
+      }
+    }
+
+    if (toWrite.size > 0) {
+      await RankingLastPlace.bulkCreate([...toWrite.values()], {
+        updateOnDuplicate: [...LAST_PLACE_FIELDS, "updatedAt"],
+        conflictAttributes: ["playerId", "systemId"],
+        transaction: options.transaction,
+        returning: false,
+      });
     }
   }
 
@@ -471,3 +493,44 @@ export class RankingPlaceNewInput extends PartialType(
   OmitType(RankingPlaceUpdateInput, ["id"] as const),
   InputType
 ) {}
+
+/** The last-place columns a ranking place can change (all but the keys and timestamps). */
+const LAST_PLACE_FIELDS = [
+  "rankingDate",
+  "gender",
+  "singlePoints",
+  "mixPoints",
+  "doublePoints",
+  "singlePointsDowngrade",
+  "mixPointsDowngrade",
+  "doublePointsDowngrade",
+  "singleRank",
+  "mixRank",
+  "doubleRank",
+  "totalSingleRanking",
+  "totalMixRanking",
+  "totalDoubleRanking",
+  "totalWithinSingleLevel",
+  "totalWithinMixLevel",
+  "totalWithinDoubleLevel",
+  "single",
+  "mix",
+  "double",
+  "singleInactive",
+  "mixInactive",
+  "doubleInactive",
+] as const satisfies readonly (keyof RankingLastPlace)[];
+
+/** Whether a stored value equals a new one; numbers may come back as strings. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) {
+    return a == null && b == null;
+  }
+  if (a instanceof Date || b instanceof Date) {
+    return new Date(a as Date).getTime() === new Date(b as Date).getTime();
+  }
+  if (typeof a === "number" || typeof b === "number") {
+    return Number(a) === Number(b);
+  }
+  return a === b;
+}
