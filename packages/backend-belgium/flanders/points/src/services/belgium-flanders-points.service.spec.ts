@@ -601,4 +601,95 @@ describe("BelgiumFlandersPointsService", () => {
       expect(t2p2Points?.differenceInLevel).toBe(0);
     });
   });
+
+  describe("Existing points", () => {
+    const winnerId = "3cb27f2f-6f38-4dcd-b189-eeaf86df9e4e";
+    const loserId = "e7010758-286c-441a-b942-96d49446cb4b";
+
+    const buildGame = () =>
+      GameBuilder.Create()
+        .WithDate(new Date("2021-10-15"))
+        .WithWinner(1)
+        .WithSet(21, 15)
+        .WithSet(21, 15)
+        .WithGameType(GameType.S)
+        .WithPlayer(
+          1,
+          1,
+          PlayerBuilder.Create(winnerId)
+            .WithName("player1", "team1")
+            .WithRanking(
+              RankingPlaceBuilder.Create()
+                .WithSystemId(system.id)
+                .WithRanking(6, 8, 8)
+                .WithDate(new Date("2021-10-10"))
+            )
+        )
+        .WithPlayer(
+          2,
+          1,
+          PlayerBuilder.Create(loserId)
+            .WithName("player1", "team2")
+            .WithRanking(
+              RankingPlaceBuilder.Create()
+                .WithSystemId(system.id)
+                .WithRanking(8, 8, 8)
+                .WithDate(new Date("2021-10-10"))
+            )
+        )
+        .Build();
+
+    /**
+     * Postgres returns DECIMAL columns as strings; the test database returns
+     * numbers. Load the existing points the way Postgres does.
+     */
+    const loadPointsAsPostgres = () => {
+      const findAll = RankingPoint.findAll.bind(RankingPoint);
+      return jest.spyOn(RankingPoint, "findAll").mockImplementation((async (
+        options?: Parameters<typeof RankingPoint.findAll>[0]
+      ) => {
+        const rows = (await findAll(options)) as RankingPoint[];
+        return rows.map((row) =>
+          RankingPoint.build(
+            {
+              ...row.get({ plain: true }),
+              differenceInLevel:
+                row.differenceInLevel == null ? row.differenceInLevel : `${row.differenceInLevel}`,
+            } as never,
+            { isNewRecord: false, raw: true }
+          )
+        );
+      }) as never);
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it("does not save points that did not change (BAD-416, D3)", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+
+      loadPointsAsPostgres();
+      const save = jest.spyOn(RankingPoint.prototype, "save");
+
+      await service.createRankingPointforGame(system, game);
+
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("saves points whose difference in level changed", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      await RankingPoint.update({ differenceInLevel: -1 }, { where: { playerId: loserId } });
+
+      loadPointsAsPostgres();
+      const save = jest.spyOn(RankingPoint.prototype, "save");
+
+      await service.createRankingPointforGame(system, game);
+
+      expect(save).toHaveBeenCalledTimes(1);
+      jest.restoreAllMocks();
+      const loser = await RankingPoint.findOne({ where: { playerId: loserId } });
+      expect(Number(loser?.differenceInLevel)).toBe(-2);
+    });
+  });
 });
