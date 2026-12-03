@@ -163,6 +163,25 @@ describe("RankingSyncer.processSinglePublication", () => {
     ]);
   });
 
+  it("ranks the first player found when two players share a memberId (BAD-417, E4)", async () => {
+    (Player.findAll as jest.Mock).mockImplementation(async () => [
+      { id: "player-first", memberId: "DUP" },
+      { id: "player-second", memberId: "DUP" },
+    ]);
+
+    const places = await syncPublication({ "single-m": [points("DUP", 5)] });
+
+    expect(places).toHaveLength(1);
+    expect(places[0]).toMatchObject({ playerId: "player-first", single: 5 });
+  });
+
+  it("creates one new player for a memberId listed twice in a category", async () => {
+    await syncPublication({ "single-m": [points("NEW2", 9), points("NEW2", 8)] });
+
+    const created = (Player.bulkCreate as jest.Mock).mock.calls.flatMap(([rows]) => rows);
+    expect(created).toHaveLength(1);
+  });
+
   it("combines the categories of a single memberId into one place", async () => {
     const places = await syncPublication({
       "single-m": [points("OWN", 6)],

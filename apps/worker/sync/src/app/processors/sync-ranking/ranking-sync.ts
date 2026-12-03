@@ -388,9 +388,18 @@ export class RankingSyncer {
         transaction,
       });
 
+      // Look players up by member id instead of searching the list per row
+      // (BAD-417, E4). The first player with a member id wins, as with find.
+      const playersByMemberId = new Map<string, Player>();
+      for (const player of players) {
+        if (player.memberId && !playersByMemberId.has(player.memberId)) {
+          playersByMemberId.set(player.memberId, player);
+        }
+      }
+
       for (const points of rankingPoints ?? []) {
         const memberId = `${points.Player1.MemberID}`;
-        let foundPlayer = players.find((p) => p.memberId === memberId);
+        let foundPlayer = playersByMemberId.get(memberId);
 
         if (!memberId) {
           this.logger.error(
@@ -416,7 +425,7 @@ export class RankingSyncer {
             }),
             memberId,
           });
-          players.push(foundPlayer);
+          playersByMemberId.set(memberId, foundPlayer);
 
           if (!foundPlayer.memberId) {
             this.logger.error(
