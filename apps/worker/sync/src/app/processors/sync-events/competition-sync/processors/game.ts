@@ -379,6 +379,11 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     }
 
     // Every game has a play date here: the merge fills it from the encounter.
+    // A place counts when it was published on or before the game's Brussels
+    // calendar date (the spec 039 lookup). The old per-player query compared
+    // instants (rankingDate <= playedAt), as RankingPlace.updateGameRanking
+    // still does; they differ only for a place published later on the day
+    // of the game. Publications are dated at midnight.
     const playDate = (game: Game) => toCalendarDate(new Date(game.playedAt ?? encounter.date));
     const placesByDate = new Map<string, Map<string, LatestRankingPlace>>();
     for (const date of new Set(toWrite.map(({ game }) => playDate(game)))) {

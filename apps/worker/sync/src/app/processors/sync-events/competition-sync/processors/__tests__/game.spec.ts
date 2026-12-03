@@ -343,6 +343,68 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
       ]);
     });
 
+    it("stores doubles positions and leaves out a partner equal to the first player", async () => {
+      visualService.getTeamMatch.mockResolvedValue([
+        makeXmlMatch({
+          MatchTypeID: XmlMatchTypeID.MD,
+          Team1: { Player1: xmlPlayer("m-p1"), Player2: xmlPlayer("m-p2") },
+          Team2: { Player1: xmlPlayer("m-p3"), Player2: xmlPlayer("m-p3") },
+        }),
+      ]);
+
+      await processor.process();
+
+      const [memberships] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+      expect(
+        memberships.map((m: { playerId: string; team: number; player: number }) => [
+          m.playerId,
+          m.team,
+          m.player,
+        ])
+      ).toEqual([
+        ["p1", 1, 1],
+        ["p2", 1, 2],
+        ["p3", 2, 1],
+      ]);
+    });
+
+    it("uses the Brussels calendar date of the game", async () => {
+      // 23:30 UTC on 1 January is already 2 January in Brussels.
+      fakeGame.playedAt = new Date("2025-01-01T23:30:00Z");
+      visualService.getTeamMatch.mockResolvedValue([singles("500", 1, "p1", "p2")]);
+
+      await processor.process();
+
+      expect(findLatestRankingPlaces).toHaveBeenCalledWith(
+        expect.objectContaining({ onOrBefore: "2025-01-02" })
+      );
+    });
+
+    it("looks up once per play date when the games of an encounter differ", async () => {
+      const game2 = makeFakeGame({
+        id: "g2",
+        order: 2,
+        visualCode: "501",
+        playedAt: new Date("2025-01-08T12:00:00Z"),
+      });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        singles("500", 1, "p1", "p2"),
+        singles("501", 2, "p3", "p4"),
+      ]);
+
+      await processor.process();
+
+      const calls = (findLatestRankingPlaces as jest.Mock).mock.calls.map(([o]) => [
+        o.onOrBefore,
+        [...o.playerIds].sort(),
+      ]);
+      expect(calls).toEqual([
+        ["2025-01-01", ["p1", "p2"]],
+        ["2025-01-08", ["p3", "p4"]],
+      ]);
+    });
+
     it("does not change the looked-up place when a player plays several games", async () => {
       const place = { playerId: "p1", single: 3, double: 9, mix: 9 };
       (findLatestRankingPlaces as jest.Mock).mockResolvedValue(new Map([["p1", place]]));
