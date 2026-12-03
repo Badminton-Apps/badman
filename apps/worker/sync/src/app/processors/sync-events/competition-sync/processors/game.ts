@@ -329,8 +329,16 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     await this._writeGamePlayers(toWrite, encounter);
 
     // What the Game hook (Game.onUpdate) did after each save, once per encounter.
-    if (gamesSaved && encounter.finished === false) {
-      await Game.updateEncounterScore(encounter, { transaction: this.transaction });
+    // Like the hook, on a fresh copy of the encounter: game generation's hooks
+    // may have changed its score in this transaction, and the copy the steps
+    // share keeps the encounter step's score for the standings.
+    if (gamesSaved) {
+      const current = await EncounterCompetition.findByPk(encounter.id, {
+        transaction: this.transaction,
+      });
+      if (current && current.finished === false) {
+        await Game.updateEncounterScore(current, { transaction: this.transaction });
+      }
     }
 
     // Note: we intentionally do NOT delete games with visualCode == null here.

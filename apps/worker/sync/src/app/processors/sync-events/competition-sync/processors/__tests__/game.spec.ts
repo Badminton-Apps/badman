@@ -1,4 +1,5 @@
 import {
+  EncounterCompetition,
   findLatestRankingPlaces,
   Game,
   GamePlayerMembership,
@@ -11,7 +12,7 @@ import { GameLinkType, GameStatus } from "@badman/utils";
 import { CompetitionSyncGameProcessor } from "../game";
 
 jest.mock("@badman/backend-database", () => ({
-  EncounterCompetition: jest.fn(),
+  EncounterCompetition: { findByPk: jest.fn() },
   Game: {
     findAll: jest.fn(),
     updateEncounterScore: jest.fn().mockResolvedValue(undefined),
@@ -127,6 +128,11 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
       maxDiffLevels: 2,
     });
     (findLatestRankingPlaces as jest.Mock).mockResolvedValue(new Map());
+    (EncounterCompetition.findByPk as jest.Mock).mockImplementation(async (id: string) => ({
+      id,
+      finished: false,
+      fresh: true,
+    }));
     (Game.findAll as jest.Mock).mockResolvedValue([fakeGame]);
     (Player.findOne as jest.Mock).mockResolvedValue(null);
     (GamePlayerMembership.destroy as jest.Mock).mockResolvedValue(undefined);
@@ -442,8 +448,13 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
       expect(fakeGame.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
       expect(game2.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
       expect(Game.updateEncounterScore).toHaveBeenCalledTimes(1);
+      // On a fresh copy, like the hook: generation's hooks may have changed the score.
+      expect(EncounterCompetition.findByPk).toHaveBeenCalledWith(
+        "enc-1",
+        expect.objectContaining({ transaction: expect.anything() })
+      );
       expect(Game.updateEncounterScore).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "enc-1" }),
+        expect.objectContaining({ id: "enc-1", fresh: true }),
         expect.objectContaining({ transaction: expect.anything() })
       );
     });
@@ -458,10 +469,11 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
       expect(Game.updateEncounterScore).not.toHaveBeenCalled();
     });
 
-    it("recalculates only when the encounter is explicitly not finished, like the hook", async () => {
-      processor.encounters = [
-        { encounter: makeEncounter({ finished: null }) as never, internalId: 100 },
-      ];
+    it("does not recalculate when the fresh encounter is finished, like the hook", async () => {
+      (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue({
+        id: "enc-1",
+        finished: true,
+      });
       visualService.getTeamMatch.mockResolvedValue([makeXmlMatch({ Winner: 1 })]);
 
       await processor.process();
