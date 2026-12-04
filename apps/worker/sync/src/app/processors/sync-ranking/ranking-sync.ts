@@ -425,7 +425,6 @@ export class RankingSyncer {
             }),
             memberId,
           });
-          playersByMemberId.set(memberId, foundPlayer);
 
           if (!foundPlayer.memberId) {
             this.logger.error(
