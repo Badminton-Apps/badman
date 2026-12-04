@@ -22,6 +22,7 @@ import { Queue } from "bull";
 import { Op } from "sequelize";
 import { ListArgs } from "../../utils";
 import { assertResultEditWindowOpen } from "../event/competition/result-edit-window";
+import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
 
 import { Sequelize } from "sequelize-typescript";
 
@@ -236,8 +237,10 @@ export class GamesResolver {
     @User() user: Player
   ): Promise<Game> {
     const transaction = await this._sequelize.transaction();
+    let encounter: EncounterCompetition | null;
+    let updatedGame: Game;
     try {
-      const encounter = await EncounterCompetition.findByPk(updateGameData.linkId, {
+      encounter = await EncounterCompetition.findByPk(updateGameData.linkId, {
         transaction,
       });
 
@@ -269,7 +272,7 @@ export class GamesResolver {
       // used to check the current winner of the game against the update data, to see if the score of the new loser needs to drop
       const _oldGameWinner = game.winner;
 
-      const updatedGame = await game.update(
+      updatedGame = await game.update(
         {
           set1Team1: gameData.set1Team1,
           set1Team2: gameData.set1Team2,
@@ -362,7 +365,7 @@ export class GamesResolver {
         }
 
         // Remove any existing memberships that are not in the new list
-        await GamePlayerMembership.destroy({
+        const removedMemberships = await GamePlayerMembership.destroy({
           where: {
             gameId: game.id,
             playerId: {
@@ -371,15 +374,30 @@ export class GamesResolver {
           },
           transaction,
         });
+
+        // Players live in GamePlayerMembership, which has no timestamps: bump the game so the
+        // RetryFailedEncounterSync cron sees that the data behind a failed push changed.
+        const playersChanged =
+          playerMembershipsToCreate.length > 0 ||
+          playerMembershipsToUpdate.length > 0 ||
+          removedMemberships > 0;
+        if (playersChanged) {
+          updatedGame.changed("updatedAt", true);
+          updatedGame = await updatedGame.save({ transaction });
+        }
       }
 
       await transaction.commit();
-      return updatedGame;
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
       throw e;
     }
+
+    if (awaitsResultPush(encounter)) {
+      await requestResultPush(this._syncQueue, encounter, this.logger);
+    }
+    return updatedGame;
   }
 
   @Mutation(() => Boolean)

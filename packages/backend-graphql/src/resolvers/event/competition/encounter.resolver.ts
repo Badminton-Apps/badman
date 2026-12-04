@@ -31,7 +31,8 @@ import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
 import { GraphQLError } from "graphql";
 import { assertGameLeaderWindowOpen, assertResultEditWindowOpen } from "./result-edit-window";
-import { requestEnterScores, Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue } from "@badman/backend-queue";
+import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
 import {
@@ -858,24 +859,6 @@ export class EncounterCompetitionResolver {
     assertResultEditWindowOpen(encounter);
   }
 
-  private async requestResultPush(encounter: EncounterCompetition): Promise<void> {
-    const label = `encounter ${encounter.visualCode} (${encounter.id})`;
-    try {
-      // A user just saved the encounter, so a push that failed on its data may be tried again.
-      const request = await requestEnterScores(this.syncQueue, encounter.id, {
-        dataChangedAt: new Date(),
-      });
-      if (request.outcome === "skipped") {
-        this.logger.log(`EnterScores not requested for ${label} — ${request.reason}`);
-      } else {
-        this.logger.log(`EnterScores ${request.outcome} for ${label}`);
-      }
-    } catch (error) {
-      // The result is already committed; the RetryFailedEncounterSync cron requests the push later.
-      this.logger.error(`Requesting EnterScores for ${label} failed`, error);
-    }
-  }
-
   @Mutation(() => EncounterCompetition)
   async updateEncounterCompetition(
     @User() user: Player,
@@ -935,7 +918,7 @@ export class EncounterCompetitionResolver {
     }
 
     if (shouldUpdateToernooiNL) {
-      await this.requestResultPush(result);
+      await requestResultPush(this.syncQueue, result, this.logger);
     }
 
     return result.toJSON();
