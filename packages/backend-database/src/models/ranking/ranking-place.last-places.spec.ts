@@ -291,6 +291,25 @@ describe("RankingPlace last-place hook", () => {
     expect((await lastPlace(player.id))?.single).toBe(3);
   });
 
+  it("does not start a last place when a place of a player without one is updated or destroyed", async () => {
+    const [updated, destroyed] = await players(2);
+    // Stored without hooks, so neither player has a last place yet.
+    const [place, other] = await Promise.all(
+      [updated, destroyed].map((player) =>
+        RankingPlace.create(
+          { playerId: player.id, systemId: system.id, rankingDate: date("2026-11-22"), single: 4 },
+          { hooks: false }
+        )
+      )
+    );
+
+    await place.update({ single: 3 });
+    await other.destroy();
+
+    expect(await lastPlace(updated.id)).toBeNull();
+    expect(await lastPlace(destroyed.id)).toBeNull();
+  });
+
   describe("a last place another writer added or changed after it was read", () => {
     // Simulate the race: the hook reads no last place, but one exists.
     const hideStored = () => jest.spyOn(RankingLastPlace, "findAll").mockResolvedValueOnce([]);
@@ -381,7 +400,7 @@ describe("RankingPlace last-place hook", () => {
     expect(await run(30)).toBe(await run(3));
   });
 
-  it("current behaviour: destroying the newest place leaves the last place on it", async () => {
+  it("current behaviour, fixed in BAD-429: destroying the newest place leaves the last place on it", async () => {
     // The destroy hook offers the previous place, but the date check only
     // accepts places on or after the last place's date, so nothing changes.
     const [player] = await players(1);
