@@ -11,8 +11,6 @@ import {
   DrawCompetitionLoaderService,
   EventCompetitionLoaderService,
   LoadersModule,
-  SubEventCompetitionLoaderService,
-  TeamLoaderService,
 } from "../../loaders";
 import {
   AssemblyResolver,
@@ -62,10 +60,8 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
     ClubMembershipService,
     TeamWriteService,
     EnrollmentFinalizeService,
-    TeamLoaderService,
     DrawCompetitionLoaderService,
     EventCompetitionLoaderService,
-    SubEventCompetitionLoaderService,
   ],
 })
 export class CompetitionResolverModule {}
