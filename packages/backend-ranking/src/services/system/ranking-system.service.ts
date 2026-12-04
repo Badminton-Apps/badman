@@ -44,20 +44,14 @@ export class RankingSystemService {
 
     this.logger.debug("RankingSystemService: getPrimary miss");
 
-    const generation = this.generation;
-    this.primaryInflight = (async () => {
-      try {
-        const value = await RankingSystem.findOne({ where: { primary: true } });
-        if (generation === this.generation) {
-          this.primaryCache = { value, expiresAt: Date.now() + TTL_MS };
-        }
-        return value;
-      } finally {
+    const promise = this.readPrimary(this.generation).finally(() => {
+      // After invalidate() a newer read may hold the slot; leave that one shared.
+      if (this.primaryInflight === promise) {
         this.primaryInflight = null;
       }
-    })();
-
-    return this.primaryInflight;
+    });
+    this.primaryInflight = promise;
+    return promise;
   }
 
   /**
@@ -81,19 +75,11 @@ export class RankingSystemService {
 
     this.logger.debug(`RankingSystemService: getById miss (${id})`);
 
-    const generation = this.generation;
-    const promise = (async () => {
-      try {
-        const value = await RankingSystem.findByPk(id);
-        if (value && generation === this.generation) {
-          this.byIdCache.set(id, { value, expiresAt: Date.now() + TTL_MS });
-        }
-        return value;
-      } finally {
+    const promise = this.readById(id, this.generation).finally(() => {
+      if (this.byIdInflight.get(id) === promise) {
         this.byIdInflight.delete(id);
       }
-    })();
-
+    });
     this.byIdInflight.set(id, promise);
     return promise;
   }
@@ -107,5 +93,23 @@ export class RankingSystemService {
     // callers start their own read instead of joining them.
     this.primaryInflight = null;
     this.byIdInflight.clear();
+  }
+
+  /** Reads the primary row; fills the cache unless invalidate() ran meanwhile. */
+  private async readPrimary(generation: number): Promise<RankingSystem | null> {
+    const value = await RankingSystem.findOne({ where: { primary: true } });
+    if (generation === this.generation) {
+      this.primaryCache = { value, expiresAt: Date.now() + TTL_MS };
+    }
+    return value;
+  }
+
+  /** Reads a row by id; fills the cache unless it is missing or invalidate() ran meanwhile. */
+  private async readById(id: string, generation: number): Promise<RankingSystem | null> {
+    const value = await RankingSystem.findByPk(id);
+    if (value && generation === this.generation) {
+      this.byIdCache.set(id, { value, expiresAt: Date.now() + TTL_MS });
+    }
+    return value;
   }
 }
