@@ -63,7 +63,7 @@ export class BelgiumFlandersPlacesService {
     });
 
     // Single
-    const singlePromise = this._getNewPlace(system, player, {
+    const single = this._getNewPlace(system, {
       ...options,
       start,
       stop,
@@ -74,7 +74,7 @@ export class BelgiumFlandersPlacesService {
     });
 
     // Mix
-    const mixPromise = this._getNewPlace(system, player, {
+    const mix = this._getNewPlace(system, {
       ...options,
       start,
       stop,
@@ -85,7 +85,7 @@ export class BelgiumFlandersPlacesService {
     });
 
     // Double
-    const doublePromise = this._getNewPlace(system, player, {
+    const double = this._getNewPlace(system, {
       ...options,
       start,
       stop,
@@ -94,8 +94,6 @@ export class BelgiumFlandersPlacesService {
       gameType: GameType.D,
       games,
     });
-
-    const [single, mix, double] = await Promise.all([singlePromise, mixPromise, doublePromise]);
 
     newRanking.single = single.level;
     newRanking.singleInactive = single.inactive;
@@ -124,9 +122,8 @@ export class BelgiumFlandersPlacesService {
     await newRanking.save({ transaction: options?.transaction });
   }
 
-  private async _getNewPlace(
+  private _getNewPlace(
     system: RankingSystem,
-    player: Player,
     options: {
       start?: Date;
       stop?: Date;
@@ -134,7 +131,6 @@ export class BelgiumFlandersPlacesService {
       updateRanking?: boolean;
       lastRanking: number;
       lastRankingInactive: boolean;
-      transaction?: Transaction;
       /** The player's games of every type, newest first, covering the period and the inactivity window. */
       games: Game[];
     }
@@ -197,7 +193,6 @@ export class BelgiumFlandersPlacesService {
       transaction?: Transaction;
       start?: Date;
       stop?: Date;
-      gameType?: GameType;
     }
   ) {
     const { transaction } = options ?? {};
@@ -216,10 +211,6 @@ export class BelgiumFlandersPlacesService {
       where["playedAt"] = {
         [Op.lte]: options.stop?.toISOString(),
       };
-    }
-
-    if (options.gameType) {
-      where["gameType"] = options.gameType;
     }
 
     return await player.getGames({
