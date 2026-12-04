@@ -11,8 +11,10 @@
  * team captain) stay: the rewritten query starts from them.
  *
  * Same rules as the other index migrations: CONCURRENTLY, no transaction, one
- * statement per query() call.
+ * statement per query() call, and down checks the index after its build.
  */
+
+const { createIndexConcurrently } = require("../helpers/concurrent-index");
 
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
@@ -27,7 +29,10 @@ module.exports = {
   },
 
   down: async (queryInterface) => {
-    await queryInterface.sequelize.query(
+    await createIndexConcurrently(
+      queryInterface,
+      "event",
+      "games_completed_competition_idx",
       `CREATE INDEX CONCURRENTLY IF NOT EXISTS "games_completed_competition_idx"
        ON event."Games" ("linkId")
        WHERE "linkType" = 'competition' AND "winner" IS NOT NULL AND "winner" != 0`
