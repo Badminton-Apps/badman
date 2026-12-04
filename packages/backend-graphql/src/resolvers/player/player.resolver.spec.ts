@@ -1,3 +1,4 @@
+import { enrollmentSeason } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import {
@@ -12,6 +13,7 @@ import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../utils";
 import { PlayersResolver, PlayerTeamResolver } from "./player.resolver";
 import { PlayerAssociationService } from "./player-association.service";
+import { PlayerTeamsLoaderService } from "../../loaders";
 
 type SystemServiceMock = { getPrimary: jest.Mock; getById: jest.Mock };
 type PlayerAssociationMock = { getPrimaryRankingLastPlaces: jest.Mock };
@@ -46,6 +48,10 @@ describe("PlayersResolver — RankingSystemService integration", () => {
         { provide: PointsService, useValue: {} },
         { provide: RankingSystemService, useValue: rankingSystemService },
         { provide: PlayerAssociationService, useValue: playerAssociations },
+        {
+          provide: PlayerTeamsLoaderService,
+          useValue: { teams: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
@@ -188,6 +194,10 @@ describe("PlayersResolver — setting ResolveField (auto-create)", () => {
           provide: PlayerAssociationService,
           useValue: { getPrimaryRankingLastPlaces: jest.fn().mockResolvedValue([]) },
         },
+        {
+          provide: PlayerTeamsLoaderService,
+          useValue: { teams: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
@@ -265,6 +275,10 @@ describe("PlayerTeamResolver — RankingSystemService integration", () => {
         { provide: PointsService, useValue: {} },
         { provide: RankingSystemService, useValue: rankingSystemService },
         { provide: PlayerAssociationService, useValue: playerAssociations },
+        {
+          provide: PlayerTeamsLoaderService,
+          useValue: { teams: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
@@ -325,6 +339,10 @@ describe("PlayersResolver — createPlayer", () => {
         { provide: PointsService, useValue: {} },
         { provide: RankingSystemService, useValue: {} },
         { provide: PlayerAssociationService, useValue: {} },
+        {
+          provide: PlayerTeamsLoaderService,
+          useValue: { teams: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
@@ -385,5 +403,52 @@ describe("PlayersResolver — createPlayer", () => {
     await expect(resolver.createPlayer(userWith(true), data)).rejects.toThrow("db down");
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("PlayersResolver — teams (BAD-415, S2 B2)", () => {
+  let resolver: PlayersResolver;
+  let loader: { teams: jest.Mock };
+  const player = {
+    id: "p1",
+    getTeams: jest.fn().mockResolvedValue([{ id: "per-player" }]),
+  } as unknown as Player;
+
+  beforeEach(async () => {
+    loader = { teams: jest.fn().mockResolvedValue([{ id: "batched" }]) };
+    const module = await Test.createTestingModule({
+      providers: [
+        PlayersResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: PointsService, useValue: {} },
+        { provide: RankingSystemService, useValue: {} },
+        { provide: PlayerAssociationService, useValue: {} },
+        { provide: PlayerTeamsLoaderService, useValue: loader },
+      ],
+    }).compile();
+    resolver = module.get(PlayersResolver);
+    (player.getTeams as jest.Mock).mockClear();
+  });
+
+  it("batches a plain filter, keeping the season it asked for", async () => {
+    expect(await resolver.teams(player, { where: { season: 2025 } } as never)).toEqual([
+      { id: "batched" },
+    ]);
+    expect(loader.teams).toHaveBeenCalledWith("p1", { season: 2025 });
+    expect(player.getTeams).not.toHaveBeenCalled();
+  });
+
+  it("batches with the enrollment season when the client sends no filter", async () => {
+    await resolver.teams(player, {} as never);
+
+    expect(loader.teams).toHaveBeenCalledWith("p1", { season: enrollmentSeason() });
+  });
+
+  it("keeps the per-player query for operators or paging", async () => {
+    await resolver.teams(player, { where: { season: { $gte: 2024 } } } as never);
+    await resolver.teams(player, { where: { season: 2025 }, take: 1 } as never);
+
+    expect(loader.teams).not.toHaveBeenCalled();
+    expect(player.getTeams).toHaveBeenCalledTimes(2);
   });
 });
