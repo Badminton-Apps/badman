@@ -1155,13 +1155,13 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
   });
 
-  it("joins games and players when the filter refers to them, also inside $or", async () => {
+  it("still joins games and players for a games filter it cannot rewrite, also inside $or", async () => {
     const findAndCountAll = jest
       .spyOn(EncounterCompetition, "findAndCountAll")
       .mockResolvedValue({ count: 0, rows: [] } as never);
 
     await resolver.encounterCompetitions({
-      where: { $or: [{ homeTeamId: ["team-1"] }, { "$games.players.id$": "player-1" }] },
+      where: { $or: [{ homeTeamId: ["team-1"] }, { "$games.id$": "game-1" }] },
     });
 
     expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
@@ -1185,6 +1185,49 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     });
 
     expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+  });
+
+  it("filters the player calendar's games through a subquery instead of the join", async () => {
+    const PLAYER = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+    const module = await makeModule({ escape: (value: unknown) => `'${String(value)}'` });
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: {
+        $or: [
+          { homeTeamId: ["team-1"] },
+          { gameLeaderId: PLAYER },
+          { "$games.players.id$": PLAYER },
+        ],
+      },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
+    const where = (findAndCountAll.mock.calls[0][0] as { where: Record<symbol, unknown[]> }).where;
+    const branch = where[Op.or][2] as { id: Record<symbol, { val: string }> };
+    expect(branch.id[Op.in].val.replace(/\s+/g, " ")).toBe(
+      `(SELECT "g"."linkId" FROM event."Games" AS "g" JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id" WHERE "g"."linkType" = 'competition' AND "gpm"."playerId" IN ('${PLAYER}'))`
+    );
+  });
+
+  it("keeps the original filter and the join when another games condition is left", async () => {
+    const module = await makeModule({ escape: (value: unknown) => `'${String(value)}'` });
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+    const where = {
+      "$games.players.id$": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "$games.winner$": 1,
+    };
+
+    await resolver.encounterCompetitions({ where: { ...where } });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+    expect((findAndCountAll.mock.calls[0][0] as { where: unknown }).where).toEqual(where);
   });
 
   it("returns an empty page when the query fails", async () => {
