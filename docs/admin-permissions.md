@@ -78,6 +78,10 @@ Known claim names as of 2026-06-08:
 
 > Always run the query above to get the current list — new claims are added via migrations and may not appear here.
 
+### Game leader (no claim)
+
+The game leader of an encounter (`EncounterCompetition.gameLeaderId`) is a per-encounter role, not a claim. Besides entering the result, the game leader may save both teams' assemblies (`createAssembly`) and set the temporary captains (`updateTempTeamCaptain`) of that encounter, but only from the planned start until 36 hours after it. Before the start the call fails with `ENCOUNTER_NOT_STARTED`, after the 36 hours with `RESULT_EDIT_WINDOW_CLOSED`. Captains, temporary captains and claim holders (`change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results`) are not subject to this period. See [result-entry-rules.md](result-entry-rules.md).
+
 ---
 
 ## Step 3 — See what a user currently has

@@ -3553,7 +3553,12 @@
         "presenceNotUpdated": "{position} aanwezigheid niet bijgewerkt",
         "errorCreatingGame": "Er is een fout opgetreden bij het aanmaken van de wedstrijd",
         "errorUpdatingGame": "Er is een fout opgetreden bij het bijwerken van de wedstrijd",
-        "encounterNotUpdated": "Ontmoeting niet bijgewerkt"
+        "encounterNotUpdated": "Ontmoeting niet bijgewerkt",
+        "errorUpdatingPlayers": "Er is een fout opgetreden bij het bijwerken van de spelers",
+        "playersNotSaved": "De spelers zijn niet gewijzigd: de opstelling van {team} kon niet worden opgeslagen.",
+        "playersNotSavedNoPermission": "De spelers zijn niet gewijzigd: je mag de opstelling van {team} niet wijzigen.",
+        "playersNotSavedNotStarted": "De spelers zijn niet gewijzigd: de opstelling van {team} kan pas gewijzigd worden zodra de ontmoeting begonnen is.",
+        "playersNotSavedWindowClosed": "De spelers zijn niet gewijzigd: de periode om de opstelling van {team} te wijzigen is voorbij."
       }
     },
     "settings": {

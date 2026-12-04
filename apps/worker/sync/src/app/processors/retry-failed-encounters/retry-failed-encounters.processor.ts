@@ -4,6 +4,7 @@ import {
   EncounterCompetition,
   EventCompetition,
   Game,
+  Player,
   SubEventCompetition,
 } from "@badman/backend-database";
 import {
@@ -19,6 +20,20 @@ import { Job, Queue } from "bull";
 import { Op, Sequelize } from "sequelize";
 import { startLockRenewal } from "../../utils";
 import { isSeasonOpen, oldestOpenSeason } from "../enter-scores/guards";
+
+/** The latest change to the data a push is built from: the encounter, its games and their players. */
+function latestDataChange(encounter: EncounterCompetition): Date | undefined {
+  const times = [
+    encounter.updatedAt,
+    ...(encounter.games ?? []).flatMap((game) => [
+      game.updatedAt,
+      ...(game.players ?? []).map((player) => player.updatedAt),
+    ]),
+  ]
+    .filter((value): value is Date => value != null)
+    .map((value) => new Date(value).getTime());
+  return times.length > 0 ? new Date(Math.max(...times)) : undefined;
+}
 
 @Processor({
   name: SyncQueue,
@@ -140,7 +155,9 @@ export class RetryFailedEncounterSyncProcessor {
         skipped: 0,
       };
       for (const encounter of encounters) {
-        const request = await requestEnterScores(this.syncQueue, encounter.id);
+        const request = await requestEnterScores(this.syncQueue, encounter.id, {
+          dataChangedAt: latestDataChange(encounter),
+        });
         this.logRequest(encounter, request);
         outcomes[request.outcome] += 1;
       }
@@ -209,10 +226,26 @@ export class RetryFailedEncounterSyncProcessor {
         {
           model: Game,
           required: true, // only encounters that actually have games
-          attributes: ["id"],
+          attributes: ["id", "updatedAt"],
+          include: [
+            {
+              model: Player,
+              required: false,
+              attributes: ["id", "updatedAt"],
+              through: { attributes: [] },
+            },
+          ],
         },
       ],
-      attributes: ["id", "visualCode", "date", "finished", "enteredOn", "scoresSyncedAt"],
+      attributes: [
+        "id",
+        "visualCode",
+        "date",
+        "finished",
+        "enteredOn",
+        "scoresSyncedAt",
+        "updatedAt",
+      ],
       // Pushes skipped for an existing result keep scoresSyncedAt null and match forever;
       // newest first keeps them from crowding fresh failures out of the batch.
       order: [["date", "DESC"]],

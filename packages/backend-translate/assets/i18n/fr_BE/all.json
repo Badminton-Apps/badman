@@ -2334,6 +2334,15 @@
           "description": "Recevez une notification lorsqu'un nouveau message est publié sur une demande de replanification."
         }
       }
+    },
+    "encounterFormPage": {
+      "errors": {
+        "errorUpdatingPlayers": "Erreur lors de la mise à jour des joueurs",
+        "playersNotSaved": "Les joueurs n'ont pas été modifiés : la composition de {team} n'a pas pu être enregistrée.",
+        "playersNotSavedNoPermission": "Les joueurs n'ont pas été modifiés : vous n'êtes pas autorisé à modifier la composition de {team}.",
+        "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
+        "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé."
+      }
     }
   }
 }
