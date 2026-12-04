@@ -49,8 +49,9 @@ import { prefetchCompetitionVisual } from "../visual-prefetch";
  *   lastSync) mean the fake does not match the database (fidelity check);
  *   writes in the game, point and standing steps are the baseline that D2 and
  *   D3 are about.
- * - Fails when the sync stops early, writes outside the transaction, or the
- *   fidelity check finds writes.
+ * - Fails when the sync stops early, writes outside the transaction, the
+ *   fidelity check finds writes, or the prefetch misses a call other than
+ *   getTeam.
  * - Runs the sync in one transaction and always rolls it back.
  *
  * The guard refuses the main database names and non-local hosts. It cannot
@@ -1386,6 +1387,11 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
       expect(rolledBack).toBe(true);
       expect(report.steps.reduce((acc, s) => acc + s.outsideTxnWrites, 0)).toBe(0);
       expect(report.prefetch?.outsideTxnWrites ?? 0).toBe(0);
+      // The prefetch must foresee the steps' Visual calls, apart from getTeam,
+      // which it leaves to the live fallback: a miss means the prefetch and the
+      // steps drifted and the call runs inside the transaction again.
+      const unforeseen = Object.keys(report.prefetch?.misses ?? {}).filter((m) => m !== "getTeam");
+      expect(unforeseen).toEqual([]);
       // Writes in these steps mean the fake does not match the database, so the
       // numbers do not describe a sync with nothing changed.
       expect(fidelityRowsWritten(report.steps)).toBe(0);
