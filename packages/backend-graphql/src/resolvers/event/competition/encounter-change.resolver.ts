@@ -1,3 +1,4 @@
+import { EncounterListLoaderService } from "../../../loaders";
 import { EncounterChange, EncounterChangeDate, Player } from "@badman/backend-database";
 import { NotFoundException } from "@nestjs/common";
 import {
@@ -37,7 +38,10 @@ export class PagedEncounterChange {
 
 @Resolver(() => EncounterChange)
 export class EncounterChangeCompetitionResolver {
-  constructor(private encounterChangeService: EncounterChangeService) {}
+  constructor(
+    private encounterChangeService: EncounterChangeService,
+    private readonly encounterLoader: EncounterListLoaderService
+  ) {}
 
   @Query(() => EncounterChange)
   async encounterChange(@Args("id", { type: () => ID }) id: string): Promise<EncounterChange> {
@@ -57,7 +61,7 @@ export class EncounterChangeCompetitionResolver {
 
   @ResolveField(() => [EncounterChangeDate])
   async dates(@Parent() encounterChange: EncounterChange): Promise<EncounterChangeDate[]> {
-    return encounterChange.getDates();
+    return this.encounterLoader.changeDates(encounterChange.id);
   }
 
   @Mutation(() => ProposeEncounterChangeDatesResult)

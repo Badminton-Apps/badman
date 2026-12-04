@@ -34,6 +34,11 @@ export class ListArgs extends WhereArgs {
   @Field(() => [SortOrderType], { nullable: true })
   order?: SortOrderType[];
 
+  /** True when the client sent no filter, order or paging, so a batched default lookup fits. */
+  static isEmpty(args?: ListArgs | null): boolean {
+    return !args?.where && !args?.order?.length && args?.take == null && !args?.skip;
+  }
+
   static toFindOptions(args: ListArgs) {
     return {
       limit: args.take,

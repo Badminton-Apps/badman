@@ -1,4 +1,4 @@
-import { reindexByKey } from "./dataloader-helpers";
+import { groupByKey, reindexByKey } from "./dataloader-helpers";
 
 describe("reindexByKey", () => {
   it("preserves keys order even when rows arrive shuffled", () => {
@@ -71,5 +71,24 @@ describe("reindexByKey", () => {
       (r) => r.id
     );
     expect(result.map((r) => r?.id ?? null)).toEqual([1, 2, null]);
+  });
+});
+
+describe("groupByKey", () => {
+  it("groups rows per key in key order, keeping row order, with an empty list for missing keys", () => {
+    const rows = [
+      { id: 1, k: "b" },
+      { id: 2, k: "a" },
+      { id: 3, k: "b" },
+    ];
+
+    expect(groupByKey(["a", "b", "c"], rows, (r) => r.k)).toEqual([
+      [{ id: 2, k: "a" }],
+      [
+        { id: 1, k: "b" },
+        { id: 3, k: "b" },
+      ],
+      [],
+    ]);
   });
 });

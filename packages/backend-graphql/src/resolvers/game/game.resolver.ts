@@ -1,3 +1,4 @@
+import { EncounterListLoaderService } from "../../loaders";
 import { User } from "@badman/backend-authorization";
 import {
   DrawTournament,
@@ -31,7 +32,8 @@ export class GamesResolver {
   constructor(
     private _sequelize: Sequelize,
     private readonly rankingSystemService: RankingSystemService,
-    @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
+    @InjectQueue(SyncQueue) private readonly _syncQueue: Queue,
+    private readonly encounterLoader: EncounterListLoaderService
   ) {}
 
   @Query(() => Game)
@@ -64,6 +66,9 @@ export class GamesResolver {
 
   @ResolveField(() => [RankingPoint])
   async rankingPoints(@Parent() game: Game, @Args() listArgs: ListArgs): Promise<RankingPoint[]> {
+    if (ListArgs.isEmpty(listArgs)) {
+      return this.encounterLoader.rankingPoints(game.id);
+    }
     return game.getRankingPoints(ListArgs.toFindOptions(listArgs));
   }
 
@@ -86,19 +91,13 @@ export class GamesResolver {
 
   @ResolveField(() => [GamePlayerMembershipType])
   async players(@Parent() game: Game): Promise<(Player & GamePlayerMembership)[]> {
-    const players = (await game.getPlayers()) as (Player & {
-      GamePlayerMembership: GamePlayerMembership;
-    })[];
+    // Batched per request (BAD-415); the same rows game.getPlayers() returned.
+    const players = await this.encounterLoader.gamePlayers(game.id);
 
     // check if any single, double or mixed is null
-    const hasNull = players?.some(
-      (gamePlayer: Player & { GamePlayerMembership: GamePlayerMembership }) => {
-        return (
-          gamePlayer.GamePlayerMembership.single == null ||
-          gamePlayer.GamePlayerMembership.double == null ||
-          gamePlayer.GamePlayerMembership.mix == null
-        );
-      }
+    const hasNull = players.some(
+      ({ membership }) =>
+        membership.single == null || membership.double == null || membership.mix == null
     );
 
     let system: RankingSystem | null = null;
@@ -106,17 +105,17 @@ export class GamesResolver {
       system = await this.rankingSystemService.getPrimary();
     }
 
-    return players?.map((gamePlayer: Player & { GamePlayerMembership: GamePlayerMembership }) => {
+    return players.map(({ player, membership }) => {
       if (hasNull) {
         if (!system) {
           throw new NotFoundException("No primary ranking system found");
         }
 
-        const place = getRankingProtected(gamePlayer.GamePlayerMembership, system);
+        const place = getRankingProtected(membership, system);
 
         return {
-          ...gamePlayer.GamePlayerMembership.toJSON(),
-          ...gamePlayer.toJSON(),
+          ...membership.toJSON(),
+          ...player.toJSON(),
           single: place.single,
           double: place.double,
           mix: place.mix,
@@ -124,8 +123,8 @@ export class GamesResolver {
       }
 
       return {
-        ...gamePlayer.GamePlayerMembership.toJSON(),
-        ...gamePlayer.toJSON(),
+        ...membership.toJSON(),
+        ...player.toJSON(),
       } as Player & GamePlayerMembership;
     });
   }
