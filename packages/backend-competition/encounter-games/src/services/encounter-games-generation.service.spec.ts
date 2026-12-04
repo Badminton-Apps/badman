@@ -370,6 +370,28 @@ describe("EncounterGamesGenerationService", () => {
         expect(rows).toContainEqual(expect.objectContaining({ playerId: "P9", single: 5 }));
       });
 
+      it("does not rewrite a slot when only the case of a player id differs from the stored row", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        // Postgres returns UUIDs in lower case; an assembly may hold them in upper case.
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+        const [home, away] = await mockEncounter.getAssemblies();
+        const upper = {
+          ...mockEncounter,
+          getAssemblies: jest
+            .fn()
+            .mockResolvedValue([
+              { ...home, assembly: { ...home.assembly, single1: "P9", double1: ["P1", "p2"] } },
+              away,
+            ]),
+        };
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(upper);
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).not.toHaveBeenCalled();
+        expect(GamePlayerMembership.bulkCreate).not.toHaveBeenCalled();
+      });
+
       it("returns games ordered like the database: by order, null orders last", async () => {
         const games = unplayedGames();
         const extra = [
