@@ -6,8 +6,9 @@ import { Process, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 import * as Sentry from "@sentry/nestjs";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { CompetitionSyncer } from "./competition-sync";
+import { CompetitionSyncer, prefetchCompetitionVisual } from "./competition-sync";
 import { TournamentSyncer } from "./tournament-sync";
 import { isBefore } from "date-fns";
 import { NotificationService } from "@badman/backend-notifications";
@@ -156,7 +157,7 @@ export class SyncEventsProcessor {
           continue;
         }
 
-        const transaction = await this._sequelize.transaction();
+        let transaction: Transaction | undefined;
 
         try {
           let resultData: { event: EventCompetition | EventTournament } | null = null;
@@ -170,14 +171,34 @@ export class SyncEventsProcessor {
             // }
 
             if (!job.data?.skip?.includes("competition")) {
+              // Fetch from Visual before the transaction opens, so it is not
+              // held open (with its locks) while waiting on Visual (BAD-416, D6).
+              const prefetched = await prefetchCompetitionVisual(this.visualService, xmlTournament);
+              this.logger.debug(`Fetched ${prefetched.size} Visual responses before the sync`);
+              if (prefetched.failure) {
+                this.logger.warn(
+                  `Fetching from Visual before the sync of ${xmlTournament?.Name} stopped early; the sync calls Visual for the rest`,
+                  prefetched.failure
+                );
+              }
+
+              transaction = await this._sequelize.transaction();
               resultData = (await this._competitionSync.process({
                 transaction,
                 xmlTournament,
                 options: { ...job.data },
+                visualService: prefetched.asVisualService(),
               })) as { event: EventCompetition };
+
+              if (prefetched.misses.size > 0) {
+                this.logger.debug(
+                  `Visual calls not fetched in advance: ${JSON.stringify(Object.fromEntries(prefetched.misses))}`
+                );
+              }
             }
           } else {
             if (!job.data?.skip?.includes("tournament")) {
+              transaction = await this._sequelize.transaction();
               resultData = (await this._tournamentSync.process({
                 transaction,
                 xmlTournament,
@@ -186,7 +207,7 @@ export class SyncEventsProcessor {
             }
           }
           this.logger.debug(`Committing transaction`);
-          await transaction.commit();
+          await transaction?.commit();
           this.logger.log(`Finished ${xmlTournament?.Name}`);
 
           if (job.data?.userId) {
@@ -201,7 +222,7 @@ export class SyncEventsProcessor {
           }
         } catch (e) {
           this.logger.error(`Rollback for ${xmlTournament?.Name}`, e);
-          await transaction.rollback();
+          await transaction?.rollback();
 
           // Report to Sentry but DO NOT re-throw — one bad tournament must
           // not abort the whole run. The outer catch still handles non-loop

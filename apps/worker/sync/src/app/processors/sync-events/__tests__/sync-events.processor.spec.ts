@@ -9,6 +9,17 @@ import { SyncEventsProcessor } from "../sync-events.processor";
 import { CompetitionSyncer } from "../competition-sync";
 import { TournamentSyncer } from "../tournament-sync";
 import { Sequelize } from "sequelize-typescript";
+import { prefetchCompetitionVisual } from "../competition-sync/visual-prefetch";
+
+// The prefetch reads the database and Visual; its own spec covers it.
+jest.mock("../competition-sync/visual-prefetch", () => ({
+  ...jest.requireActual("../competition-sync/visual-prefetch"),
+  prefetchCompetitionVisual: jest.fn(),
+}));
+const prefetchMock = prefetchCompetitionVisual as jest.MockedFunction<
+  typeof prefetchCompetitionVisual
+>;
+const prefetchedVisual = { prefetched: true };
 
 jest.mock("@sentry/nestjs", () => ({
   __esModule: true,
@@ -139,6 +150,13 @@ describe("SyncEventsProcessor", () => {
     tournamentSyncSpy = jest
       .spyOn(TournamentSyncer.prototype, "process")
       .mockResolvedValue({ event: { id: "tourn-1" } } as any);
+
+    prefetchMock.mockReset();
+    prefetchMock.mockResolvedValue({
+      size: 0,
+      misses: new Map(),
+      asVisualService: () => prefetchedVisual,
+    } as any);
 
     await buildModule();
     cronJobFindOneSpy = jest.spyOn(CronJob, "findOne").mockResolvedValue(makeCronJob() as any);
@@ -290,6 +308,83 @@ describe("SyncEventsProcessor", () => {
       expect(sequelize._mockTransaction.rollback).toHaveBeenCalledTimes(1);
       expect(sequelize._mockTransaction.commit).toHaveBeenCalledTimes(1);
       expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Visual prefetch for competitions (BAD-416, D6)", () => {
+    it("fetches from Visual before opening the transaction and syncs from the fetched responses", async () => {
+      const event = makeXmlEvent();
+      visualService.getChangeEvents.mockResolvedValue([event] as any);
+      const order: string[] = [];
+      prefetchMock.mockImplementation(async () => {
+        order.push("prefetch");
+        return { size: 0, misses: new Map(), asVisualService: () => prefetchedVisual } as any;
+      });
+      sequelize.transaction.mockImplementation(async () => {
+        order.push("transaction");
+        return sequelize._mockTransaction;
+      });
+
+      await processor.syncEvents(makeJob() as any);
+
+      expect(order).toEqual(["prefetch", "transaction"]);
+      expect(prefetchMock).toHaveBeenCalledWith(visualService, event);
+      expect(competitionSyncSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transaction: sequelize._mockTransaction,
+          visualService: prefetchedVisual,
+        })
+      );
+    });
+
+    it("still syncs when the prefetch stopped early, with what it fetched", async () => {
+      (Sentry.captureException as jest.Mock).mockClear();
+      const event = makeXmlEvent();
+      visualService.getChangeEvents.mockResolvedValue([event] as any);
+      prefetchMock.mockResolvedValue({
+        size: 3,
+        misses: new Map(),
+        failure: new Error("Visual timeout"),
+        asVisualService: () => prefetchedVisual,
+      } as any);
+
+      await processor.syncEvents(makeJob() as any);
+
+      expect(competitionSyncSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ visualService: prefetchedVisual })
+      );
+      expect(sequelize._mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    });
+
+    it("opens no transaction when the prefetch throws anyway, reports it and continues", async () => {
+      (Sentry.captureException as jest.Mock).mockClear();
+      const event1 = makeXmlEvent({ Name: "Visual down", ID: "event-1" });
+      const event2 = makeXmlEvent({ Name: "Good Event", ID: "event-2" });
+      visualService.getChangeEvents.mockResolvedValue([event1, event2] as any);
+      prefetchMock.mockRejectedValueOnce(new Error("Visual timeout"));
+
+      await expect(processor.syncEvents(makeJob() as any)).resolves.toBeUndefined();
+
+      expect(sequelize.transaction).toHaveBeenCalledTimes(1);
+      expect(sequelize._mockTransaction.rollback).not.toHaveBeenCalled();
+      expect(sequelize._mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(competitionSyncSpy).toHaveBeenCalledTimes(1);
+      expect(Sentry.captureException).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Visual timeout" })
+      );
+    });
+
+    it("does not prefetch for tournaments or skipped competitions", async () => {
+      const tournament = makeXmlEvent({ TypeID: XmlTournamentTypeID.IndividualTournament });
+      const competition = makeXmlEvent({ Name: "Skipped", ID: "event-2" });
+      visualService.getChangeEvents.mockResolvedValue([tournament, competition] as any);
+
+      await processor.syncEvents(makeJob({ skip: ["competition"] }) as any);
+
+      expect(prefetchMock).not.toHaveBeenCalled();
+      expect(tournamentSyncSpy).toHaveBeenCalledTimes(1);
+      expect(competitionSyncSpy).not.toHaveBeenCalled();
     });
   });
 

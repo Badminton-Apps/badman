@@ -190,6 +190,40 @@ describe("AssemblyResolver", () => {
       expect(existingAssembly.update).toHaveBeenCalled();
     });
 
+    describe("game generation after saving (BAD-416, D2)", () => {
+      it("regenerates the encounter's games after creating an assembly", async () => {
+        const newAssembly = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([newAssembly, true]);
+
+        await resolver.createAssembly(buildUser(), input);
+
+        expect(mockEncounterGamesService.generateGames).toHaveBeenCalledTimes(1);
+        expect(mockEncounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
+      });
+
+      it("regenerates the encounter's games after updating an assembly", async () => {
+        const existing = {
+          id: "a-existing",
+          assembly: {},
+          update: jest.fn().mockResolvedValue({ id: "a-existing" }),
+        } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([existing, false]);
+
+        await resolver.createAssembly(buildUser(), { ...input, single1: "p9" });
+
+        expect(existing.update).toHaveBeenCalled();
+        expect(mockEncounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
+      });
+
+      it("still returns the saved assembly when generating the games fails", async () => {
+        const newAssembly = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([newAssembly, true]);
+        mockEncounterGamesService.generateGames.mockRejectedValue(new Error("generation failed"));
+
+        await expect(resolver.createAssembly(buildUser(), input)).resolves.toBe(newAssembly);
+      });
+    });
+
     it("returns null on unexpected error (graceful degradation)", async () => {
       jest.spyOn(Assembly, "findOrCreate").mockRejectedValue(new Error("db error"));
       const result = await resolver.createAssembly(buildUser(), {

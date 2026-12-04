@@ -28,6 +28,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import { WINNER_VALUE_MAPPING } from "../../../../utils/mapWinnerValues";
 import { CompetitionSyncer } from "../competition-sync";
+import { prefetchCompetitionVisual } from "../visual-prefetch";
 
 /**
  * Measurement harness for one competition event sync (BAD-416, S2 group D).
@@ -48,8 +49,9 @@ import { CompetitionSyncer } from "../competition-sync";
  *   lastSync) mean the fake does not match the database (fidelity check);
  *   writes in the game, point and standing steps are the baseline that D2 and
  *   D3 are about.
- * - Fails when the sync stops early, writes outside the transaction, or the
- *   fidelity check finds writes.
+ * - Fails when the sync stops early, writes outside the transaction, the
+ *   fidelity check finds writes, or the prefetch misses a call other than
+ *   getTeam.
  * - Runs the sync in one transaction and always rolls it back.
  *
  * The guard refuses the main database names and non-local hosts. It cannot
@@ -67,6 +69,10 @@ import { CompetitionSyncer } from "../competition-sync";
  *   RUN_SYNC_HARNESS=1 SYNC_HARNESS_DB=badman_s2_sync pnpm exec jest competition-sync.harness
  *   docker exec badman-next-postgres-1 dropdb -U badman badman_s2_sync
  * Optional: SYNC_HARNESS_JSON=<file> writes the report as JSON for comparisons.
+ * Optional: SYNC_HARNESS_PREFETCH=0 syncs without fetching from Visual before
+ * the transaction (as before D6), and SYNC_HARNESS_VISUAL_LATENCY_MS=<ms>
+ * makes every fake Visual call take that long, to see how long the
+ * transaction stays open while waiting on Visual.
  */
 
 const HARNESS = "__harness";
@@ -884,24 +890,30 @@ async function buildFakeVisual(sequelize: Sequelize, event: EventRow): Promise<F
 class FakeVisualService {
   readonly calls = new Map<string, number>();
 
-  constructor(private readonly data: FakeVisualData) {}
+  constructor(
+    private readonly data: FakeVisualData,
+    private readonly latencyMs = 0
+  ) {}
 
-  private hit(method: string): void {
+  private async hit(method: string): Promise<void> {
     this.calls.set(method, (this.calls.get(method) ?? 0) + 1);
+    if (this.latencyMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
+    }
   }
 
   async getTournament(tourneyId: string): Promise<XmlTournament | undefined> {
-    this.hit("getTournament");
+    await this.hit("getTournament");
     return tourneyId === this.data.tournament.Code ? this.data.tournament : undefined;
   }
 
   async getSubEvents(): Promise<XmlTournamentEvent[]> {
-    this.hit("getSubEvents");
+    await this.hit("getSubEvents");
     return structuredClone(this.data.subEvents);
   }
 
   async getDraws(_tourneyId: string, eventId: string | number): Promise<XmlTournamentDraw[]> {
-    this.hit("getDraws");
+    await this.hit("getDraws");
     return structuredClone(this.data.drawsBySubEvent.get(codeKey(eventId)) ?? []);
   }
 
@@ -909,35 +921,35 @@ class FakeVisualService {
     _tourneyId: string,
     drawId: string | number
   ): Promise<XmlTournamentDraw | undefined> {
-    this.hit("getDraw");
+    await this.hit("getDraw");
     const draw = this.data.drawByCode.get(codeKey(drawId));
     return draw ? structuredClone(draw) : undefined;
   }
 
   async getClubs(): Promise<XmlClub[]> {
-    this.hit("getClubs");
+    await this.hit("getClubs");
     return structuredClone(this.data.clubs);
   }
 
   async getTeam(_tourneyId: string, teamId: string | number): Promise<XmlTeam | undefined> {
-    this.hit("getTeam");
+    await this.hit("getTeam");
     const team = this.data.teamsByCode.get(`${teamId}`);
     return team ? structuredClone(team) : undefined;
   }
 
   async getGames(_tourneyId: string, drawId: string | number): Promise<XmlTeamMatch[]> {
-    this.hit("getGames");
+    await this.hit("getGames");
     return structuredClone(this.data.teamMatchesByDraw.get(codeKey(drawId)) ?? []);
   }
 
   async getTeamMatch(_tourneyId: string, matchId: string | number): Promise<XmlMatch[]> {
-    this.hit("getTeamMatch");
+    await this.hit("getTeamMatch");
     // The game step mutates the matches (Sets), so hand out copies.
     return structuredClone(this.data.matchesByEncounter.get(codeKey(matchId)) ?? []);
   }
 
   async getPlayers(): Promise<XmlPlayer[]> {
-    this.hit("getPlayers");
+    await this.hit("getPlayers");
     return structuredClone(this.data.players);
   }
 }
@@ -1061,7 +1073,10 @@ function formatReport(args: {
   coverage: Coverage;
   fixture: StepReport;
   steps: StepReport[];
+  prefetch?: StepReport & { responses: number; misses: Record<string, number> };
+  transactionMs: number;
   visualCalls: Record<string, number>;
+  visualCallsInTransaction: Record<string, number>;
   rolledBack: boolean;
   error?: string;
 }): string {
@@ -1169,12 +1184,23 @@ function formatReport(args: {
     }
   }
 
-  lines.push(
-    "",
-    `Visual calls: ${Object.entries(args.visualCalls)
+  const calls = (counts: Record<string, number>) =>
+    Object.entries(counts)
       .map(([k, v]) => `${k} ${v}`)
-      .join(", ")}`
-  );
+      .join(", ") || "none";
+  lines.push("");
+  if (args.prefetch) {
+    lines.push(
+      `Prefetch (before the transaction, D6): ${args.prefetch.responses} Visual responses, ` +
+        `${args.prefetch.queries} queries, ${args.prefetch.ms} ms. ` +
+        `Calls it did not foresee: ${calls(args.prefetch.misses)}`
+    );
+  } else {
+    lines.push("Prefetch: off (SYNC_HARNESS_PREFETCH=0)");
+  }
+  lines.push(`Transaction open: ${args.transactionMs} ms`);
+  lines.push(`Visual calls: ${calls(args.visualCalls)}`);
+  lines.push(`Visual calls while the transaction is open: ${calls(args.visualCallsInTransaction)}`);
 
   const fidelityRows = fidelityRowsWritten(steps);
   lines.push(
@@ -1248,14 +1274,29 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
       };
       const lastSyncBefore = await readLastSync();
 
-      const fake = new FakeVisualService(data);
+      const fake = new FakeVisualService(
+        data,
+        Number(process.env["SYNC_HARNESS_VISUAL_LATENCY_MS"] ?? 0)
+      );
       const syncer = new CompetitionSyncer(
         asVisualService(fake),
         createPointsService(),
         new EncounterGamesGenerationService(sequelize)
       );
 
+      // As SyncEventsProcessor does: fetch from Visual before the transaction (D6).
+      const usePrefetch = process.env["SYNC_HARNESS_PREFETCH"] !== "0";
+      let prefetched: Awaited<ReturnType<typeof prefetchCompetitionVisual>> | undefined;
+      if (usePrefetch) {
+        recorder.current = "prefetch";
+        const prefetchStart = performance.now();
+        prefetched = await prefetchCompetitionVisual(asVisualService(fake), data.tournament);
+        recorder.bucket("prefetch").ms = performance.now() - prefetchStart;
+      }
+      const callsBefore = new Map(fake.calls);
+
       recorder.current = HARNESS;
+      const transactionStart = performance.now();
       const transaction = await sequelize.transaction();
       let previousRows = new Map<string, RowCounts>();
 
@@ -1289,7 +1330,11 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
       const logs = installLogCapture(recorder);
       let error: unknown;
       try {
-        await syncer.process({ transaction, xmlTournament: data.tournament });
+        await syncer.process({
+          transaction,
+          xmlTournament: data.tournament,
+          visualService: prefetched?.asVisualService(),
+        });
       } catch (e) {
         error = e;
       } finally {
@@ -1297,6 +1342,7 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
         logs.restore();
         await transaction.rollback();
       }
+      const transactionMs = Math.round(performance.now() - transactionStart);
 
       const notRun = [...steps.keys()].filter((s) => !recorder.buckets.has(s));
       if (!error && notRun.length > 0) {
@@ -1315,7 +1361,20 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
         coverage: data.coverage,
         fixture: toReport("fixture", recorder.bucket("fixture")),
         steps: stepNames.map((s) => toReport(s, recorder.bucket(s))),
+        prefetch: prefetched
+          ? {
+              ...toReport("prefetch", recorder.bucket("prefetch")),
+              responses: prefetched.size,
+              misses: Object.fromEntries(prefetched.misses),
+            }
+          : undefined,
+        transactionMs,
         visualCalls: Object.fromEntries(fake.calls),
+        visualCallsInTransaction: Object.fromEntries(
+          [...fake.calls]
+            .map(([method, count]) => [method, count - (callsBefore.get(method) ?? 0)] as const)
+            .filter(([, count]) => count > 0)
+        ),
         rolledBack,
         error: error ? `${(error as Error)?.message ?? error}` : undefined,
       };
@@ -1327,6 +1386,12 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
 
       expect(rolledBack).toBe(true);
       expect(report.steps.reduce((acc, s) => acc + s.outsideTxnWrites, 0)).toBe(0);
+      expect(report.prefetch?.outsideTxnWrites ?? 0).toBe(0);
+      // The prefetch must foresee the steps' Visual calls, apart from getTeam,
+      // which it leaves to the live fallback: a miss means the prefetch and the
+      // steps drifted and the call runs inside the transaction again.
+      const unforeseen = Object.keys(report.prefetch?.misses ?? {}).filter((m) => m !== "getTeam");
+      expect(unforeseen).toEqual([]);
       // Writes in these steps mean the fake does not match the database, so the
       // numbers do not describe a sync with nothing changed.
       expect(fidelityRowsWritten(report.steps)).toBe(0);
