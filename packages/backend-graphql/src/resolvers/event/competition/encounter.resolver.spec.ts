@@ -67,6 +67,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
   let syncQueue: { add: jest.Mock; getJob: jest.Mock };
   let notificationService: { notifyEncounterChangeFinished: jest.Mock };
   let encounterChangeService: { resolveProposalsForAdminChange: jest.Mock };
+  let encounterGamesService: { generateGames: jest.Mock };
 
   const makeEncounter = (overrides: Partial<EncounterCompetition> = {}) =>
     ({
@@ -83,6 +84,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
     encounterChangeService = {
       resolveProposalsForAdminChange: jest.fn().mockResolvedValue(undefined),
     };
+    encounterGamesService = { generateGames: jest.fn().mockResolvedValue([]) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -110,7 +112,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         },
         {
           provide: EncounterGamesGenerationService,
-          useValue: {},
+          useValue: encounterGamesService,
         },
         {
           provide: RankingSystemService,
@@ -592,6 +594,40 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
     const transaction = () =>
       (resolver["_sequelize"] as unknown as { transaction: jest.Mock }).transaction.mock.results[0]
         .value as Promise<{ commit: jest.Mock; rollback: jest.Mock }>;
+
+    describe("generateEncounterGames (BAD-416, D2)", () => {
+      const call = (user: Player) => resolver.generateEncounterGames(user, "enc-uuid");
+
+      it("throws NotFoundException when the encounter does not exist", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+
+        await expect(call(buildUser("leader-uuid"))).rejects.toThrow(NotFoundException);
+        expect(encounterGamesService.generateGames).not.toHaveBeenCalled();
+      });
+
+      it("rejects a user without result rights who is not the game leader", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+        const user = buildUser("stranger-uuid");
+
+        await expect(call(user)).rejects.toThrow(UnauthorizedException);
+        expect(user.hasAnyPermission).toHaveBeenCalledWith([
+          "change-any:encounter",
+          "home-club_enter:results",
+          "away-club_enter:results",
+        ]);
+        expect(encounterGamesService.generateGames).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the game leader", "leader-uuid", false],
+        ["a user with result rights", "club-admin-uuid", true],
+      ])("generates the games for %s", async (_role, userId, allowed) => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+
+        await expect(call(buildUser(userId, allowed))).resolves.toBe(true);
+        expect(encounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
+      });
+    });
 
     describe("updateGameLeader", () => {
       const call = (user: Player) => resolver.updateGameLeader(user, "enc-uuid", "new-leader-uuid");
