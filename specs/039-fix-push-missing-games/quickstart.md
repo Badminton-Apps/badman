@@ -48,7 +48,9 @@ SCRIPT=repair-incomplete-result-pushes REPAIR_MODE=report REPAIR_FILE=repair-202
 
 - `apply` touches only the encounters in the file, clears their sync mark, requests a push, and records the approval and the request time in the file. To repair one encounter first, apply a copy of the file with that single entry.
 - `report` writes `repair-2026.report.json`: `completed`, `already_complete`, `fresh`, `skipped` (with the reason), `failed` (with the job error) or `pending`. For `skipped` and `failed` it restores the previous sync mark, so the daily retry does not pick them up again. Send the skipped ones to the federation.
-- A read-only run of step 1 on 2026-12-01 listed 42 encounters with 65 missing games (33 encounters pushed since 16 November).
+- Run step 1 only once this fix is live in production, right before asking for approval. Until then every push can still drop games, and `list` only finds the encounters that are affected at the moment it runs; an older list misses the pushes made since.
+- Read-only counts: on 2026-12-01, 42 encounters with 65 missing games (33 encounters pushed since 16 November); on 2026-12-04, 47 encounters with 75 missing games (5 more pushed on 1 and 3 December: matches 584, 628, 521, 468, 453).
+
 ## Success measure after release
 
 Weekly: number of encounters with `scoresSyncedAt` set and a played game without `visualCode`. Target 0 (was 15–17 per week).
