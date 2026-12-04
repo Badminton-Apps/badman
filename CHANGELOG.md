@@ -8,6 +8,13 @@
 
 - Arno Soontjens @ArnoSoontjens
 
+## [7.2.1](https://github.com/Badminton-Apps/badman/compare/v7.2.0...v7.2.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **sync:** push every played game and complete partial results ([#1190](https://github.com/Badminton-Apps/badman/issues/1190)) ([1859f10](https://github.com/Badminton-Apps/badman/commit/1859f107b795fce7982a344bc6e63905a3f5376f))
+
 ## [7.2.0](https://github.com/Badminton-Apps/badman/compare/v7.1.2...v7.2.0) (2026-11-16)
 
 
