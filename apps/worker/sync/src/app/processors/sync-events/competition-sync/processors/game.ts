@@ -106,14 +106,11 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
     // otherwise rather than crashing the whole event sync.
     if (encounter.homeTeamId) {
       try {
-        await this.encounterGamesGenerationService.generateGames(encounter.id, this.transaction);
-        games = await Game.findAll({
-          where: {
-            linkId: encounter.id,
-            linkType: GameLinkType.COMPETITION,
-          },
-          transaction: this.transaction,
-        });
+        // Returns all games of the encounter, so no need to read them again.
+        games = await this.encounterGamesGenerationService.generateGames(
+          encounter.id,
+          this.transaction
+        );
       } catch (err) {
         this.logger.warn(
           `generateGames failed for encounter ${encounter.id} (${(err as Error)?.message}) — continuing without slot generation`

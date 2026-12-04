@@ -2,6 +2,7 @@ import {
   EncounterCompetition,
   Game,
   GamePlayerMembership,
+  RankingLastPlace,
   RankingSystem,
 } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
@@ -12,8 +13,8 @@ import { EncounterGamesGenerationService } from "./encounter-games-generation.se
 jest.mock("@badman/backend-database", () => ({
   EncounterCompetition: { findByPk: jest.fn() },
   Game: { findAll: jest.fn(), create: jest.fn() },
-  GamePlayerMembership: { create: jest.fn(), destroy: jest.fn() },
-  RankingLastPlace: { findOne: jest.fn() },
+  GamePlayerMembership: { findAll: jest.fn(), bulkCreate: jest.fn(), destroy: jest.fn() },
+  RankingLastPlace: { findAll: jest.fn() },
   RankingSystem: { findOne: jest.fn() },
   Team: {},
 }));
@@ -29,6 +30,10 @@ describe("EncounterGamesGenerationService", () => {
     } as unknown as Sequelize;
     service = new EncounterGamesGenerationService(mockSequelize);
     jest.clearAllMocks();
+    (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue([]);
+    (GamePlayerMembership.bulkCreate as jest.Mock).mockResolvedValue([]);
+    (GamePlayerMembership.destroy as jest.Mock).mockResolvedValue(0);
+    (RankingLastPlace.findAll as jest.Mock).mockResolvedValue([]);
   });
 
   it("should be defined", () => {
@@ -76,22 +81,17 @@ describe("EncounterGamesGenerationService", () => {
 
     it("should create 8 games for a men's encounter with no existing games", async () => {
       (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(mockEncounter);
-      (Game.findAll as jest.Mock)
-        .mockResolvedValueOnce([]) // existing games check
-        .mockResolvedValueOnce(Array.from({ length: 8 }, (_, i) => ({ order: i + 1 }))); // final return
+      (Game.findAll as jest.Mock).mockResolvedValueOnce([]); // existing games check
       (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
         Promise.resolve({ id: `game-${data["order"]}`, ...data })
       );
-      (GamePlayerMembership.create as jest.Mock).mockResolvedValue({});
       (RankingSystem.findOne as jest.Mock).mockResolvedValue({ id: "system-uuid" });
-
-      const { RankingLastPlace } = require("@badman/backend-database");
-      (RankingLastPlace.findOne as jest.Mock).mockResolvedValue(null);
 
       const result = await service.generateGames(encounterId);
 
       expect(Game.create).toHaveBeenCalledTimes(8);
       expect(result).toHaveLength(8);
+      expect(result.map((g) => g.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 
       // First slot should be double1 → gameType D
       expect(Game.create).toHaveBeenNthCalledWith(
@@ -117,12 +117,8 @@ describe("EncounterGamesGenerationService", () => {
         winner: null,
         update: jest.fn().mockResolvedValue(undefined),
       }));
-      (Game.findAll as jest.Mock)
-        .mockResolvedValueOnce(existingGames)
-        .mockResolvedValueOnce(Array.from({ length: 8 }, (_, i) => ({ order: i + 1 })));
+      (Game.findAll as jest.Mock).mockResolvedValueOnce(existingGames);
       (Game.create as jest.Mock).mockResolvedValue({ id: "game-8", order: 8 });
-      (GamePlayerMembership.create as jest.Mock).mockResolvedValue({});
-      (GamePlayerMembership.destroy as jest.Mock).mockResolvedValue(0);
       (RankingSystem.findOne as jest.Mock).mockResolvedValue(null);
 
       await service.generateGames(encounterId);
@@ -144,11 +140,10 @@ describe("EncounterGamesGenerationService", () => {
         getAssemblies: jest.fn().mockResolvedValue([]),
       };
       (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(mxEncounter);
-      (Game.findAll as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      (Game.findAll as jest.Mock).mockResolvedValueOnce([]);
       (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
         Promise.resolve({ id: `game-${data["order"]}`, ...data })
       );
-      (GamePlayerMembership.create as jest.Mock).mockResolvedValue({});
       (RankingSystem.findOne as jest.Mock).mockResolvedValue(null);
 
       await service.generateGames(encounterId);
@@ -176,26 +171,254 @@ describe("EncounterGamesGenerationService", () => {
         unplayed,
       ];
       (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(finishedEncounter);
-      (Game.findAll as jest.Mock)
-        .mockResolvedValueOnce(existingGames)
-        .mockResolvedValueOnce(Array.from({ length: 8 }, (_, i) => ({ order: i + 1 })));
+      (Game.findAll as jest.Mock).mockResolvedValueOnce(existingGames);
       (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
         Promise.resolve({ id: `game-${data["order"]}`, ...data })
       );
-      (GamePlayerMembership.create as jest.Mock).mockResolvedValue({});
       (RankingSystem.findOne as jest.Mock).mockResolvedValue({ id: "system-uuid" });
-      const { RankingLastPlace } = require("@badman/backend-database");
-      (RankingLastPlace.findOne as jest.Mock).mockResolvedValue(null);
 
       await service.generateGames(encounterId);
 
       expect((Game.create as jest.Mock).mock.calls.map(([data]) => data.order)).toEqual([7, 8]);
       expect(unplayed.update).not.toHaveBeenCalled();
       expect(GamePlayerMembership.destroy).not.toHaveBeenCalled();
-      expect(GamePlayerMembership.create).not.toHaveBeenCalledWith(
-        expect.objectContaining({ gameId: "game-3" }),
-        expect.anything()
+      const written = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls.flatMap(
+        ([rows]) => rows
       );
+      expect(written.map((r: { gameId: string }) => r.gameId)).not.toContain("game-3");
+    });
+
+    describe("player memberships (BAD-416, D2)", () => {
+      // Men's team order: double1, double2, double3, double4, single1, single2, single3, single4
+      const unplayedGames = () =>
+        Array.from({ length: 8 }, (_, i) => ({
+          id: `game-${i + 1}`,
+          order: i + 1,
+          gameType: i < 4 ? "D" : "S",
+          winner: null,
+          update: jest.fn().mockResolvedValue(undefined),
+        }));
+      /** The memberships the assembly above asks for, with level 5 for everyone. */
+      const membershipsFor = (gameId: string, home: string[], away: string[], level = 5) =>
+        [
+          ...home.map((playerId, i) => ({ gameId, playerId, team: 1, player: i + 1 })),
+          ...away.map((playerId, i) => ({ gameId, playerId, team: 2, player: i + 1 })),
+        ].map((m) => ({ ...m, systemId: "system-uuid", single: level, double: level, mix: level }));
+      const slots: [string[], string[]][] = [
+        [
+          ["p1", "p2"],
+          ["a1", "a2"],
+        ],
+        [
+          ["p3", "p4"],
+          ["a3", "a4"],
+        ],
+        [
+          ["p5", "p6"],
+          ["a5", "a6"],
+        ],
+        [
+          ["p7", "p8"],
+          ["a7", "a8"],
+        ],
+        [["p9"], ["a9"]],
+        [["p10"], ["a10"]],
+        [["p11"], ["a11"]],
+        [["p12"], ["a12"]],
+      ];
+      const allPlayerIds = slots.flatMap(([home, away]) => [...home, ...away]);
+      const currentMemberships = () =>
+        slots.flatMap(([home, away], i) => membershipsFor(`game-${i + 1}`, home, away));
+
+      beforeEach(() => {
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(mockEncounter);
+        (RankingSystem.findOne as jest.Mock).mockResolvedValue({ id: "system-uuid" });
+        (RankingLastPlace.findAll as jest.Mock).mockResolvedValue(
+          allPlayerIds.map((playerId) => ({ playerId, single: 5, double: 5, mix: 5 }))
+        );
+      });
+
+      it("does not rewrite slots whose players and levels did not change", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).not.toHaveBeenCalled();
+        expect(GamePlayerMembership.bulkCreate).not.toHaveBeenCalled();
+      });
+
+      it("rewrites only the slot whose players changed, in one delete and one insert", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        const memberships = currentMemberships().filter((m) => m.gameId !== "game-5");
+        memberships.push(...membershipsFor("game-5", ["p99"], ["a9"]));
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(memberships);
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).toHaveBeenCalledTimes(1);
+        expect(GamePlayerMembership.destroy).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { gameId: ["game-5"] } })
+        );
+        expect(GamePlayerMembership.bulkCreate).toHaveBeenCalledTimes(1);
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toEqual(membershipsFor("game-5", ["p9"], ["a9"]));
+      });
+
+      it("rewrites a slot when a player's level changed", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+        (RankingLastPlace.findAll as jest.Mock).mockResolvedValue(
+          allPlayerIds.map((playerId) => ({
+            playerId,
+            single: playerId === "a10" ? 4 : 5,
+            double: 5,
+            mix: 5,
+          }))
+        );
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { gameId: ["game-6"] } })
+        );
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toContainEqual(expect.objectContaining({ playerId: "a10", single: 4 }));
+        expect(rows.every((r: { gameId: string }) => r.gameId === "game-6")).toBe(true);
+      });
+
+      it("rewrites a slot whose memberships are missing, and stores levels as null without a place", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(
+          currentMemberships().filter((m) => m.gameId !== "game-8")
+        );
+        (RankingLastPlace.findAll as jest.Mock).mockResolvedValue(
+          allPlayerIds
+            .filter((id) => id !== "a12")
+            .map((playerId) => ({ playerId, single: 5, double: 5, mix: 5 }))
+        );
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { gameId: ["game-8"] } })
+        );
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toEqual([
+          expect.objectContaining({ playerId: "p12", team: 1, player: 1, single: 5 }),
+          expect.objectContaining({
+            playerId: "a12",
+            team: 2,
+            player: 1,
+            single: null,
+            double: null,
+            mix: null,
+          }),
+        ]);
+      });
+
+      it("looks up the latest places of all players in one query", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce([]);
+        (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
+          Promise.resolve({ id: `game-${data["order"]}`, ...data })
+        );
+
+        await service.generateGames(encounterId);
+
+        expect(RankingLastPlace.findAll).toHaveBeenCalledTimes(1);
+        const [options] = (RankingLastPlace.findAll as jest.Mock).mock.calls[0];
+        expect(options.where.systemId).toBe("system-uuid");
+        expect([...options.where.playerId].sort()).toEqual([...allPlayerIds].sort());
+        expect(GamePlayerMembership.bulkCreate).toHaveBeenCalledTimes(1);
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toHaveLength(allPlayerIds.length);
+        expect(GamePlayerMembership.destroy).not.toHaveBeenCalled();
+      });
+
+      it("returns the games without reading them again", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames().slice(0, 6));
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+        (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
+          Promise.resolve({ id: `game-${data["order"]}`, ...data })
+        );
+
+        const result = await service.generateGames(encounterId);
+
+        expect(Game.findAll).toHaveBeenCalledTimes(1);
+        expect(result.map((g) => g.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      });
+
+      it("finds a player's place whatever the case of the id in the assembly", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce([]);
+        (Game.create as jest.Mock).mockImplementation((data: Record<string, unknown>) =>
+          Promise.resolve({ id: `game-${data["order"]}`, ...data })
+        );
+        (RankingLastPlace.findAll as jest.Mock).mockResolvedValue(
+          allPlayerIds.map((playerId) => ({ playerId: playerId.toLowerCase(), single: 5 }))
+        );
+        const upper = {
+          ...mockEncounter,
+          getAssemblies: jest
+            .fn()
+            .mockResolvedValue([{ teamId: homeTeamId, assembly: { single1: "P9" } }]),
+        };
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(upper);
+
+        await service.generateGames(encounterId);
+
+        const [rows] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+        expect(rows).toContainEqual(expect.objectContaining({ playerId: "P9", single: 5 }));
+      });
+
+      it("does not rewrite a slot when only the case of a player id differs from the stored row", async () => {
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(unplayedGames());
+        // Postgres returns UUIDs in lower case; an assembly may hold them in upper case.
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+        const [home, away] = await mockEncounter.getAssemblies();
+        const upper = {
+          ...mockEncounter,
+          getAssemblies: jest
+            .fn()
+            .mockResolvedValue([
+              { ...home, assembly: { ...home.assembly, single1: "P9", double1: ["P1", "p2"] } },
+              away,
+            ]),
+        };
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(upper);
+
+        await service.generateGames(encounterId);
+
+        expect(GamePlayerMembership.destroy).not.toHaveBeenCalled();
+        expect(GamePlayerMembership.bulkCreate).not.toHaveBeenCalled();
+      });
+
+      it("returns games ordered like the database: by order, null orders last", async () => {
+        const games = unplayedGames();
+        const extra = [
+          { ...games[0], id: "dup-1" },
+          { ...games[1], id: "no-order", order: null },
+        ];
+        (Game.findAll as jest.Mock).mockResolvedValueOnce([extra[1], ...games.reverse(), extra[0]]);
+        (GamePlayerMembership.findAll as jest.Mock).mockResolvedValue(currentMemberships());
+
+        const result = await service.generateGames(encounterId);
+
+        expect(result.map((g) => g.order)).toEqual([1, 1, 2, 3, 4, 5, 6, 7, 8, null]);
+      });
+
+      it("reads no memberships, places or ranking system when no slot needs players", async () => {
+        const finished = { ...mockEncounter, finished: true };
+        (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue(finished);
+        (Game.findAll as jest.Mock).mockResolvedValueOnce(
+          unplayedGames().map((g) => ({ ...g, winner: 1 }))
+        );
+
+        await service.generateGames(encounterId);
+
+        expect(RankingSystem.findOne).not.toHaveBeenCalled();
+        expect(GamePlayerMembership.findAll).not.toHaveBeenCalled();
+        expect(RankingLastPlace.findAll).not.toHaveBeenCalled();
+      });
     });
 
     it("should throw NotFoundException when encounter is not found", async () => {

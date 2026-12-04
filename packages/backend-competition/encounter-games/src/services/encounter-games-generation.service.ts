@@ -84,11 +84,10 @@ export class EncounterGamesGenerationService {
 
     const existingOrders = new Set(existingGames.map((g) => g.order));
 
-    // 6. Load primary ranking system once
-    const system = await RankingSystem.findOne({ where: { primary: true }, transaction });
-
-    // 7. Build slots and create missing games; refresh memberships for existing unplayed ones
+    // 6. Build slots and create missing games; collect the memberships the
+    //    assembly asks for, for new games and for existing unplayed ones
     const newGames: Game[] = [];
+    const wanted: WantedMemberships[] = [];
 
     for (let i = 0; i < positions.length; i++) {
       const order = i + 1;
@@ -119,17 +118,11 @@ export class EncounterGamesGenerationService {
             );
           }
           if (hasAssemblyData) {
-            await GamePlayerMembership.destroy({ where: { gameId: existingGame.id }, transaction });
-            await this.createPlayerMemberships(
-              existingGame.id,
-              homePlayerIds,
-              awayPlayerIds,
-              system?.id,
-              transaction
-            );
-            this.logger.debug(
-              `Refreshed player memberships for slot ${order} (${assemblyPosition}) in encounter ${encounterId}`
-            );
+            wanted.push({
+              gameId: existingGame.id,
+              existing: true,
+              players: this.slotPlayers(homePlayerIds, awayPlayerIds),
+            });
           }
         } else {
           this.logger.debug(`Slot ${order} already exists for encounter ${encounterId}, skipping`);
@@ -149,13 +142,11 @@ export class EncounterGamesGenerationService {
         { transaction }
       );
 
-      await this.createPlayerMemberships(
-        game.id,
-        homePlayerIds,
-        awayPlayerIds,
-        system?.id,
-        transaction
-      );
+      wanted.push({
+        gameId: game.id,
+        existing: false,
+        players: this.slotPlayers(homePlayerIds, awayPlayerIds),
+      });
 
       newGames.push(game);
       this.logger.debug(
@@ -163,16 +154,18 @@ export class EncounterGamesGenerationService {
       );
     }
 
+    // 7. Write only the memberships that differ from what is stored
+    await this.writePlayerMemberships(wanted, encounterId, transaction);
+
     this.logger.log(
       `generateGames: created ${newGames.length} new game(s) for encounter ${encounterId} (${existingOrders.size} already existed)`
     );
 
-    // Return all 8 games
-    return Game.findAll({
-      where: { linkId: encounterId, linkType: GameLinkType.COMPETITION },
-      order: [["order", "ASC"]],
-      transaction,
-    });
+    // Return all games, ordered like the database would (nulls last), without
+    // reading them again: the instances above are up to date.
+    return [...existingGames, ...newGames].sort(
+      (a, b) => (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY)
+    );
   }
 
   private extractPlayerIds(data: AssemblyData, position: string): string[] {
@@ -193,41 +186,142 @@ export class EncounterGamesGenerationService {
     return position.startsWith("single") ? GameType.S : GameType.D;
   }
 
-  private async createPlayerMemberships(
-    gameId: string,
-    homePlayerIds: string[],
-    awayPlayerIds: string[],
-    systemId: string | undefined,
+  private slotPlayers(homePlayerIds: string[], awayPlayerIds: string[]): SlotPlayer[] {
+    return [
+      ...homePlayerIds.map((playerId, idx) => ({ playerId, team: 1, player: idx + 1 })),
+      ...awayPlayerIds.map((playerId, idx) => ({ playerId, team: 2, player: idx + 1 })),
+    ];
+  }
+
+  /**
+   * Writes the memberships the assembly asks for. An existing game whose stored
+   * memberships already match (same players, positions and levels) is left
+   * alone; the others are replaced. The players' latest places, the stored
+   * memberships and the ranking system are read once for the encounter, and
+   * the writes are one delete and one bulk insert (BAD-416, D2).
+   */
+  private async writePlayerMemberships(
+    wanted: WantedMemberships[],
+    encounterId: string,
     transaction: Transaction
   ): Promise<void> {
-    const allPlayers: { playerId: string; team: number; player: number }[] = [];
+    if (wanted.length === 0) {
+      return;
+    }
 
-    homePlayerIds.forEach((playerId, idx) => {
-      allPlayers.push({ playerId, team: 1, player: idx + 1 });
-    });
+    const system = await RankingSystem.findOne({ where: { primary: true }, transaction });
+    const systemId = system?.id;
 
-    awayPlayerIds.forEach((playerId, idx) => {
-      allPlayers.push({ playerId, team: 2, player: idx + 1 });
-    });
+    const playerIds = [...new Set(wanted.flatMap((w) => w.players.map((p) => p.playerId)))];
+    const places =
+      systemId && playerIds.length > 0
+        ? await RankingLastPlace.findAll({
+            attributes: ["playerId", "single", "double", "mix"],
+            where: { playerId: playerIds, systemId },
+            transaction,
+          })
+        : [];
+    // Keyed in lower case: Postgres compares uuids without case, a Map does not.
+    const placeByPlayer = new Map(places.map((p) => [`${p.playerId}`.toLowerCase(), p]));
 
-    for (const { playerId, team, player } of allPlayers) {
-      const ranking = systemId
-        ? await RankingLastPlace.findOne({ where: { playerId, systemId }, transaction })
-        : null;
+    const existingGameIds = wanted.filter((w) => w.existing).map((w) => w.gameId);
+    const stored =
+      existingGameIds.length > 0
+        ? await GamePlayerMembership.findAll({ where: { gameId: existingGameIds }, transaction })
+        : [];
+    const storedByGame = new Map<string, MembershipRow[]>();
+    for (const row of stored) {
+      const gameId = row.gameId as string;
+      storedByGame.set(gameId, [...(storedByGame.get(gameId) ?? []), row]);
+    }
 
-      await GamePlayerMembership.create(
-        {
+    const toReplace: string[] = [];
+    const rows: MembershipRow[] = [];
+    for (const { gameId, existing, players } of wanted) {
+      const gameRows = players.map(({ playerId, team, player }) => {
+        const place = placeByPlayer.get(playerId.toLowerCase());
+        return {
           playerId,
           gameId,
           team,
           player,
-          systemId,
-          single: ranking?.single,
-          double: ranking?.double,
-          mix: ranking?.mix,
-        },
-        { transaction }
-      );
+          systemId: systemId ?? null,
+          single: place?.single ?? null,
+          double: place?.double ?? null,
+          mix: place?.mix ?? null,
+        };
+      });
+      if (existing) {
+        if (sameMemberships(storedByGame.get(gameId) ?? [], gameRows)) {
+          continue;
+        }
+        toReplace.push(gameId);
+        this.logger.debug(
+          `Refreshed player memberships for game ${gameId} in encounter ${encounterId}`
+        );
+      }
+      rows.push(...gameRows);
+    }
+
+    if (toReplace.length > 0) {
+      await GamePlayerMembership.destroy({ where: { gameId: toReplace }, transaction });
+    }
+    if (rows.length > 0) {
+      await GamePlayerMembership.bulkCreate(rows, { transaction });
     }
   }
+}
+
+interface SlotPlayer {
+  playerId: string;
+  team: number;
+  player: number;
+}
+
+interface WantedMemberships {
+  gameId: string;
+  /** false for a game created in this run: it has no memberships yet. */
+  existing: boolean;
+  players: SlotPlayer[];
+}
+
+// A type alias, not an interface: bulkCreate needs an implicit index signature.
+type MembershipRow = {
+  playerId?: string | null;
+  gameId?: string | null;
+  team?: number | null;
+  player?: number | null;
+  systemId?: string | null;
+  single?: number | null;
+  double?: number | null;
+  mix?: number | null;
+};
+
+const MEMBERSHIP_FIELDS = [
+  "playerId",
+  "team",
+  "player",
+  "systemId",
+  "single",
+  "double",
+  "mix",
+] as const;
+
+/** Whether the stored memberships of a game hold exactly the wanted rows. */
+function sameMemberships(stored: MembershipRow[], wanted: MembershipRow[]): boolean {
+  if (stored.length !== wanted.length) {
+    return false;
+  }
+  // Postgres returns the stored player id in lower case; the assembly may not.
+  const key = (row: MembershipRow) =>
+    MEMBERSHIP_FIELDS.map((field) => {
+      const value = row[field];
+      if (value == null) {
+        return "";
+      }
+      return field === "playerId" ? `${value}`.toLowerCase() : `${value}`;
+    }).join("|");
+  const storedKeys = stored.map(key).sort();
+  const wantedKeys = wanted.map(key).sort();
+  return storedKeys.every((k, i) => k === wantedKeys[i]);
 }
