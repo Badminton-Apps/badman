@@ -81,7 +81,7 @@ The game generation service (`@badman/backend-encounter-games`) is shared by the
 
 | ID | Where | Evidence | Fix | Before | After |
 | --- | --- | --- | --- | --- | --- |
-| E1 | `RankingPlace` after-create hook updates last places per row | A | One upsert per chunk | Storing a new weekly publication (8,113 players and 20 new ones): the hook makes 24,416 queries (per player a SAVEPOINT, a SELECT and an UPDATE), 8.3 s of query time, 11.3 s. Storing the same publication again: 16,303 queries, 7.1 s | |
+| E1 | `RankingPlace` after-create hook updates last places per row | A | One upsert per chunk | Storing a new weekly publication (8,113 players and 20 new ones): the hook makes 24,416 queries (per player a SAVEPOINT, a SELECT and an UPDATE), 8.3 s of query time, 11.3 s. Storing the same publication again: 16,303 queries, 7.1 s | The hook reads the chunk's last places once and writes the rows that change with one upsert on player and system, which applies the date and empty-value rules again in the database. New weekly publication: 24,416 → 34 queries, 8.3 → 1.6 s of query time, 11.3 → 2.4 s. Stored again: 16,303 → 19 queries, 7.1 → 1.6 s. The last places end up exactly the same (fingerprint of all 50,381 rows by member id, both modes) |
 | E2 | Places calculation fetches a player's games three to six times | A | Fetch once, split in memory | | |
 | E3 | Points calculation: one job per game, about seven queries each | A | Skip the lookup after the window was cleared; bulk insert | | |
 | E4 | Ranking sync matches players with `Array.find` per row | A | Map by member id | Storing a new weekly publication, apart from the hook and the sync's fixed pauses: 84 queries with 2.0 s of query time, but 7.7 s in all | |
