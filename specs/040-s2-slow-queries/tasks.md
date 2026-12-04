@@ -54,7 +54,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 ## Phase 7: Sync worker (US5, group D)
 
 - [x] T027 [US5] D1: test, then make `runParallel` in packages/utils/src/lib/run-parallel.ts take functions and limit concurrency; update callers
-- [ ] T028 [US5] D2–D5: rewrite only changed game-player slots with one ranking lookup and `bulkCreate`, skip unchanged games and points, check the winner first, recompute encounter scores once. D2 also changes `createAssembly` and `generateEncounterGames`; test those too
+- [x] T028 [US5] D2–D5: rewrite only changed game-player slots with one ranking lookup and `bulkCreate`, skip unchanged games and points, check the winner first, recompute encounter scores once. D2 also changes `createAssembly` and `generateEncounterGames`; test those too
 - [x] T029 [US5] D6: fetch from Visual before opening the transaction; keep one transaction per event (decided 2026-12-03)
 - [x] T030 [US5] Count queries for one event sync before and after with the harness (Visual responses generated from the copy; baseline in research.md); fill the After column
 
