@@ -107,3 +107,82 @@ describe("RankingSystemResolver — invalidation hook", () => {
     });
   });
 });
+
+describe("RankingSystemResolver — cached reads (BAD-415, S2 B5)", () => {
+  let resolver: RankingSystemResolver;
+  let rankingSystemService: { getById: jest.Mock; getPrimary: jest.Mock; invalidate: jest.Mock };
+
+  beforeEach(async () => {
+    rankingSystemService = {
+      getById: jest.fn().mockResolvedValue({ id: "by-id" }),
+      getPrimary: jest.fn().mockResolvedValue({ id: "primary" }),
+      invalidate: jest.fn(),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        RankingSystemResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: rankingSystemService },
+      ],
+    }).compile();
+    resolver = module.get(RankingSystemResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("routes reads by id and of the primary system to the cached service", async () => {
+    const findByPk = jest.spyOn(RankingSystem, "findByPk");
+    const findOne = jest.spyOn(RankingSystem, "findOne");
+
+    expect(await resolver.rankingSystem("s1")).toEqual({ id: "by-id" });
+    expect(await resolver.rankingSystem()).toEqual({ id: "primary" });
+    expect(await resolver.primaryRankingSystem()).toEqual({ id: "primary" });
+    expect(rankingSystemService.getById).toHaveBeenCalledWith("s1");
+    expect(findByPk).not.toHaveBeenCalled();
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it("still fails when the system does not exist", async () => {
+    rankingSystemService.getById.mockResolvedValue(null);
+    rankingSystemService.getPrimary.mockResolvedValue(null);
+
+    await expect(resolver.rankingSystem("missing")).rejects.toThrow("missing");
+    await expect(resolver.primaryRankingSystem()).rejects.toThrow(
+      "No primary ranking system found"
+    );
+  });
+});
+
+describe("RankingSystemResolver — with the real cache (BAD-415, S2 B5)", () => {
+  it("reads a system once, and again after a mutation invalidated the cache", async () => {
+    const transaction = { commit: jest.fn(), rollback: jest.fn() };
+    const module = await Test.createTestingModule({
+      providers: [
+        RankingSystemResolver,
+        RankingSystemService,
+        { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(transaction) } },
+      ],
+    }).compile();
+    const resolver = module.get(RankingSystemResolver);
+    const findByPk = jest
+      .spyOn(RankingSystem, "findByPk")
+      .mockResolvedValue({ id: "s1", name: "before" } as never);
+
+    await resolver.rankingSystem("s1");
+    await resolver.rankingSystem("s1");
+    expect(findByPk).toHaveBeenCalledTimes(1);
+
+    findByPk.mockResolvedValue({
+      id: "s1",
+      name: "after",
+      primary: false,
+      update: jest.fn().mockResolvedValue({ id: "s1" }),
+    } as never);
+    const user = { hasAnyPermission: jest.fn().mockResolvedValue(true) } as unknown as Player;
+    await resolver.updateRankingSystem(user, { id: "s1" } as never);
+
+    const after = await resolver.rankingSystem("s1");
+    expect(after).toMatchObject({ name: "after" });
+    jest.restoreAllMocks();
+  });
+});
