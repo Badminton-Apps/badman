@@ -3775,7 +3775,12 @@
         "confirmationNotUpdated": "{position} confirmation not updated",
         "errorCreatingGame": "Error creating game",
         "errorUpdatingGame": "Error updating game",
-        "encounterNotUpdated": "Error updating encounter"
+        "encounterNotUpdated": "Error updating encounter",
+        "errorUpdatingPlayers": "Error updating players",
+        "playersNotSaved": "The players were not changed: the line-up of {team} could not be saved.",
+        "playersNotSavedNoPermission": "The players were not changed: you are not allowed to change the line-up of {team}.",
+        "playersNotSavedNotStarted": "The players were not changed: the line-up of {team} can only be changed once the encounter has started.",
+        "playersNotSavedWindowClosed": "The players were not changed: the period for changing the line-up of {team} has passed."
       }
     },
     "settings": {

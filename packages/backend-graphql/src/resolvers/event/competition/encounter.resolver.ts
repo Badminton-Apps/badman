@@ -29,8 +29,10 @@ import {
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
-import { assertResultEditWindowOpen } from "./result-edit-window";
-import { requestEnterScores, Sync, SyncQueue } from "@badman/backend-queue";
+import { GraphQLError } from "graphql";
+import { assertGameLeaderWindowOpen, assertResultEditWindowOpen } from "./result-edit-window";
+import { Sync, SyncQueue } from "@badman/backend-queue";
+import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
 import {
@@ -728,7 +730,7 @@ export class EncounterCompetitionResolver {
       }
 
       // The home side appoints the game leader.
-      if (!(await this._canManageSide(user, encounter, "home"))) {
+      if (!(await this._canManageSide(user, encounter, "home", { boundGameLeader: false }))) {
         throw new UnauthorizedException(
           `You do not have permission to change the game leader of this encounter`
         );
@@ -786,20 +788,40 @@ export class EncounterCompetitionResolver {
   /**
    * Whether the user may manage one side's encounter staff: encounter admins, that club's
    * result enterers, that team's (temporary) captain, and the game leader, who sets both
-   * captains on the encounter form. Expects `home` and `away` to be included.
+   * captains on the encounter form. Unless `boundGameLeader` is false, the game leader only
+   * qualifies from the planned start until the end of the result edit window. Expects `home` and `away` to be included.
    */
   private async _canManageSide(
     user: Player,
     encounter: EncounterCompetition,
-    side: "home" | "away"
+    side: "home" | "away",
+    options: { boundGameLeader: boolean } = { boundGameLeader: true }
   ): Promise<boolean> {
     const team = encounter[side];
-    const staffIds = [encounter.gameLeaderId, team?.captainId, encounter[tempCaptainKey[side]]];
+    const staffIds = [team?.captainId, encounter[tempCaptainKey[side]]];
     if (user?.id && staffIds.includes(user.id)) {
       return true;
     }
 
-    return user.hasAnyPermission(["change-any:encounter", `${team?.clubId}_enter:results`]);
+    if (!options.boundGameLeader && user?.id && user.id === encounter.gameLeaderId) {
+      return true;
+    }
+
+    if (await user.hasAnyPermission(["change-any:encounter", `${team?.clubId}_enter:results`])) {
+      return true;
+    }
+
+    if (!user?.id || user.id !== encounter.gameLeaderId) return false;
+
+    try {
+      assertGameLeaderWindowOpen(encounter);
+    } catch (error) {
+      this.logger.warn(
+        `Game leader ${user.id} refused to change the ${side} captain (team ${team?.id}) of encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
+      );
+      throw error;
+    }
+    return true;
   }
 
   private _tempCaptainSides(data: { tempHomeCaptainId?: string; tempAwayCaptainId?: string }) {
@@ -835,21 +857,6 @@ export class EncounterCompetitionResolver {
     }
 
     assertResultEditWindowOpen(encounter);
-  }
-
-  private async requestResultPush(encounter: EncounterCompetition): Promise<void> {
-    const label = `encounter ${encounter.visualCode} (${encounter.id})`;
-    try {
-      const request = await requestEnterScores(this.syncQueue, encounter.id);
-      if (request.outcome === "skipped") {
-        this.logger.log(`EnterScores not requested for ${label} — ${request.reason}`);
-      } else {
-        this.logger.log(`EnterScores ${request.outcome} for ${label}`);
-      }
-    } catch (error) {
-      // The result is already committed; the RetryFailedEncounterSync cron requests the push later.
-      this.logger.error(`Requesting EnterScores for ${label} failed`, error);
-    }
   }
 
   @Mutation(() => EncounterCompetition)
@@ -911,7 +918,7 @@ export class EncounterCompetitionResolver {
     }
 
     if (shouldUpdateToernooiNL) {
-      await this.requestResultPush(result);
+      await requestResultPush(this.syncQueue, result, this.logger);
     }
 
     return result.toJSON();
