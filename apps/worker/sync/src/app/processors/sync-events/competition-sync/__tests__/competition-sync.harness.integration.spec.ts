@@ -48,7 +48,8 @@ import { CompetitionSyncer } from "../competition-sync";
  *   lastSync) mean the fake does not match the database (fidelity check);
  *   writes in the game, point and standing steps are the baseline that D2 and
  *   D3 are about.
- * - Fails when the sync stops early or writes outside the transaction.
+ * - Fails when the sync stops early, writes outside the transaction, or the
+ *   fidelity check finds writes.
  * - Runs the sync in one transaction and always rolls it back.
  *
  * The guard refuses the main database names and non-local hosts. It cannot
@@ -1326,6 +1327,9 @@ describeOrSkip("competition sync harness (BAD-416)", () => {
 
       expect(rolledBack).toBe(true);
       expect(report.steps.reduce((acc, s) => acc + s.outsideTxnWrites, 0)).toBe(0);
+      // Writes in these steps mean the fake does not match the database, so the
+      // numbers do not describe a sync with nothing changed.
+      expect(fidelityRowsWritten(report.steps)).toBe(0);
       if (error) {
         throw error;
       }
