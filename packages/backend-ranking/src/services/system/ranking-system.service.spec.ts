@@ -254,5 +254,51 @@ describe("RankingSystemService", () => {
       await expect(service.getById("s1")).resolves.toEqual({ id: "s1", name: "fresh" });
       expect(findByPk).toHaveBeenCalledTimes(2);
     });
+
+    it("keeps sharing the primary read that started after invalidate() when the older read ends", async () => {
+      const stale = deferred<RankingSystem>();
+      const fresh = deferred<RankingSystem>();
+      const findOne = jest
+        .spyOn(RankingSystem, "findOne")
+        .mockReturnValueOnce(stale.promise as never)
+        .mockReturnValueOnce(fresh.promise as never);
+
+      const before = service.getPrimary();
+      service.invalidate();
+      const first = service.getPrimary();
+      stale.resolve({ id: "stale" } as RankingSystem);
+      await before;
+      const second = service.getPrimary();
+      fresh.resolve({ id: "fresh" } as RankingSystem);
+
+      await expect(Promise.all([first, second])).resolves.toEqual([
+        { id: "fresh" },
+        { id: "fresh" },
+      ]);
+      expect(findOne).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps sharing the by-id read that started after invalidate() when the older read ends", async () => {
+      const stale = deferred<RankingSystem>();
+      const fresh = deferred<RankingSystem>();
+      const findByPk = jest
+        .spyOn(RankingSystem, "findByPk")
+        .mockReturnValueOnce(stale.promise as never)
+        .mockReturnValueOnce(fresh.promise as never);
+
+      const before = service.getById("s1");
+      service.invalidate();
+      const first = service.getById("s1");
+      stale.resolve({ id: "s1", name: "stale" } as unknown as RankingSystem);
+      await before;
+      const second = service.getById("s1");
+      fresh.resolve({ id: "s1", name: "fresh" } as unknown as RankingSystem);
+
+      await expect(Promise.all([first, second])).resolves.toEqual([
+        { id: "s1", name: "fresh" },
+        { id: "s1", name: "fresh" },
+      ]);
+      expect(findByPk).toHaveBeenCalledTimes(2);
+    });
   });
 });
