@@ -9,9 +9,12 @@
  * CREATE INDEX CONCURRENTLY does not lock the table, but it cannot run inside a
  * transaction block. So this migration opens no transaction and sends one
  * statement per query() call (a string with several statements runs as one
- * transaction). An interrupted build leaves an invalid index that IF NOT EXISTS
- * would skip; the pre-flight check in _shared-migrate.yml stops on those.
+ * transaction). A build that fails leaves an invalid index that IF NOT EXISTS
+ * would skip on a retry, so createIndexConcurrently checks every index after
+ * its build and stops the migration on an invalid one.
  */
+
+const { createIndexConcurrently } = require("../helpers/concurrent-index");
 
 const INDEXES = [
   // Every authenticated request looks the user up by Auth0 subject. Not unique:
@@ -67,8 +70,11 @@ module.exports = {
   useTransaction: false,
 
   up: async (queryInterface) => {
-    for (const [, name, definition] of INDEXES) {
-      await queryInterface.sequelize.query(
+    for (const [schema, name, definition] of INDEXES) {
+      await createIndexConcurrently(
+        queryInterface,
+        schema,
+        name,
         `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}" ON ${definition}`
       );
     }
