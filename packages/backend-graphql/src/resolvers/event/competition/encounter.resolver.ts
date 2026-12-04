@@ -127,72 +127,63 @@ export class EncounterCompetitionResolver {
         return [];
       }
 
-      // CTE pre-computes completed encounters once (avoids per-row correlated subquery).
-      // UNION branches let each player-involvement path hit its own index independently;
-      // UNION (not UNION ALL) deduplicates, so no outer DISTINCT needed.
+      // Each UNION branch starts from the player and reaches their encounters
+      // through an index (S2 research C1); UNION removes duplicates. Only for
+      // those candidates does the correlated count check "8 completed games",
+      // instead of aggregating every competition game first.
       const queryResult = await this._sequelize.query(
         `
-        WITH completed AS (
-          SELECT "linkId" AS id
-          FROM event."Games"
-          WHERE "linkType" = 'competition'
-            AND "winner" IS NOT NULL
-            AND "winner" != 0
-          GROUP BY "linkId"
-          HAVING COUNT(*) = 8
-        )
-        -- 1. Game leader / temp captains
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        WHERE ec."date" IS NOT NULL
-          AND (
-            ec."gameLeaderId" = :playerId
+        WITH candidates AS (
+          -- 1. Game leader / temp captains
+          SELECT ec.id, ec."date"
+          FROM event."EncounterCompetitions" ec
+          WHERE ec."gameLeaderId" = :playerId
             OR ec."tempHomeCaptainId" = :playerId
             OR ec."tempAwayCaptainId" = :playerId
-          )
-        UNION
-        -- 2. Home team captain
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        JOIN "Teams" t ON t.id = ec."homeTeamId" AND t."captainId" = :playerId
-        WHERE ec."date" IS NOT NULL
-        UNION
-        -- 3. Away team captain
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        JOIN "Teams" t ON t.id = ec."awayTeamId" AND t."captainId" = :playerId
-        WHERE ec."date" IS NOT NULL
-        UNION
-        -- 4. Home team member (active membership)
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        JOIN "TeamPlayerMemberships" tpm ON tpm."teamId" = ec."homeTeamId"
-          AND tpm."playerId" = :playerId
-          AND tpm."start" <= ec."date"
-          AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
-        WHERE ec."date" IS NOT NULL
-        UNION
-        -- 5. Away team member (active membership)
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        JOIN "TeamPlayerMemberships" tpm ON tpm."teamId" = ec."awayTeamId"
-          AND tpm."playerId" = :playerId
-          AND tpm."start" <= ec."date"
-          AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
-        WHERE ec."date" IS NOT NULL
-        UNION
-        -- 6. Game player
-        SELECT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        INNER JOIN completed c ON c.id = ec.id
-        JOIN event."Games" g ON g."linkId" = ec.id AND g."linkType" = 'competition'
-        JOIN event."GamePlayerMemberships" gpm ON gpm."gameId" = g.id AND gpm."playerId" = :playerId
-        WHERE ec."date" IS NOT NULL
+          UNION
+          -- 2. Home team captain
+          SELECT ec.id, ec."date"
+          FROM "Teams" t
+          JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = t.id
+          WHERE t."captainId" = :playerId
+          UNION
+          -- 3. Away team captain
+          SELECT ec.id, ec."date"
+          FROM "Teams" t
+          JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = t.id
+          WHERE t."captainId" = :playerId
+          UNION
+          -- 4. Home team member (active membership)
+          SELECT ec.id, ec."date"
+          FROM "TeamPlayerMemberships" tpm
+          JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = tpm."teamId"
+          WHERE tpm."playerId" = :playerId
+            AND tpm."start" <= ec."date"
+            AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
+          UNION
+          -- 5. Away team member (active membership)
+          SELECT ec.id, ec."date"
+          FROM "TeamPlayerMemberships" tpm
+          JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = tpm."teamId"
+          WHERE tpm."playerId" = :playerId
+            AND tpm."start" <= ec."date"
+            AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
+          UNION
+          -- 6. Game player
+          SELECT ec.id, ec."date"
+          FROM event."GamePlayerMemberships" gpm
+          JOIN event."Games" g ON g.id = gpm."gameId" AND g."linkType" = 'competition'
+          JOIN event."EncounterCompetitions" ec ON ec.id = g."linkId"
+          WHERE gpm."playerId" = :playerId
+        )
+        SELECT c.id, c."date"
+        FROM candidates c
+        WHERE c."date" IS NOT NULL
+          AND (SELECT count(*) FROM event."Games" g
+               WHERE g."linkId" = c.id
+                 AND g."linkType" = 'competition'
+                 AND g."winner" IS NOT NULL
+                 AND g."winner" != 0) = 8
       `,
         {
           replacements: { playerId: targetPlayerId },
