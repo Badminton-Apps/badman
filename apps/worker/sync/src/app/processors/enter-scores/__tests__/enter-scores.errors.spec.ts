@@ -1,4 +1,4 @@
-import { isResultAlreadyPresent } from "@badman/backend-queue";
+import { isGameNotEntered, isResultAlreadyPresent } from "@badman/backend-queue";
 import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
 
 describe("EnterScoresError", () => {
@@ -28,5 +28,25 @@ describe("isResultAlreadyPresent from @badman/backend-queue", () => {
     ["no reason", undefined],
   ])("is false for %s", (_, failedReason) => {
     expect(isResultAlreadyPresent(failedReason)).toBe(false);
+  });
+});
+
+describe("isGameNotEntered from @badman/backend-queue", () => {
+  it("is true for a push that failed because a played game could not be entered", () => {
+    const { message } = new EnterScoresError(EnterScoresErrorCode.GAME_NOT_ENTERED, "x");
+
+    expect(isGameNotEntered(message)).toBe(true);
+  });
+
+  it.each([
+    ["a real failure", new EnterScoresError(EnterScoresErrorCode.SAVE_FAILED, "x").message],
+    [
+      "another skipped push",
+      new EnterScoresError(EnterScoresErrorCode.RESULT_ALREADY_PRESENT, "x").message,
+    ],
+    ["a code mentioned mid-message", "foo [GAME_NOT_ENTERED] bar"],
+    ["no reason", undefined],
+  ])("is false for %s", (_, failedReason) => {
+    expect(isGameNotEntered(failedReason)).toBe(false);
   });
 });

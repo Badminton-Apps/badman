@@ -3859,6 +3859,11 @@ export type I18nTranslations = {
                     "errorCreatingGame": string;
                     "errorUpdatingGame": string;
                     "encounterNotUpdated": string;
+                    "errorUpdatingPlayers": string;
+                    "playersNotSaved": string;
+                    "playersNotSavedNoPermission": string;
+                    "playersNotSavedNotStarted": string;
+                    "playersNotSavedWindowClosed": string;
                 };
             };
             "settings": {
