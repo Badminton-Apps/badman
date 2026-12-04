@@ -44,7 +44,7 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
   }
 
   public async process(): Promise<EntryStepData[]> {
-    await runParallel(this.draws?.map((e) => this._processEntries(e)) ?? [], 1);
+    await runParallel(this.draws?.map((e) => () => this._processEntries(e)) ?? [], 1);
 
     return this._entries;
   }

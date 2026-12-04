@@ -40,7 +40,7 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
           this.encounters
             ?.filter((g) => g.encounter.drawId === e.draw.id)
             ?.map((r) => r.encounter) ?? [];
-        return this._processEncounters(e.draw, filtered);
+        return () => this._processEncounters(e.draw, filtered);
       }) ?? []
     );
   }
@@ -238,7 +238,7 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
     const teams = new Map<string, Team>();
 
     await runParallel(
-      encounters.map(async (e) => {
+      encounters.map((e) => async () => {
         try {
           if (!e.homeTeamId || !e.awayTeamId) {
             return;
@@ -284,7 +284,7 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
     const teamStandings = new Map<string, Standing>();
 
     await runParallel(
-      teams.map(async (team) => {
+      teams.map((team) => async () => {
         teamStandings.set(team.id, await this._standingTeam(draw, team));
       })
     );
