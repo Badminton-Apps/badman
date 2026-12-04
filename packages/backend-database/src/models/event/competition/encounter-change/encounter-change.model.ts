@@ -44,6 +44,13 @@ registerEnumType(EncounterChangeViewState, { name: "EncounterChangeViewState" })
 @Table({
   timestamps: true,
   schema: "event",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    {
+      name: "encounter_changes_encounter_created_idx",
+      fields: ["encounterId", { name: "createdAt", order: "DESC" }],
+    },
+  ],
 })
 @ObjectType({ description: "A EncounterChange" })
 export class EncounterChange extends Model {

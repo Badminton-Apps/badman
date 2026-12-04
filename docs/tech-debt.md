@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.8 — 2026-12-04 — Add "Database: indexes of the 2026 index migrations not
+  declared on the models" from S2 (BAD-412).
 - v1.7 — 2026-11-25 — Add "Season module: database instants assume
   midnight-in-Brussels storage" from spec 039 (S3 groundwork).
 - v1.6 — 2026-11-13 — Remove the duplicated "Enrollment validation:
@@ -50,6 +52,7 @@ Versions (newest first):
 | [Team: FE migration of `createTeam` callers (BAD-128)](#team-fe-migration-of-createteam-callers-bad-128)                         | Frontend | active frontend repo (separate); pointer only here                                                                                             | tracked in Linear                | BAD-128 closes                                                                                                               | open   |
 | [Enrollment validation: cross-request caching deferred](#enrollment-validation-cross-request-caching-deferred)                   | Backend  | `packages/backend-competition/enrollment/src/services/cache/enrollment-validation-cache.service.ts`                                            | ~1–2 days                        | First complaint that repeated `enrollmentValidation(validate: true)` calls are slow across separate GraphQL requests         | open   |
 | [Season module: database instants assume midnight-in-Brussels storage](#season-module-database-instants-assume-midnight-in-brussels-storage) | Backend | `packages/utils/src/lib/season/calendar.ts`, `packages/utils/src/lib/season/season.ts` | M | a service runs without `TZ=Europe/Brussels`, or a feature needs exact membership dates for 2022–2023 data | open |
+| [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -140,6 +143,13 @@ Versions (newest first):
   nestjs-i18n + fix key typings; (3) re-tighten lint rules and fix the ~9
   violations. Each is a small standalone PR.
 - **Status**: open. **Owner**: unowned.
+
+### Database: indexes of the 2026 index migrations not declared on the models
+
+- **Where:** `database/migrations/20260521000000-add_ranking_place_lookup_index.js` (`ranking_places_system_player_date_idx`) and `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` (`encounter_game_leader_idx`, `encounter_temp_home_captain_idx`, `encounter_temp_away_captain_idx`, `teams_captain_idx`).
+- **What:** AGENTS.md asks index migrations to declare the same index on the model, so `sync()` in tests matches production. These two migrations predate that rule (S2, BAD-412) and their indexes are not on the `RankingPlace`, `EncounterCompetition` and `Team` models. The S2 migrations do declare theirs.
+- **Why shipped:** S2 added the rule while touching other models; adding these was out of its scope. Tests do not depend on these indexes today.
+- **Fix:** add them as `@Index` or `@Table({ indexes })` on the three models (mind that `@Table({ indexes })` replaces the `@Index` decorators) and add them to `packages/backend-database/src/models/s2-indexes.spec.ts` or a sibling spec. Revisit when a test needs one of them, or on the next change to these models.
 
 ### Season module: database instants assume midnight-in-Brussels storage
 

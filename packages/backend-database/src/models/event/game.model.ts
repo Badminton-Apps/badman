@@ -100,6 +100,8 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index("games_played_at_idx")
   @Field(() => Date, { nullable: true })
   @Column(DataType.DATE)
   playedAt?: Date;

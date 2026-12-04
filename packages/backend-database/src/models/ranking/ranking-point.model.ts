@@ -10,7 +10,6 @@ import {
   DataType,
   Default,
   ForeignKey,
-  Index,
   IsUUID,
   Model,
   PrimaryKey,
@@ -24,6 +23,13 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "ranking",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  // @Table({ indexes }) replaces the @Index decorators of a model, so every index
+  // of this model is declared here.
+  indexes: [
+    { name: "point_system_index", fields: ["systemId", "playerId"] },
+    { name: "ranking_points_system_date_idx", fields: ["systemId", "rankingDate"] },
+  ],
 })
 @ObjectType({ description: "A RankingPoint" })
 export class RankingPoint extends Model {
@@ -73,13 +79,11 @@ export class RankingPoint extends Model {
   differenceInLevel?: number;
 
   @ForeignKey(() => RankingSystem)
-  @Index("point_system_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   systemId?: string;
 
   @ForeignKey(() => Player)
-  @Index("point_system_index")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   playerId?: string;

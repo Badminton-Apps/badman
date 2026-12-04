@@ -10,7 +10,7 @@ Evidence codes: **S** = Sentry traces (30 days), **P** = production statistics v
 
 ### Group A: missing and duplicate indexes (User Story 1)
 
-Measured with `measurements/group-a.sql` (one lookup per filter, the largest team, draw, club and so on) before and after `measurements/group-a-indexes.sql`. Warm median of 4 runs on the copy. A single lookup looks cheap in milliseconds; the gain comes from how often it runs (see the sequential scan counts). The 16 indexes take about 50 MB in total, 17 MB of it for `RankingPoints (systemId, rankingDate)`.
+Measured with `measurements/group-a.sql` (one lookup per filter, the largest team, draw, club and so on) before and after `measurements/group-a-indexes.sql`. The after column was measured again on a clone of the copy with the BAD-412 migrations applied (`20261130100000-add_s2_missing_indexes.js`, `20261130100100-drop_duplicate_indexes.js`), with the same results within measurement noise; A8 shows the values of that run. Warm median of 4 runs on the copy. A single lookup looks cheap in milliseconds; the gain comes from how often it runs (see the sequential scan counts). The 16 indexes take about 50 MB in total, 17 MB of it for `RankingPoints (systemId, rankingDate)`.
 
 | ID | Table and columns | Used by | Evidence | Before | After |
 | --- | --- | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Measured with `measurements/group-a.sql` (one lookup per filter, the largest tea
 | A5 | `event."EncounterCompetitions" ("drawId")`, `("homeTeamId", date)`, `("awayTeamId", date)` | calendars, draw encounters, change-request checks, sync per draw | P: 2.4M sequential scans, 180 billion rows read | 4.7–4.9 ms, 1,697 pages | 0.04–0.06 ms, 14–46 pages |
 | A6 | `personal."Assemblies" ("encounterId")` | encounter assemblies, game generation in sync | P: 12.0M sequential scans, 110 billion rows read | 0.9 ms, 1,216 pages | 0.02 ms, 3 pages |
 | A7 | `event."EncounterChanges" ("encounterId", "createdAt" DESC)`, `event."EncounterChangeDates" ("encounterChangeId")` | encounter change state on every encounter in a list | P: 3.4M sequential scans on change dates | 0.3–0.6 ms, 62–181 pages | 0.02–0.03 ms, 3–7 pages |
-| A8 | `public."TeamPlayerMemberships" ("teamId")`, `public."ClubPlayerMemberships" ("clubId")` | team players, club players | P: 134k / 13.6k sequential scans; existing indexes start with `playerId` | team 0.49 ms, 147 pages (34 rows); club 0.85 ms, 480 pages (1,138 rows) | team 0.14 ms, 14 pages; club 0.31 ms, 146 pages |
+| A8 | `public."TeamPlayerMemberships" ("teamId")`, `public."ClubPlayerMemberships" ("clubId")` | team players, club players | P: 134k / 13.6k sequential scans; existing indexes start with `playerId` | team 0.49 ms, 147 pages (34 rows); club 0.85 ms, 480 pages (1,138 rows) | team 0.03 ms, 14 pages; club 0.33 ms, 146 pages |
 | A9 | `event."Games" ("playedAt")`, `ranking."RankingPoints" ("systemId", "rankingDate")` | ranking recalculation per period (workers) | A; P: `Games` 320 sequential scans, 175M rows read | games 45 ms, 19,292 pages; points 57 ms, 8,274 pages | games 3.2 ms, 6,778 pages; points 4.1 ms, 2,922 pages |
 | A10 | Drop `players_id` and `players_slug` (no foreign key depends on them; all use `Players_pkey`), `lastPlaces_ranking_index` and `ranking_index` | every write to these tables | P: index list and usage; checked on the copy | | |
 
@@ -32,6 +32,8 @@ A10 in detail:
 - `players_id` and `lastPlaces_ranking_index` have high scan counts in production, but each is identical to an index that stays (`Players_pkey`, `lastPlaces_unique_constraint`). The planner uses the twin after the drop.
 - `lastPlaces_unique_constraint` stays because it backs a UNIQUE constraint (`DROP INDEX` cannot remove it) and the model declares that unique key.
 - `ranking_index` is not unique, backs no constraint, and is a prefix of `places_system_index`. Its scan count only shows that the planner prefers the smaller index. On the copy, only lookups on `playerId` alone use it; without it they read 18 instead of 7 pages (0.08 instead of 0.07 ms). Dropping it saves 62 MB and a write on every ranking place insert.
+- None of the 16 new indexes duplicates an index production already has (index list of the copy), and none overlaps with the five indexes of PR #1052, which are not in production yet.
+- `Players.sub` has 5 duplicate values among 2,084 filled-in subjects, so `players_sub_idx` is not unique.
 - The membership tables have the same pattern (`player_team_index` and `player_club_index` are prefixes of their unique keys), but those indexes are small (2–5 MB) and the tables see few writes, so they stay.
 
 ### Connection pool (User Story 2)

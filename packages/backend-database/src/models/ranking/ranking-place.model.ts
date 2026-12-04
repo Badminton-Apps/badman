@@ -20,7 +20,6 @@ import {
   DataType,
   Default,
   ForeignKey,
-  Index,
   IsUUID,
   Model,
   PrimaryKey,
@@ -57,10 +56,6 @@ export class RankingPlace extends Model {
   override createdAt?: Date;
 
   @Unique("unique_constraint")
-  @Index({
-    name: "ranking_index",
-    using: "BTREE",
-  })
   @Field(() => Date, { nullable: true })
   @Column(DataType.DATE)
   rankingDate?: Date;
@@ -148,20 +143,12 @@ export class RankingPlace extends Model {
 
   @Unique("unique_constraint")
   @ForeignKey(() => Player)
-  @Index({
-    name: "ranking_index",
-    using: "BTREE",
-  })
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   playerId?: string;
 
   @Unique("unique_constraint")
   @ForeignKey(() => RankingSystem)
-  @Index({
-    name: "ranking_index",
-    using: "BTREE",
-  })
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   systemId?: string;

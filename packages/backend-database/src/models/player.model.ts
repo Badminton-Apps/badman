@@ -25,6 +25,7 @@ import {
   HasOneSetAssociationMixin,
   InferAttributes,
   InferCreationAttributes,
+  Op,
 } from "sequelize";
 import {
   BeforeCreate,
@@ -89,6 +90,8 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.DATE)
   birthDate?: Date;
 
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index({ name: "players_sub_idx", where: { sub: { [Op.ne]: null } } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   sub?: string;

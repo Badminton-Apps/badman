@@ -50,6 +50,8 @@ export class ClubPlayerMembership extends Model<
   @ForeignKey(() => Club)
   @AllowNull(false)
   @Index("player_club_index")
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index("club_player_memberships_club_idx")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   declare clubId?: string;
