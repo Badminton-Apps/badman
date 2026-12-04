@@ -312,10 +312,14 @@ function sameMemberships(stored: MembershipRow[], wanted: MembershipRow[]): bool
   if (stored.length !== wanted.length) {
     return false;
   }
+  // Postgres returns the stored player id in lower case; the assembly may not.
   const key = (row: MembershipRow) =>
     MEMBERSHIP_FIELDS.map((field) => {
       const value = row[field];
-      return value == null ? "" : `${value}`;
+      if (value == null) {
+        return "";
+      }
+      return field === "playerId" ? `${value}`.toLowerCase() : `${value}`;
     }).join("|");
   const storedKeys = stored.map(key).sort();
   const wantedKeys = wanted.map(key).sort();
