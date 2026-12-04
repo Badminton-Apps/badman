@@ -14,8 +14,10 @@
  *
  * Same rules as 20261130100000-add_s2_missing_indexes.js: no transaction, one
  * statement per query() call. down recreates the indexes as they are in
- * production.
+ * production, and checks each one after its build.
  */
+
+const { createIndexConcurrently } = require("../helpers/concurrent-index");
 
 const DROPPED = [
   ["public", "players_id", `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "players_id" ON public."Players" ("id")`],
@@ -49,8 +51,8 @@ module.exports = {
   },
 
   down: async (queryInterface) => {
-    for (const [, , recreate] of DROPPED) {
-      await queryInterface.sequelize.query(recreate);
+    for (const [schema, name, recreate] of DROPPED) {
+      await createIndexConcurrently(queryInterface, schema, name, recreate);
     }
   },
 };
