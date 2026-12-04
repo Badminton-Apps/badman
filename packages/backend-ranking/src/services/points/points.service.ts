@@ -15,6 +15,9 @@ import { Queue } from "bull";
 import moment from "moment";
 import { Op, Transaction } from "sequelize";
 
+// For callers that load the points they pass as existingPoints (BAD-416, D3).
+export { EXISTING_POINT_ATTRIBUTES } from "@badman/belgium-flanders-points";
+
 /* TODO:
 - [ ] We need to determine which point service / queue to trigger when running the general pointsservice
 

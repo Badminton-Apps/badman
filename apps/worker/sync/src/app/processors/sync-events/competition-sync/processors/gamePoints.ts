@@ -7,7 +7,11 @@ import {
   RankingSystem,
 } from "@badman/backend-database";
 
-import { PointsService, StartVisualRankingDate } from "@badman/backend-ranking";
+import {
+  EXISTING_POINT_ATTRIBUTES,
+  PointsService,
+  StartVisualRankingDate,
+} from "@badman/backend-ranking";
 import { Logger } from "@nestjs/common";
 import { Op } from "sequelize";
 import { StepOptions, StepProcessor } from "../../../../processing";
@@ -76,7 +80,7 @@ export class CompetitionSyncPointProcessor extends StepProcessor {
                 // Everything createRankingPointforGame compares, so it does not
                 // read the points of every game again (BAD-416, D3).
                 model: RankingPoint,
-                attributes: ["id", "gameId", "systemId", "playerId", "points", "differenceInLevel"],
+                attributes: [...EXISTING_POINT_ATTRIBUTES],
                 required: false,
                 where: { systemId: rankingSystem.id },
               },

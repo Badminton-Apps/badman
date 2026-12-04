@@ -13,7 +13,10 @@ import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Sequelize } from "sequelize-typescript";
 
-import { BelgiumFlandersPointsService } from "./belgium-flanders-points.service";
+import {
+  EXISTING_POINT_ATTRIBUTES,
+  BelgiumFlandersPointsService,
+} from "./belgium-flanders-points.service";
 
 describe("BelgiumFlandersPointsService", () => {
   let service: BelgiumFlandersPointsService;
@@ -708,7 +711,7 @@ describe("BelgiumFlandersPointsService", () => {
       await RankingPoint.update({ differenceInLevel: -1 }, { where: { playerId: loserId } });
       // The attributes the competition point step loads (gamePoints.ts)
       const existingPoints = await RankingPoint.findAll({
-        attributes: ["id", "gameId", "systemId", "playerId", "points", "differenceInLevel"],
+        attributes: [...EXISTING_POINT_ATTRIBUTES],
         where: { gameId: game.id, systemId: system.id },
       });
 
