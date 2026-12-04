@@ -106,13 +106,13 @@
 
 ### Tests for User Story 4
 
-- [ ] T028 [P] [US4] Write failing unit tests in `apps/scripts/src/app/scripts/repair-incomplete-result-pushes/repair-incomplete-result-pushes.service.spec.ts` (mocked model statics and queue): dry run selects synced encounters of the current season with a played game without `visualCode` and writes nothing; apply only touches ids present in the given list, clears `scoresSyncedAt` and calls `requestEnterScores` once per encounter; apply refuses to run without a list; report maps audit rows to `completed` / `already_complete` / `skipped` / `failed` and restores the remembered `scoresSyncedAt` for skipped and failed encounters only
+- [x] T028 [P] [US4] Write failing unit tests in `apps/scripts/src/app/scripts/repair-incomplete-result-pushes/repair-incomplete-result-pushes.service.spec.ts` (mocked model statics and queue): dry run selects synced encounters of the current season with a played game without `visualCode` and writes nothing; apply only touches ids present in the given list, clears `scoresSyncedAt` and calls `requestEnterScores` once per encounter; apply refuses to run without a list; report maps audit rows to `completed` / `already_complete` / `skipped` / `failed` and restores the remembered `scoresSyncedAt` for skipped and failed encounters only
 
 ### Implementation for User Story 4
 
-- [ ] T029 [US4] Create `apps/scripts/src/app/scripts/repair-incomplete-result-pushes/repair-incomplete-result-pushes.service.ts` and `index.ts` with `findAffected()`, `writeList(path)`, `apply(listPath)` (stores `previousScoresSyncedAt` per encounter in the list before clearing it) and `report(listPath)` (restores it for skipped and failed encounters) per research R5; make T028 pass (depends on T025 being released for `apply` to be useful)
-- [ ] T030 [US4] Wire the service into `apps/scripts/src/app/app.module.ts` and `apps/scripts/src/app/scripts/index.ts` (import the queue module from `@badman/backend-queue`, add the `workspace:*` dependency to `apps/scripts/package.json` if missing, run `pnpm install`), following how the existing scripts are selected and started
-- [ ] T031 [US4] Replace the indicative commands in `specs/039-fix-push-missing-games/quickstart.md` ("Repair run") with the real invocation
+- [x] T029 [US4] Create `apps/scripts/src/app/scripts/repair-incomplete-result-pushes/repair-incomplete-result-pushes.service.ts` and `index.ts` with `findAffected()`, `writeList(path)`, `apply(listPath)` (stores `previousScoresSyncedAt` per encounter in the list before clearing it) and `report(listPath)` (restores it for skipped and failed encounters) per research R5; make T028 pass (depends on T025 being released for `apply` to be useful)
+- [x] T030 [US4] Wire the service into `apps/scripts/src/app/app.module.ts` and `apps/scripts/src/app/scripts/index.ts` (import the queue module from `@badman/backend-queue`, add the `workspace:*` dependency to `apps/scripts/package.json` if missing, run `pnpm install`), following how the existing scripts are selected and started
+- [x] T031 [US4] Replace the indicative commands in `specs/039-fix-push-missing-games/quickstart.md` ("Repair run") with the real invocation
 - [ ] T032 [US4] After the backend release: run the dry run against production, send the list to the competition manager, and obtain explicit approval for the repair run and for using the 36-hour end for line-ups and temporary captains (FR-013a); record the approval in the PR or the Linear issue
 - [ ] T033 [US4] After approval: run `apply` for the reviewed list, then `report`; send the skipped encounters (at least 9 expected) to the competition manager and attach the report to the Linear issue
 
@@ -163,11 +163,11 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T048 [P] Run `prettier --check .` and `pnpm turbo run lint test --affected` with `TURBO_SCM_BASE=origin/main`
-- [ ] T049 Open the PR `hotfix/039-fix-push-missing-games` → `main` with a Conventional Commit title (`fix(sync): …`); state in the description that Constitution Principles III, IV and V are touched and how; link the spec, plan and bug assessment
+- [x] T048 [P] Run `prettier --check .` and `pnpm turbo run lint test --affected` with `TURBO_SCM_BASE=origin/main`
+- [x] T049 Open the PR `hotfix/039-fix-push-missing-games` → `main` with a Conventional Commit title (`fix(sync): …`); state in the description that Constitution Principles III, IV and V are touched and how; link the spec, plan and bug assessment
 - [ ] T050 After the production deploy, run the weekly success queries from `quickstart.md` ("Success measure after release") for the first two weeks and add the numbers to the Linear issue: pushed-with-missing-games (SC-001), line-ups saved during the encounter (SC-007), games deviating from the line-up (SC-008), and the count of logged game-leader refusals (SC-009)
 - [ ] T051 Carry the hotfix to `develop` by cherry-pick (the automatic back-merge is disabled) and open the PR into `develop`
-- [ ] T052 [P] Add an entry to `docs/tech-debt.md` only if T017 kept `matchGamesToAssembly.ts` as dead code
+- [x] T052 [P] Add an entry to `docs/tech-debt.md` only if T017 kept `matchGamesToAssembly.ts` as dead code (not needed: T017 deleted it)
 
 ---
 
