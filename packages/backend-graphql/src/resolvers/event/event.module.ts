@@ -7,14 +7,11 @@ import { EnrollmentValidationCacheService } from "./enrollment-validation-cache.
 import { TournamentResolverModule } from "./tournament.module";
 import { NotificationsModule } from "@badman/backend-notifications";
 import { EnrollmentModule } from "@badman/backend-enrollment";
-import {
-  StandingLoaderService,
-  SubEventCompetitionLoaderService,
-  TeamLoaderService,
-} from "../../loaders";
+import { LoadersModule, StandingLoaderService } from "../../loaders";
 
 @Module({
   imports: [
+    LoadersModule,
     ConfigModule,
     CompetitionResolverModule,
     TournamentResolverModule,
@@ -25,8 +22,6 @@ import {
     EventEntryResolver,
     EntryCompetitionPlayersResolver,
     EnrollmentFinalizeService,
-    SubEventCompetitionLoaderService,
-    TeamLoaderService,
     StandingLoaderService,
     EnrollmentValidationCacheService,
   ],
