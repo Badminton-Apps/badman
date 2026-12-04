@@ -36,9 +36,10 @@ describe("BelgiumFlandersPlacesService.newPlaceForPlayer", () => {
     gameType: GameType,
     playedAt: Date,
     points: number,
-    differenceInLevel = 0
+    differenceInLevel = 0,
+    id?: string
   ) {
-    const created = await Game.create({ gameType, playedAt }, { hooks: false });
+    const created = await Game.create({ id, gameType, playedAt }, { hooks: false });
     await GamePlayerMembership.create(
       { gameId: created.id, playerId, team: 1, player: 1, systemId: system.id },
       { hooks: false }
@@ -202,6 +203,24 @@ describe("BelgiumFlandersPlacesService.newPlaceForPlayer", () => {
       await service.newPlaceForPlayer(p, system, stop, start, {});
 
       expect((await place(p.id))?.singlePoints).toBe(20);
+    } finally {
+      await system.update({ latestXGamesToUse: null as unknown as number });
+    }
+  });
+
+  it("breaks a tie in playedAt on the game id, newest id first (BAD-417, E2)", async () => {
+    // Games of one encounter share playedAt. The lower id is stored first, so
+    // without the tiebreaker the database returns it first.
+    const p = await player();
+    await system.update({ latestXGamesToUse: 1 });
+    try {
+      const playedAt = weeksBefore(stop, 1);
+      await game(p.id, GameType.S, playedAt, 30, 0, "00000000-0000-4000-8000-000000000001");
+      await game(p.id, GameType.S, playedAt, 70, 0, "ffffffff-ffff-4fff-bfff-ffffffffffff");
+
+      await service.newPlaceForPlayer(p, system, stop, start, {});
+
+      expect((await place(p.id))?.singlePoints).toBe(70);
     } finally {
       await system.update({ latestXGamesToUse: null as unknown as number });
     }
