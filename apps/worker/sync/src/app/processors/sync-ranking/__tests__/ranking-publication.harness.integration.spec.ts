@@ -33,7 +33,8 @@ import { RankingSyncer } from "../ranking-sync";
  *   processSinglePublication), by default as a new publication one week
  *   later (RANKING_HARNESS_MODE=new: every place inserted, every last place
  *   moved on), or again on its own date (RANKING_HARNESS_MODE=existing).
- * - Runs in one transaction and always rolls it back.
+ * - Runs in one transaction and always rolls it back. Fails when the
+ *   publication stores no places, or writes outside the transaction.
  *
  * Nothing leaves the machine: Visual is faked and the ranking queue throws
  * when touched. The report holds aggregate counts only, no personal data.
@@ -288,6 +289,9 @@ describeOrSkip("ranking publication harness (BAD-417)", () => {
       if (error) {
         throw error;
       }
+      // A run that stores no places (e.g. every category name stopped matching)
+      // measures nothing.
+      expect(stats?.places ?? 0).toBeGreaterThan(0);
     },
     60 * 60_000
   );
