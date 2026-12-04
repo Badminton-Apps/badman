@@ -30,7 +30,11 @@ import {
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
-import { gamePlayerFilterAsSubquery, referencesGames } from "./encounter-filters";
+import {
+  gamePlayerFilterAsSubquery,
+  orderReferencesGames,
+  referencesGames,
+} from "./encounter-filters";
 import { assertResultEditWindowOpen } from "./result-edit-window";
 import { requestEnterScores, Sync, SyncQueue } from "@badman/backend-queue";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
@@ -292,9 +296,7 @@ export class EncounterCompetitionResolver {
       // All or nothing: if another games condition is left, keep the original
       // filter so both conditions still apply to the same joined game.
       const where = referencesGames(rewritten) ? findOptions.where : rewritten;
-      const filtersOnGames =
-        referencesGames(where) ||
-        (listArgs.order ?? []).some(({ field }) => /^\$?games(\.|->)/.test(field));
+      const filtersOnGames = referencesGames(where) || orderReferencesGames(listArgs.order);
       const result = await EncounterCompetition.findAndCountAll({
         include: [
           {

@@ -86,3 +86,8 @@ export function referencesGames(where: Node): boolean {
     return referencesGames(value);
   });
 }
+
+/** Whether a list order sorts on a column of the games include, so it needs the join. */
+export function orderReferencesGames(order: { field: string }[] | undefined): boolean {
+  return (order ?? []).some(({ field }) => GAMES_COLUMN.test(field));
+}
