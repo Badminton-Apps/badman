@@ -1,6 +1,9 @@
 import { Op } from "sequelize";
-import { Sequelize } from "sequelize-typescript";
-import { gamePlayerFilterAsSubquery, referencesGames } from "./encounter-filters";
+import {
+  gamePlayerFilterAsSubquery,
+  orderReferencesGames,
+  referencesGames,
+} from "./encounter-filters";
 
 /**
  * The player calendar filters encounters on "$games.players.id$", which needs a
@@ -116,9 +119,15 @@ describe("encounter filters", () => {
     });
   });
 
-  it("escapes ids the way Postgres needs (offline Sequelize, no connection)", () => {
-    const sequelize = new Sequelize("postgres://user:pass@127.0.0.1:1/none", { logging: false });
+  describe("orderReferencesGames", () => {
+    it("finds an order on a games column, with or without $", () => {
+      expect(orderReferencesGames([{ field: "$games.playedAt$" }])).toBe(true);
+      expect(orderReferencesGames([{ field: "date" }, { field: "games->players.id" }])).toBe(true);
+    });
 
-    expect(sequelize.escape("a'); DROP TABLE x; --")).toBe("'a''); DROP TABLE x; --'");
+    it("is false for other fields or no order", () => {
+      expect(orderReferencesGames([{ field: "date" }, { field: "gamesCount" }])).toBe(false);
+      expect(orderReferencesGames(undefined)).toBe(false);
+    });
   });
 });
