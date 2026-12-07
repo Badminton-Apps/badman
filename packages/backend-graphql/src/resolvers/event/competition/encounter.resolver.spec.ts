@@ -4,6 +4,7 @@ import {
   EncounterChange,
   EncounterChangeDate,
   EncounterCompetition,
+  Game,
   Logging,
   Player,
   Team,
@@ -1138,5 +1139,71 @@ describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
     expect(sql).toMatch(
       /\(SELECT count\(\*\) FROM event\."Games" g WHERE g\."linkId" = c\.id AND g\."linkType" = 'competition' AND g\."winner" IS NOT NULL AND g\."winner" != 0\) = 8/i
     );
+  });
+});
+
+describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () => {
+  let resolver: EncounterCompetitionResolver;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const includedAliases = (findAndCountAll: jest.SpyInstance) =>
+    (findAndCountAll.mock.calls[0][0] as { include: { model: unknown; as: string }[] }).include.map(
+      (i) => i.as
+    );
+
+  it("joins only the teams when the filter does not need the games", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { $or: [{ homeTeamId: ["team-1"] }, { awayTeamId: ["team-1"] }] },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
+  });
+
+  it("joins games and players when the filter refers to them, also inside $or", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { $or: [{ homeTeamId: ["team-1"] }, { "$games.players.id$": "player-1" }] },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+    const games = (
+      findAndCountAll.mock.calls[0][0] as { include: { model: unknown; include?: unknown[] }[] }
+    ).include[2];
+    expect(games.model).toBe(Game);
+    expect(games.include).toEqual([
+      expect.objectContaining({ model: Player, as: "players", attributes: [] }),
+    ]);
+  });
+
+  it("joins games when the order refers to them", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { homeTeamId: ["team-1"] },
+      order: [{ field: "games.playedAt", direction: "DESC" }],
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+  });
+
+  it("returns an empty page when the query fails", async () => {
+    jest.spyOn(EncounterCompetition, "findAndCountAll").mockRejectedValue(new Error("boom"));
+
+    await expect(resolver.encounterCompetitions({})).resolves.toEqual({ count: 0, rows: [] });
   });
 });
