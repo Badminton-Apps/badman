@@ -1,6 +1,6 @@
 import { CronJob, RankingSystem } from "@badman/backend-database";
 import { RankingQueue, Ranking, SyncQueue, UpdateRankingJob } from "@badman/backend-queue";
-import { ConfigType, getRankingPeriods } from "@badman/utils";
+import { ConfigType, getRankingPeriods, isFederationRankingSystem } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -163,6 +163,12 @@ export class CronService implements OnModuleInit {
 
       if (job) {
         job.cronTime = cronTime;
+        // Never for the system the ranking sync fills (BAD-405): switch off a
+        // job created before, so it is not scheduled.
+        if (isFederationRankingSystem(system)) {
+          job.active = false;
+          jobs.splice(jobs.indexOf(job), 1);
+        }
         await job.save();
         continue;
       }
@@ -177,7 +183,8 @@ export class CronService implements OnModuleInit {
           cronTime,
           running: false,
           type: "ranking",
-          active: system.calculateUpdates,
+          // Never for the system the ranking sync fills (BAD-405).
+          active: system.calculateUpdates && !isFederationRankingSystem(system),
           meta: {
             queueName: RankingQueue,
             jobName: Ranking.UpdateRanking,

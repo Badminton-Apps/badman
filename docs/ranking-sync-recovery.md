@@ -77,9 +77,9 @@ Result: federation snapshot is restored, but local-derived state (`RankingLastPl
 | Phase 1 finding | Action |
 |---|---|
 | Holes in date histogram | Phase 2 |
-| No holes, but `RankingLastPlace` lags newest `RankingPlace` | Phase 3 |
+| No holes, but `RankingLastPlace` lags newest `RankingPlace` | Federation system: Phase 2 for the lagging range (the sync's hooks update the last place). Badman's own systems: Phase 3 |
 | No holes, `RankingLastPlace` correct, but games during gap have no points | Phase 4 |
-| Cross-check against federation differs from `RankingLastPlace` for any sampled player | Phase 2 + Phase 3 |
+| Cross-check against federation differs from `RankingLastPlace` for any sampled player | Phase 2 (+ Phase 3 for points) |
 
 ### Phase 2 — Backfill missing `RankingPlace` rows
 
@@ -94,17 +94,17 @@ Result: federation snapshot is restored, but local-derived state (`RankingLastPl
 - [ ] Re-run the date histogram query from Phase 1. Confirm there are no holes for the gap range.
 - [ ] If a single publication keeps failing, fetch it manually via `VisualService` to inspect the federation response.
 
-### Phase 3 — Force places recalc
+### Phase 3 — Recalculate points (and places of Badman's own systems)
 
-- [ ] Rewind the watermark on the affected system so the recalc reaches back into the gap:
+The federation system (`VISUAL`) gets its places from the publications only: Phase 2 restores them, and the calculation skips them (BAD-405). For it, this phase recalculates points only. A system Badman calculates itself also gets its places recalculated.
+
+- [ ] Rewind the calculation watermark on the affected system so the recalc reaches back into the gap. Leave `updateLastUpdate` of the federation system alone: the sync sets it from the federation.
   ```sql
   UPDATE ranking."RankingSystems"
-  SET "calculationLastUpdate" = '<pre_gap_date>',
-      "updateLastUpdate"      = '<pre_gap_date>'
+  SET "calculationLastUpdate" = '<pre_gap_date>'
   WHERE id = '<SYSTEM_ID>';
   ```
-- [ ] Confirm `calculate_updates = true` on the system. If false, the recalc cron is gated off entirely.
-- [ ] Enqueue the recalc job directly with both flags **true** (the daily cron uses `false`/`false` and won't fix points):
+- [ ] Enqueue the recalc job directly with both flags **true** (the daily cron uses `false`/`false` and won't fix points; it is inactive for the federation system):
   ```ts
   rankingQueue.add('UpdateRanking', {
     systemId: '<SYSTEM_ID>',
