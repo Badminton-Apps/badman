@@ -287,6 +287,7 @@
         "players-above-lower": "Paar met hogere opstellingsindex staat voor dit paar opgesteld.",
         "team-index": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag minimaal <strong>{baseIndex}</strong> zijn.",
         "team-to-strong": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de grens van de afdeling <strong>{minIndex}</strong> komen.",
+        "team-to-strong-base": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de basisindex van de ploeg <strong>{baseIndex}</strong> komen. Die is sterker dan de grens van de afdeling (<strong>{divisionMinIndex}</strong>) en geldt daarom als grens.",
         "title": "Fouten",
         "to-much": "Speler mag maximaal 2 (gemengd) dubbels en 1 enkel spelen."
       },
@@ -1296,6 +1297,7 @@
         "baseIndex": {
           "loading": "Team laden..."
         },
+        "divisionLimitsExempt": "Gestegen of gedaald: de grenzen van de afdeling gelden niet",
         "categories": {
           "M": "Heren",
           "F": "Dames",

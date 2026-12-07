@@ -119,6 +119,13 @@ export class TeamEnrollmentOutput {
   @Field(() => Int, { nullable: true })
   maxBaseIndex?: number;
 
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      "The division limits do not apply: the team was promoted or relegated last season (C320 art. 25§5, BAD-402). Clients show a lock instead of a limit error.",
+  })
+  divisionLimitsExempt?: boolean;
+
   @Field(() => [EnrollmentValidationError], { nullable: "itemsAndList" })
   errors?: EnrollmentValidationError[];
 

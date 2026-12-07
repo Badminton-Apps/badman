@@ -287,6 +287,7 @@
         "players-above-lower": "La paire avec un indice de configuration plus élevé est alignée avant cette paire.",
         "team-index": "L'indice de décalage des titulaires est <strong>{teamIndex}</strong> et peut être au moins <strong>{baseIndex}</strong> .",
         "team-to-strong": "L'indice de décalage des titulaires est <strong>{teamIndex}</strong> et ne peut pas tomber en dessous de la limite de la fourchette <strong>{minIndex}</strong> ",
+        "team-to-strong-base": "L'indice d'équipe des titulaires est <strong>{teamIndex}</strong> et ne peut pas descendre en dessous de l'indice de base de l'équipe <strong>{baseIndex}</strong>. Celui-ci est plus fort que la limite de la division (<strong>{divisionMinIndex}</strong>) et constitue donc la limite.",
         "title": "Erreurs",
         "to-much": "Le joueur peut jouer un maximum de 2 doubles (mixtes) et 1 simple."
       },
@@ -1940,6 +1941,7 @@
         "baseIndex": {
           "loading": "Chargement de l'équipe..."
         },
+        "divisionLimitsExempt": "Promue ou reléguée : les limites de la division ne s'appliquent pas",
         "categories": {
           "M": "Hommes",
           "F": "Dames",

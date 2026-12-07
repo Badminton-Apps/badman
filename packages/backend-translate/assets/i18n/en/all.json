@@ -292,6 +292,7 @@
         "players-above-lower": "Pair with higher lineup index is lined up in front of this pair.",
         "team-index": "Team index titulars equals <strong>{teamIndex}</strong> and is allowed to mimimally be <strong>{baseIndex}</strong>",
         "team-to-strong": "Team index titulars equals <strong>{teamIndex}</strong> cannot be lower then allowed in the division <strong>{minIndex}</strong>",
+        "team-to-strong-base": "Team index of the line-up is <strong>{teamIndex}</strong> and may not be lower than the team's base index <strong>{baseIndex}</strong>. The base index is stronger than the division limit (<strong>{divisionMinIndex}</strong>), so it is the limit.",
         "title": "Errors",
         "to-much": "Player may play a maximum of 2 (mixed) doubles and 1 single."
       },
@@ -1578,6 +1579,7 @@
         "baseIndex": {
           "loading": "Loading team..."
         },
+        "divisionLimitsExempt": "Promoted or relegated: the division limits do not apply",
         "categories": {
           "M": "Men",
           "F": "Women",
