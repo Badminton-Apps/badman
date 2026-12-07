@@ -734,6 +734,20 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           expect(encounter.update).toHaveBeenCalledWith(data, expect.any(Object));
         });
 
+        it("refuses the game leader once the encounter is finished with ENCOUNTER_FINISHED", async () => {
+          const { encounter, warn, result } = await run(
+            new Date(date.getTime() + 2 * HOUR),
+            "leader-uuid",
+            { finished: true }
+          );
+
+          await expect(result).rejects.toMatchObject({
+            extensions: { code: ErrorCode.ENCOUNTER_FINISHED, encounterId: "enc-uuid" },
+          });
+          expect(encounter.update).not.toHaveBeenCalled();
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+        });
+
         it("refuses the game leader before the start with ENCOUNTER_NOT_STARTED, and logs it", async () => {
           const { encounter, warn, result } = await run(new Date(date.getTime() - 1000));
 
@@ -1000,6 +1014,46 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
 
         await expect(
           resolver.updateEncounterCompetition(user, "enc-uuid", { ...confirm })
+        ).resolves.toEqual({ id: "enc-uuid" });
+        expect(encounter.update).toHaveBeenCalled();
+      });
+
+      it("refuses the game leader reopening a finished encounter with ENCOUNTER_FINISHED", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        const tx = useTransaction();
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+
+        await expect(
+          resolver.updateEncounterCompetition(gameLeader, "enc-uuid", { finished: false })
+        ).rejects.toMatchObject({
+          extensions: { code: ErrorCode.ENCOUNTER_FINISHED, encounterId: "enc-uuid" },
+        });
+        expect(encounter.update).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+      });
+
+      it("lets the game leader correct a finished encounter without reopening it", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(gameLeader, "enc-uuid", { ...confirm })
+        ).resolves.toEqual({ id: "enc-uuid" });
+      });
+
+      it.each([
+        ["the home club admin", homeClubAdmin],
+        ["an encounter admin", encounterAdmin],
+      ])("lets %s reopen a finished encounter", async (_, user) => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(user, "enc-uuid", { finished: false })
         ).resolves.toEqual({ id: "enc-uuid" });
         expect(encounter.update).toHaveBeenCalled();
       });

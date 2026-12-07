@@ -250,6 +250,112 @@ describe("GamesResolver — result rights", () => {
     });
   });
 
+  describe("after the encounter is finished", () => {
+    const finishedEncounter = () =>
+      ({ ...encounterStartedAgo(2), finished: true }) as unknown as EncounterCompetition;
+    const currentPlayers = [
+      { id: "p1", GamePlayerMembership: { team: 1, player: 1 } },
+      { id: "p2", GamePlayerMembership: { team: 2, player: 1 } },
+    ];
+    let game: Game;
+
+    beforeEach(() => {
+      game = {
+        id: "game-uuid",
+        playedAt: null,
+        winner: 0,
+        players: currentPlayers,
+      } as unknown as Game;
+      game.update = jest.fn().mockResolvedValue(game);
+      game.changed = jest.fn() as unknown as Game["changed"];
+      game.save = jest.fn().mockResolvedValue(game);
+      jest.spyOn(Game, "findByPk").mockResolvedValue(game);
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(finishedEncounter());
+      jest.spyOn(RankingLastPlace, "findOne").mockResolvedValue(null);
+      jest.spyOn(GamePlayerMembership, "findAll").mockResolvedValue([]);
+      jest.spyOn(GamePlayerMembership, "bulkCreate").mockResolvedValue([]);
+      jest.spyOn(GamePlayerMembership, "destroy").mockResolvedValue(0);
+    });
+
+    const withPlayers = (players: Array<{ id: string; team: number; player: number }>) =>
+      ({
+        ...gameUpdate,
+        players: players.map((p) => ({ ...p, systemId: "system-uuid" })),
+      }) as GameUpdateInput;
+
+    it("refuses the game leader a change of players with ENCOUNTER_FINISHED", async () => {
+      const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+
+      const error = await resolver
+        .updateGame(
+          withPlayers([
+            { id: "p1", team: 1, player: 1 },
+            { id: "p3", team: 2, player: 1 },
+          ]),
+          gameLeader
+        )
+        .catch((e) => e);
+
+      expect((error as GraphQLError).extensions).toEqual({
+        code: ErrorCode.ENCOUNTER_FINISHED,
+        encounterId: "enc-uuid",
+      });
+      expect(game.update).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+    });
+
+    it("refuses the game leader swapping a player to the other side", async () => {
+      await expect(
+        resolver.updateGame(
+          withPlayers([
+            { id: "p1", team: 2, player: 1 },
+            { id: "p2", team: 1, player: 1 },
+          ]),
+          gameLeader
+        )
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_FINISHED } });
+    });
+
+    it("lets the game leader correct scores when the same players are sent", async () => {
+      await expect(
+        resolver.updateGame(
+          withPlayers([
+            { id: "p2", team: 2, player: 1 },
+            { id: "p1", team: 1, player: 1 },
+          ]),
+          gameLeader
+        )
+      ).resolves.toBe(game);
+      expect(game.update).toHaveBeenCalled();
+    });
+
+    it("lets the game leader correct scores without sending players", async () => {
+      await expect(resolver.updateGame(gameUpdate, gameLeader)).resolves.toBe(game);
+    });
+
+    it("lets an encounter admin change the players", async () => {
+      await expect(
+        resolver.updateGame(withPlayers([{ id: "p9", team: 1, player: 1 }]), encounterAdmin)
+      ).resolves.toBe(game);
+    });
+
+    it("refuses the game leader a new game with players", async () => {
+      const createSpy = jest.spyOn(Game, "create");
+
+      await expect(
+        resolver.createGame(
+          {
+            ...newGame,
+            players: [{ id: "p1", team: 1, player: 1, systemId: "system-uuid" }],
+          } as unknown as GameNewInput,
+          gameLeader
+        )
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_FINISHED } });
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe("updateGame — toernooi.nl push", () => {
     let game: Game;
 
@@ -283,7 +389,7 @@ describe("GamesResolver — result rights", () => {
     it("requests the push after the commit for a finished, unsynced result", async () => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
 
-      await resolver.updateGame(playerChange, gameLeader);
+      await resolver.updateGame(playerChange, encounterAdmin);
 
       expect(syncQueue.add).toHaveBeenCalledWith(
         Sync.EnterScores,
@@ -305,7 +411,7 @@ describe("GamesResolver — result rights", () => {
       };
       syncQueue.getJob.mockResolvedValue(failed);
 
-      await resolver.updateGame(playerChange, gameLeader);
+      await resolver.updateGame(playerChange, encounterAdmin);
 
       expect(failed.retry).toHaveBeenCalled();
     });
@@ -313,7 +419,7 @@ describe("GamesResolver — result rights", () => {
     it("bumps the game's updatedAt when its players change", async () => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
 
-      await resolver.updateGame(playerChange, gameLeader);
+      await resolver.updateGame(playerChange, encounterAdmin);
 
       expect(game.changed).toHaveBeenCalledWith("updatedAt", true);
       expect(game.save).toHaveBeenCalledWith({ transaction: tx });
@@ -334,7 +440,7 @@ describe("GamesResolver — result rights", () => {
     ])("does not request a push when %s", async (_, overrides) => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult(overrides));
 
-      await resolver.updateGame(playerChange, gameLeader);
+      await resolver.updateGame(playerChange, encounterAdmin);
 
       expect(syncQueue.getJob).not.toHaveBeenCalled();
       expect(syncQueue.add).not.toHaveBeenCalled();
@@ -344,7 +450,7 @@ describe("GamesResolver — result rights", () => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
       game.update = jest.fn().mockRejectedValue(new Error("DB failure"));
 
-      await expect(resolver.updateGame(playerChange, gameLeader)).rejects.toThrow("DB failure");
+      await expect(resolver.updateGame(playerChange, encounterAdmin)).rejects.toThrow("DB failure");
 
       expect(tx.rollback).toHaveBeenCalled();
       expect(syncQueue.add).not.toHaveBeenCalled();
@@ -354,7 +460,7 @@ describe("GamesResolver — result rights", () => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
       syncQueue.add.mockRejectedValue(new Error("redis down"));
 
-      await expect(resolver.updateGame(playerChange, gameLeader)).resolves.toBe(game);
+      await expect(resolver.updateGame(playerChange, encounterAdmin)).resolves.toBe(game);
     });
   });
 });
