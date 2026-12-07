@@ -10,6 +10,7 @@ import {
 } from "@badman/backend-database";
 import { enrollmentRankingDate, SubEventTypeEnum, toCalendarDate } from "@badman/utils";
 import { ConfigModule } from "@nestjs/config";
+import { EnrollmentValidationData } from "../../models";
 import { EnrollmentValidationService } from "./enrollment.service";
 import { IndexCalculationService } from "../index-calculation/index-calculation.service";
 import { TeamContinuityRule } from "./rules";
@@ -157,6 +158,31 @@ describe("EnrollmentValidationService", () => {
     expect(warningMessages).toContain(
       "all.v1.entryTeamDrawer.validation.warnings.missing-continuity-link"
     );
+  });
+
+  it("reports a promoted or relegated team as exempt from the division limits (BAD-402)", async () => {
+    const prov = (level: number) => ({ level, eventCompetition: { type: "PROV" } });
+    // Last season in 2e provinciale, now in 1e provinciale.
+    const team = (id: string, standing?: { riser?: boolean; faller?: boolean }) => ({
+      team: { id, teamNumber: 1, type: SubEventTypeEnum.M },
+      subEvent: prov(1),
+      previousSeasonTeam: standing
+        ? { entry: { standing, subEventCompetition: prov(2) } }
+        : undefined,
+    });
+    const validation = await service.validate(
+      {
+        season: 2026,
+        teams: [team("riser", { riser: true }), team("stays", {}), team("new")],
+      } as unknown as EnrollmentValidationData,
+      []
+    );
+
+    expect(validation.teams?.map((t) => [t.id, t.divisionLimitsExempt])).toEqual([
+      ["riser", true],
+      ["stays", false],
+      ["new", false],
+    ]);
   });
 
   describe("getValidationData index calculations", () => {
