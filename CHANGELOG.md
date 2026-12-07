@@ -8,6 +8,14 @@
 
 - Arno Soontjens @ArnoSoontjens
 
+## [7.2.2](https://github.com/Badminton-Apps/badman/compare/v7.2.1...v7.2.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **graphql:** lock who played once an encounter is finished ([#1217](https://github.com/Badminton-Apps/badman/issues/1217)) ([9deb5b7](https://github.com/Badminton-Apps/badman/commit/9deb5b7b3a28668d685bfc0515e254134b51090e))
+* **sync:** keep the form when completing a result ([#1214](https://github.com/Badminton-Apps/badman/issues/1214)) ([0818945](https://github.com/Badminton-Apps/badman/commit/0818945d47cf2cdbc977545cceca37a66a9b29db))
+
 ## [7.2.1](https://github.com/Badminton-Apps/badman/compare/v7.2.0...v7.2.1) (2026-12-04)
 
 
