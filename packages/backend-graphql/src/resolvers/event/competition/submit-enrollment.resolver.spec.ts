@@ -63,6 +63,7 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
         abbreviation: "CL 1H",
         entryId: "entry-uuid",
         alreadyExisted: false,
+        warnings: [],
       },
     ],
   };

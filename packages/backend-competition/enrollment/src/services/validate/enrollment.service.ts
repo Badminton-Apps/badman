@@ -427,6 +427,38 @@ export class EnrollmentValidationService {
     return this.validate(dbData, validators);
   }
 
+  /**
+   * Validate an enrollment that a club submits (BAD-398). Per team, `errors`
+   * holds the failures of the rules that block the submit; `warnings` holds
+   * the failures of the rules that only warn, plus every rule's warnings.
+   * Which rule does what is `Rule.onSubmit`.
+   */
+  async validateForSubmit(data: EnrollmentInput): Promise<SubmitValidationOutput> {
+    const dbData = await this.getValidationData(data);
+    const validators = EnrollmentValidationService.defaultValidators();
+    const blocking = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "block")
+    );
+    const warning = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "warn")
+    );
+
+    return {
+      teams: (blocking.teams ?? []).map((team) => {
+        const other = warning.teams?.find((t) => t.id === team.id);
+        const warnings = [
+          ...(team.warnings ?? []),
+          ...(other?.errors ?? []),
+          ...(other?.warnings ?? []),
+        ].filter((w, index, all) => all.findIndex((x) => x.id === w.id) === index);
+
+        return { id: team.id, errors: team.errors ?? [], warnings };
+      }),
+    };
+  }
+
   static defaultValidators(): Rule[] {
     return [
       new PlayerCompStatusRule(),
@@ -492,6 +524,14 @@ export class EnrollmentValidationService {
 
     return addedPlayers;
   }
+}
+
+export interface SubmitValidationOutput {
+  teams: {
+    id?: string;
+    errors: EnrollmentValidationError[];
+    warnings: EnrollmentValidationError[];
+  }[];
 }
 
 class EnrollmentInput {

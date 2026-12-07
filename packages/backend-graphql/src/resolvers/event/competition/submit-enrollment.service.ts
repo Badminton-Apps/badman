@@ -1,4 +1,9 @@
 import { Club, Comment, Player, SubEventCompetition } from "@badman/backend-database";
+import {
+  EnrollmentValidationError,
+  EnrollmentValidationService,
+  SubmitValidationOutput,
+} from "@badman/backend-enrollment";
 import { ClubMembershipType } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
@@ -33,7 +38,8 @@ export class SubmitEnrollmentService {
     private readonly clubMembershipService: ClubMembershipService,
     private readonly teamWriteService: TeamWriteService,
     private readonly enrollmentEntryService: EnrollmentEntryService,
-    private readonly enrollmentFinalizeService: EnrollmentFinalizeService
+    private readonly enrollmentFinalizeService: EnrollmentFinalizeService,
+    private readonly enrollmentValidationService: EnrollmentValidationService
   ) {}
 
   async run({
@@ -47,6 +53,10 @@ export class SubmitEnrollmentService {
 
     // (1) Sanity checks — no DB writes yet
     await this.sanity(input, transaction);
+
+    // (1b) Enrollment rules (BAD-398): a blocking failure refuses the submit,
+    // the other failures come back as warnings per team.
+    const warningsByIndex = await this.checkEnrollmentRules(input);
 
     // (2) Transfers
     for (const t of transfers) {
@@ -133,6 +143,7 @@ export class SubmitEnrollmentService {
         abbreviation: numbered.abbreviation,
         entryId: entry.entryId,
         alreadyExisted: core.alreadyExisted,
+        warnings: warningsByIndex.get(core.inputIndex) ?? [],
       });
     }
 
@@ -241,6 +252,67 @@ export class SubmitEnrollmentService {
         });
       }
     }
+
+    // Every player exists
+    const playerIds = [...new Set(teams.flatMap((t) => [...t.players, ...t.basePlayers]))];
+    if (playerIds.length > 0) {
+      const found = await Player.findAll({
+        attributes: ["id"],
+        where: { id: playerIds },
+        transaction,
+      });
+      const missing = playerIds.filter((id) => !found.some((p) => p.id === id));
+      if (missing.length > 0) {
+        throw new GraphQLError(`Players not found: ${missing.join(", ")}`, {
+          extensions: { code: ErrorCode.PLAYER_NOT_FOUND, playerIds: missing },
+        });
+      }
+    }
+  }
+
+  /**
+   * Runs the enrollment rules on the submitted teams. Throws VALIDATION_FAILED
+   * (issue `enrollment-rules`) when a rule that blocks fails, and returns the
+   * warnings per input index otherwise. Which rule blocks is decided by
+   * Badminton Vlaanderen per rule (`Rule.onSubmit`, docs/enrollment-rules.md).
+   */
+  private async checkEnrollmentRules(
+    input: SubmitEnrollmentInput
+  ): Promise<Map<number, EnrollmentValidationError[]>> {
+    const key = (index: number) => `submit-${index}`;
+    const { teams }: SubmitValidationOutput =
+      await this.enrollmentValidationService.validateForSubmit({
+        clubId: input.clubId,
+        season: input.season,
+        teams: input.teams.map((t, index) => ({
+          id: key(index),
+          type: t.type,
+          link: t.link,
+          teamNumber: t.teamNumber,
+          subEventId: t.subEventId,
+          basePlayers: t.basePlayers,
+          players: t.players,
+        })),
+      });
+
+    const byIndex = (id?: string) => input.teams.findIndex((_, index) => key(index) === id);
+    const strip = (messages: EnrollmentValidationError[]) =>
+      messages.map(({ message, params }) => ({ message, params }));
+
+    const blocked = teams
+      .filter((t) => t.errors.length > 0)
+      .map((t) => ({ inputIndex: byIndex(t.id), errors: strip(t.errors) }));
+    if (blocked.length > 0) {
+      throw new GraphQLError("The enrollment does not meet the competition rules", {
+        extensions: {
+          code: ErrorCode.VALIDATION_FAILED,
+          issue: "enrollment-rules",
+          teams: blocked,
+        },
+      });
+    }
+
+    return new Map(teams.map((t) => [byIndex(t.id), strip(t.warnings)]));
   }
 
   private async writeRemarks({

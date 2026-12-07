@@ -1,11 +1,16 @@
 import { isFirstHigher } from "@badman/utils";
 import { EnrollmentValidationData, RuleResult, EnrollmentValidationError } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * If a team was a riser or faller, it should be higher/lower then previous year
  */
 export class TeamRiserFallerRule extends Rule {
+  /**
+   * Risers and fallers are session 2 (BAD-403); until then they warn.
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 
