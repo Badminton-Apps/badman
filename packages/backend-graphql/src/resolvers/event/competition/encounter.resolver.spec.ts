@@ -766,6 +766,20 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           expect(encounter.update).toHaveBeenCalledWith(data, expect.any(Object));
         });
 
+        it("refuses the game leader once the encounter is finished with ENCOUNTER_FINISHED", async () => {
+          const { encounter, warn, result } = await run(
+            new Date(date.getTime() + 2 * HOUR),
+            "leader-uuid",
+            { finished: true }
+          );
+
+          await expect(result).rejects.toMatchObject({
+            extensions: { code: ErrorCode.ENCOUNTER_FINISHED, encounterId: "enc-uuid" },
+          });
+          expect(encounter.update).not.toHaveBeenCalled();
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+        });
+
         it("refuses the game leader before the start with ENCOUNTER_NOT_STARTED, and logs it", async () => {
           const { encounter, warn, result } = await run(new Date(date.getTime() - 1000));
 
