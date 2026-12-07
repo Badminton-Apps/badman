@@ -1,6 +1,7 @@
 import { Player, RankingSystem } from "@badman/backend-database";
 import { Badminton, Simulation, SimulationPlaceJob } from "@badman/backend-queue";
 import { BelgiumFlandersPlacesService } from "@badman/belgium-flanders-places";
+import { isFederationRankingSystem } from "@badman/utils";
 import { Process, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
@@ -27,6 +28,14 @@ export class PlacesProcessor {
     if (!system) {
       this.logger.error(`System not found ${job.data.systemId}`);
       throw new Error("System not found");
+    }
+    // Never calculate into the system the ranking sync fills from the
+    // federation's publications (BAD-405, S3-V2).
+    if (isFederationRankingSystem(system)) {
+      this.logger.warn(
+        `Skipping place for ${job.data.playerId}: ${system.name} comes from the federation's publications`
+      );
+      return;
     }
 
     await this.placesService.newPlaceForPlayer(

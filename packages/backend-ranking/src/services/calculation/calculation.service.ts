@@ -1,5 +1,5 @@
 import { RankingGroup, RankingPoint, RankingSystem } from "@badman/backend-database";
-import { getRankingPeriods } from "@badman/utils";
+import { getRankingPeriods, isFederationRankingSystem } from "@badman/utils";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { EventEmitter } from "events";
 import moment from "moment";
@@ -50,6 +50,21 @@ export class CalculationService {
 
     if (!system) {
       throw new NotFoundException(`${RankingSystem.name} not found`);
+    }
+    // The federation's publications are the only source of truth for levels:
+    // never calculate places into the system the ranking sync fills (BAD-405,
+    // S3-V2). Points are Badman's own (the event sync calculates them per
+    // game), so they can still be (re)calculated.
+    const federation = isFederationRankingSystem(system);
+    if (federation && calculatePlaces) {
+      this.logger.warn(
+        `Not calculating places for ${system.name}: its levels come from the federation's publications`
+      );
+    }
+    const places = calculatePlaces && !federation;
+    if (!places && !calculatePoints && !recalculatePoints) {
+      this.logger.log(`Nothing to calculate for ${system.name}`);
+      return;
     }
     system.runCurrently = true;
     await system.save();
@@ -124,8 +139,8 @@ export class CalculationService {
         const periodNum = index + 1;
         const actions: string[] = [];
         if (calculatePoints) actions.push("points");
-        if (calculatePlaces) actions.push("places");
-        if (calculateRanking && updatePossible) actions.push("rankings");
+        if (places) actions.push("places");
+        if (places && calculateRanking && updatePossible) actions.push("rankings");
 
         this.logger.log(
           `[${periodNum}/${updates.length}] Processing ${moment(date).format("YYYY-MM-DD")}: ${actions.join(", ")}`
@@ -142,7 +157,7 @@ export class CalculationService {
           });
         }
 
-        if (calculatePlaces) {
+        if (places) {
           await this.placeService.createUpdateRanking({
             system,
             calcDate: date.toDate(),

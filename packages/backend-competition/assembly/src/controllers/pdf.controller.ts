@@ -1,7 +1,7 @@
 import { User } from "@badman/backend-authorization";
 import { CompileService } from "@badman/backend-compile";
 import { Logging, Player, RankingLastPlace, Team } from "@badman/backend-database";
-import { I18nTranslations, LoggingAction, gameLabel } from "@badman/utils";
+import { I18nTranslations, LoggingAction, competitionLevels, gameLabel } from "@badman/utils";
 import { Controller, Logger, Post, Req, Res, StreamableFile } from "@nestjs/common";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { readFile } from "fs/promises";
@@ -158,7 +158,10 @@ export class AssemblyController {
       awayTeam: awayTeam?.name ?? "Onbekend",
       captain: captain?.fullName,
       generationDate: moment().tz("Europe/Brussels").format("DD-MM-YYYY HH:mm"),
-      rankingDate: moment(data.system?.updateLastUpdate).tz("Europe/Brussels").format("DD-MM-YYYY"),
+      // The date of the levels shown per player, the playing date (BAD-407)
+      rankingDate: data.orderRankingDate
+        ? moment(data.orderRankingDate, "YYYY-MM-DD").format("DD-MM-YYYY")
+        : "",
       gameLabels: this.getLabels(data),
       doubles: [
         {
@@ -326,42 +329,22 @@ export class AssemblyController {
       indexed.push(player.id);
     }
 
-    if ((player.rankingPlaces?.length ?? 0) > 0) {
-      prepped.sum =
-        (player.rankingPlaces?.[0].single ?? 12) +
-        (player.rankingPlaces?.[0].double ?? 12) +
-        (data.type === "MX" ? (player.rankingPlaces?.[0].mix ?? 12) : 0);
-
-      prepped.highest =
-        Math.min(
-          player.rankingPlaces?.[0].single ?? 12,
-          player.rankingPlaces?.[0].double ?? 12,
-          data.type === "MX" ? (player.rankingPlaces?.[0].mix ?? 12) : 12
-        ) ?? 12;
-    } else {
-      prepped.sum = data.type === "MX" ? 36 : 24;
-      prepped.highest = 12;
-    }
-
-    const best = Math.min(
-      player.rankingLastPlaces?.[0]?.single ?? 12,
-      player.rankingLastPlaces?.[0]?.double ?? 12,
-      data.type === "MX" ? (player.rankingLastPlaces?.[0]?.mix ?? 12) : 12
+    // The May levels give the sum and highest level (the titular index), the
+    // levels on the playing date the order (BAD-407, A4); both with the C700
+    // fallback for a missing discipline (BAD-408).
+    const mayLevels = competitionLevels(player.rankingPlaces?.[0], data.system ?? undefined);
+    prepped.sum = mayLevels.single + mayLevels.double + (data.type === "MX" ? mayLevels.mix : 0);
+    prepped.highest = Math.min(
+      mayLevels.single,
+      mayLevels.double,
+      data.type === "MX" ? mayLevels.mix : mayLevels.single
     );
 
     prepped.exception =
       data.meta?.competition?.players?.find((p) => p.id === player.id)?.levelException ?? false;
 
-    // if a ranking is not availible use 2 higher then the best ranking but cannot be higher then 12
-    // if the best ranking is higher then 12 use 12
-    // if no ranking is availible use 12
-
-    const single =
-      player.rankingLastPlaces?.[0]?.single ?? (best < 12 ? (best == 11 ? 12 : best + 2) : 12);
-    const double =
-      player.rankingLastPlaces?.[0]?.double ?? (best < 12 ? (best == 11 ? 12 : best + 2) : 12);
-    const mix =
-      player.rankingLastPlaces?.[0]?.mix ?? (best < 12 ? (best == 11 ? 12 : best + 2) : 12);
+    const { single, double, mix } =
+      data.orderLevels?.get(player.id) ?? competitionLevels(undefined, data.system ?? undefined);
 
     prepped.rankingLastPlace = {
       single,

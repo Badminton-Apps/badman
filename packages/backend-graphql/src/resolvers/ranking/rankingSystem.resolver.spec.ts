@@ -1,9 +1,9 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Player, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { RankingSystemResolver } from "./rankingSystem.resolver";
+import { copiedSystemValues, RankingSystemResolver } from "./rankingSystem.resolver";
 
 describe("RankingSystemResolver — invalidation hook", () => {
   let resolver: RankingSystemResolver;
@@ -104,6 +104,36 @@ describe("RankingSystemResolver — invalidation hook", () => {
 
       expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
       expect(rankingSystemService.invalidate).not.toHaveBeenCalled();
+    });
+  });
+
+  /** Only the ranking sync writes the federation's places (BAD-405, S3-V2). */
+  describe("federation system (BAD-405)", () => {
+    const federation = { id: "s1", name: "BBF Rating", rankingSystem: "VISUAL" };
+
+    it("refuses to copy places into a federation system", async () => {
+      const own = { id: "s2", name: "Simulation", rankingSystem: "BVL" };
+      jest
+        .spyOn(RankingSystem, "findByPk")
+        .mockImplementation(async (id) => (id === "s1" ? federation : own) as never);
+
+      await expect(
+        resolver.copyPlacesPoints(buildUser(true), "s2", "s1", new Date("2026-01-01"))
+      ).rejects.toThrow(BadRequestException);
+      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+    });
+
+    it("makes a copy of a federation system a system of its own (BVL)", () => {
+      expect(copiedSystemValues(federation as never, "BBF Rating (V1)")).toEqual({
+        id: undefined,
+        name: "BBF Rating (V1)",
+        rankingSystem: "BVL",
+        primary: false,
+      });
+      expect(
+        copiedSystemValues({ id: "s3", rankingSystem: "LFBB" } as never, "x").rankingSystem
+      ).toBe("LFBB");
     });
   });
 });

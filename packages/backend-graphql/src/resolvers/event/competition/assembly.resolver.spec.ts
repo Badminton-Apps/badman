@@ -374,7 +374,6 @@ describe("AssemblyResolver", () => {
     });
 
     it("throws NotFoundException when ranking system not found", async () => {
-      jest.spyOn(Player, "findAll").mockResolvedValue([]);
       mockRankingSystemService.getById.mockResolvedValue(null);
       await expect(
         resolver.titularsPlayers({
@@ -382,6 +381,54 @@ describe("AssemblyResolver", () => {
           systemId: "sys-uuid",
         } as any)
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it("shows the May levels the titular index uses, not the current ones (BAD-407)", async () => {
+      mockRankingSystemService.getById.mockResolvedValue({ amountOfLevels: 12, maxDiffLevels: 2 });
+      const findAll = jest.spyOn(Player, "findAll");
+
+      const result = await resolver.titularsPlayers({
+        systemId: "sys-uuid",
+        titularsPlayerData: [
+          {
+            id: "p1",
+            fullName: "A",
+            rankingPlaces: [{ single: 4, double: null, mix: 9 }],
+            rankingLastPlaces: [{ single: 2, double: 2, mix: 2 }],
+          },
+          { id: "p2", fullName: "B", rankingPlaces: [] },
+          undefined,
+        ],
+      } as any);
+
+      expect(findAll).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "p1", single: 4, double: 6, mix: 6 }),
+          expect.objectContaining({ id: "p2", single: 12, double: 12, mix: 12 }),
+        ])
+      );
+      expect(result).toHaveLength(2);
+    });
+  });
+
+  describe("baseTeamPlayers (ResolveField)", () => {
+    it("shows the enrollment levels stored on the entry (BAD-401)", async () => {
+      jest
+        .spyOn(Player, "findAll")
+        .mockResolvedValue([{ id: "p1", toJSON: () => ({ id: "p1", fullName: "A" }) }] as any);
+
+      mockRankingSystemService.getById.mockResolvedValue({ amountOfLevels: 12, maxDiffLevels: 2 });
+
+      const result = await resolver.baseTeamPlayers({
+        systemId: "sys-uuid",
+        basePlayersData: [{ id: "P1", single: 5, double: 7, mix: null }],
+      } as any);
+
+      // An empty discipline of an older entry gets best + 2.
+      expect(result).toEqual([
+        expect.objectContaining({ id: "p1", fullName: "A", single: 5, double: 7, mix: 7 }),
+      ]);
     });
   });
 });

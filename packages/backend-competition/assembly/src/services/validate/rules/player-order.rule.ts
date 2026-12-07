@@ -1,5 +1,5 @@
 import { Player } from "@badman/backend-database";
-import { SubEventTypeEnum } from "@badman/utils";
+import { Ranking, SubEventTypeEnum } from "@badman/utils";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../../models";
 import { Rule } from "./_rule.base";
 
@@ -19,10 +19,15 @@ export type PlayerOrderRuleDoubleParams = {
   game2: string;
 };
 
+/** A player's level in a discipline on the playing date. */
+type LevelOf = (player: Player | undefined, discipline: Ranking) => number;
+
 export type PlayerOrderRuleParams = PlayerOrderRuleSingleParams | PlayerOrderRuleDoubleParams;
 
 /**
- * Checks the order of the players
+ * Checks the order of the players, by their ranking on the playing date of
+ * the encounter (C320 art. 51§2, 55§1; Badminton Vlaanderen, BAD-407, A4),
+ * `orderLevels` on the assembly data.
  *
  * Singles: players should be in order of ranking
  * Doubles: the team with the lowest ranking should be first, if the ranking is the same, the best player should be first
@@ -30,25 +35,39 @@ export type PlayerOrderRuleParams = PlayerOrderRuleSingleParams | PlayerOrderRul
 export class PlayerOrderRule extends Rule {
   static override readonly description = "all.rules.team-assembly.player-order";
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
-    const { single1, single2, single3, single4, double1, double2, double3, double4, type, system } =
-      assembly;
+    const {
+      single1,
+      single2,
+      single3,
+      single4,
+      double1,
+      double2,
+      double3,
+      double4,
+      type,
+      system,
+      orderLevels,
+    } = assembly;
 
     let errors = [] as AssemblyValidationError<PlayerOrderRuleParams>[];
 
     if (!system?.amountOfLevels) {
       throw new Error("System is not defined");
     }
+    const amountOfLevels = system.amountOfLevels;
+    const levelOf: LevelOf = (player, discipline) =>
+      (player?.id && orderLevels?.get(player.id)?.[discipline]) || amountOfLevels;
 
-    const s1 = this._checkSingle("single1", "single2", system.amountOfLevels, single1, single2);
+    const s1 = this._checkSingle("single1", "single2", levelOf, single1, single2);
     if (s1) errors.push(s1);
 
-    const s3 = this._checkSingle("single3", "single4", system.amountOfLevels, single3, single4);
+    const s3 = this._checkSingle("single3", "single4", levelOf, single3, single4);
     if (s3) errors.push(s3);
 
     const d3 = this._checkDouble(
       type == SubEventTypeEnum.MX ? "mix3" : "double3",
       type == SubEventTypeEnum.MX ? "mix4" : "double4",
-      system?.amountOfLevels,
+      levelOf,
       type == SubEventTypeEnum.MX ? "mix" : "double",
       double3,
       double4
@@ -57,35 +76,21 @@ export class PlayerOrderRule extends Rule {
     if (d3) errors.push(d3);
 
     if (type !== SubEventTypeEnum.MX) {
-      const d1 = this._checkDouble(
-        "double1",
-        "double2",
-        system?.amountOfLevels,
-        "double",
-        double1,
-        double2
-      );
+      const d1 = this._checkDouble("double1", "double2", levelOf, "double", double1, double2);
       if (d1) errors.push(d1);
 
       const s2 = this._checkSingle(
         "single2",
         "single3",
 
-        system.amountOfLevels,
+        levelOf,
         single2,
         single3
       );
 
       if (s2) errors.push(s2);
 
-      const d2 = this._checkDouble(
-        "double2",
-        "double3",
-        system.amountOfLevels,
-        "double",
-        double2,
-        double3
-      );
+      const d2 = this._checkDouble("double2", "double3", levelOf, "double", double2, double3);
 
       if (d2) errors.push(d2);
     }
@@ -101,14 +106,14 @@ export class PlayerOrderRule extends Rule {
   private _checkSingle(
     game1: string,
     game2: string,
-    defaultRanking = 12,
+    levelOf: LevelOf,
     player1?: Player,
     player2?: Player
   ): AssemblyValidationError<PlayerOrderRuleSingleParams> | undefined {
     if (!player1 || !player2) return;
 
-    const ranking1 = player1?.rankingLastPlaces?.[0]?.single ?? defaultRanking;
-    const ranking2 = player2?.rankingLastPlaces?.[0]?.single ?? defaultRanking;
+    const ranking1 = levelOf(player1, "single");
+    const ranking2 = levelOf(player2, "single");
 
     if (ranking2 < ranking1) {
       return {
@@ -135,7 +140,7 @@ export class PlayerOrderRule extends Rule {
   private _checkDouble(
     game1: string,
     game2: string,
-    defaultRanking = 12,
+    levelOf: LevelOf,
     type: "double" | "mix" = "double",
     double1?: [Player | undefined, Player | undefined] | undefined,
     double2?: [Player | undefined, Player | undefined] | undefined
@@ -148,27 +153,27 @@ export class PlayerOrderRule extends Rule {
     let t1p1 = double1?.[0];
     let t1p2 = double1?.[1];
 
-    let d1p1 = double1?.[0]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
-    let d1p2 = double1?.[1]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
+    let d1p1 = levelOf(double1?.[0], type);
+    let d1p2 = levelOf(double1?.[1], type);
 
     // p1 should always be the lowest ranking
     if (d1p1 > d1p2) {
       t1p1 = double1?.[1];
       t1p2 = double1?.[0];
-      d1p1 = double1?.[1]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
-      d1p2 = double1?.[0]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
+      d1p1 = levelOf(double1?.[1], type);
+      d1p2 = levelOf(double1?.[0], type);
     }
     let t2p1 = double2?.[0];
     let t2p2 = double2?.[1];
-    let d2p1 = double2?.[0]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
-    let d2p2 = double2?.[1]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
+    let d2p1 = levelOf(double2?.[0], type);
+    let d2p2 = levelOf(double2?.[1], type);
 
     // p1 should always be the lowest ranking
     if (d2p1 > d2p2) {
       t2p1 = double2?.[1];
       t2p2 = double2?.[0];
-      d2p1 = double2?.[1]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
-      d2p2 = double2?.[0]?.rankingLastPlaces?.[0]?.[type] ?? defaultRanking;
+      d2p1 = levelOf(double2?.[1], type);
+      d2p2 = levelOf(double2?.[0], type);
     }
 
     if (d2p1 + d2p2 < d1p1 + d1p2) {

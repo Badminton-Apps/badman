@@ -19,7 +19,7 @@ type SystemServiceMock = { getPrimary: jest.Mock; getById: jest.Mock };
 type PlayerAssociationMock = { getPrimaryRankingLastPlaces: jest.Mock };
 
 const systemFixture = (id: string): RankingSystem =>
-  ({ id, amountOfLevels: 12, maxDiffLevels: 4 }) as unknown as RankingSystem;
+  ({ id, amountOfLevels: 12, maxDiffLevels: 2 }) as unknown as RankingSystem;
 
 const PRIMARY = systemFixture("primary-1");
 const SYS_A = systemFixture("sys-a");
@@ -384,10 +384,28 @@ describe("PlayersResolver — createPlayer", () => {
     expect(transaction.commit).toHaveBeenCalled();
   });
 
-  it("uses the given levels and defaults only the missing ones", async () => {
+  it("uses the given levels and gives a missing one the best plus two (BAD-408)", async () => {
     await resolver.createPlayer(userWith(true), data, { single: 7, mix: 9 });
 
-    expect(lastPlaceDefaults()).toMatchObject({ single: 7, double: 12, mix: 9 });
+    expect(lastPlaceDefaults()).toMatchObject({ single: 7, double: 9, mix: 9 });
+  });
+
+  it("asks the primary system for its maximum difference and uses it (BAD-408)", async () => {
+    const findOne = jest
+      .spyOn(RankingSystem, "findOne")
+      .mockResolvedValue({ ...PRIMARY, maxDiffLevels: 3 } as unknown as RankingSystem);
+    await resolver.createPlayer(userWith(true), data, { single: 4, double: 12, mix: 12 });
+
+    expect(findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ attributes: expect.arrayContaining(["maxDiffLevels"]) })
+    );
+    expect(lastPlaceDefaults()).toMatchObject({ single: 4, double: 7, mix: 7 });
+  });
+
+  it("keeps the levels at most two apart (C700 art. 712, BAD-408)", async () => {
+    await resolver.createPlayer(userWith(true), data, { single: 4, double: 12, mix: 7 });
+
+    expect(lastPlaceDefaults()).toMatchObject({ single: 4, double: 6, mix: 6 });
   });
 
   it.each([0, 13, 7.5])("rejects level %p with BAD_USER_INPUT before writing", async (level) => {

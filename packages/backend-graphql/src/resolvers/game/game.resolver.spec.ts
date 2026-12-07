@@ -107,7 +107,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
     rankingSystemService.getPrimary.mockResolvedValue({
       id: "primary-id",
       amountOfLevels: 12,
-      maxDiffLevels: 4,
+      maxDiffLevels: 2,
     } as unknown as RankingSystem);
 
     const game = buildGame([

@@ -126,7 +126,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(1, 1, 1)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         )
         .Build();
 
@@ -139,7 +139,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -151,7 +151,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -163,7 +163,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -175,7 +175,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -187,7 +187,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamB = TeamBuilder.Create(SubEventTypeEnum.M)
@@ -772,7 +772,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -784,7 +784,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -796,7 +796,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -808,7 +808,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -820,7 +820,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const team1B = TeamBuilder.Create(SubEventTypeEnum.MX)
@@ -1222,7 +1222,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r666B = PlayerBuilder.Create()
@@ -1233,7 +1233,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r777B = PlayerBuilder.Create()
@@ -1244,7 +1244,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r888B = PlayerBuilder.Create()
@@ -1255,7 +1255,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r999B = PlayerBuilder.Create()
@@ -1266,7 +1266,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r666B = PlayerBuilder.Create()
@@ -1277,7 +1277,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r777B = PlayerBuilder.Create()
@@ -1288,7 +1288,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r888B = PlayerBuilder.Create()
@@ -1299,7 +1299,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r999B = PlayerBuilder.Create()
@@ -1310,7 +1310,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamAB = TeamBuilder.Create(SubEventTypeEnum.M)
@@ -1562,7 +1562,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(1, 1, 1)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         )
         .Build();
 
@@ -1575,7 +1575,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -1587,7 +1587,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -1599,7 +1599,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -1611,7 +1611,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -1623,7 +1623,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamB = TeamBuilder.Create(SubEventTypeEnum.F)

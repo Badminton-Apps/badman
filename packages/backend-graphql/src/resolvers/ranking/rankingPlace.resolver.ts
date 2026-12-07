@@ -13,6 +13,18 @@ import { User } from "@badman/backend-authorization";
 import { ListArgs } from "../../utils";
 import { getRankingProtected } from "@badman/utils";
 
+/**
+ * Only Badminton Vlaanderen's ranking administrator corrects rankings
+ * (Badminton Vlaanderen, BAD-405, S3-V4): the rankings come from the
+ * federation's publications, and a correction made there is copied here by
+ * hand. That takes `edit:ranking`, not a permission to edit the player.
+ */
+async function assertCanEditRankings(user: Player) {
+  if (!(await user.hasAnyPermission(["edit:ranking"]))) {
+    throw new UnauthorizedException(`You do not have permission to edit rankings`);
+  }
+}
+
 @Resolver(() => RankingPlace)
 export class RankingPlaceResolver {
   private readonly logger = new Logger(RankingPlaceResolver.name);
@@ -79,14 +91,7 @@ export class RankingPlaceResolver {
     @Args("data")
     updateRankingPlaceData: RankingPlaceUpdateInput
   ) {
-    if (
-      !(await user.hasAnyPermission([
-        `${updateRankingPlaceData.playerId}_edit:player`,
-        "edit-any:player",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
+    await assertCanEditRankings(user);
 
     // Do transaction
     const transaction = await this._sequelize.transaction();
@@ -120,14 +125,7 @@ export class RankingPlaceResolver {
     @User() user: Player,
     @Args("data") newRankingPlaceData: RankingPlaceNewInput
   ) {
-    if (
-      !(await user.hasAnyPermission([
-        `${newRankingPlaceData.playerId}_edit:player`,
-        "edit-any:player",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
+    await assertCanEditRankings(user);
 
     // Do transaction
     const transaction = await this._sequelize.transaction();
@@ -155,16 +153,12 @@ export class RankingPlaceResolver {
   }
   @Mutation(() => Boolean)
   async removeRankingPlace(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
+    await assertCanEditRankings(user);
+
     const rankingPlace = await RankingPlace.findByPk(id);
 
     if (!rankingPlace) {
       throw new NotFoundException(`${RankingPlace.name}: ${id}`);
-    }
-
-    if (
-      !(await user.hasAnyPermission([`${rankingPlace.playerId}_edit:player`, "edit-any:player"]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Do transaction

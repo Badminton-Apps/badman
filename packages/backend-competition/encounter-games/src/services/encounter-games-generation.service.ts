@@ -2,16 +2,19 @@ import {
   AssemblyData,
   EncounterCompetition,
   Game,
+  findLatestRankingPlaces,
   GamePlayerMembership,
-  RankingLastPlace,
+  LatestRankingPlace,
   RankingSystem,
   Team,
 } from "@badman/backend-database";
 import {
+  competitionLevels,
   GameLinkType,
   GameStatus,
   GameType,
   getAssemblyPositionsInOrder,
+  lineUpOrderRankingDate,
   SubEventTypeEnum,
 } from "@badman/utils";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
@@ -155,7 +158,7 @@ export class EncounterGamesGenerationService {
     }
 
     // 7. Write only the memberships that differ from what is stored
-    await this.writePlayerMemberships(wanted, encounterId, transaction);
+    await this.writePlayerMemberships(wanted, encounter, transaction);
 
     this.logger.log(
       `generateGames: created ${newGames.length} new game(s) for encounter ${encounterId} (${existingOrders.size} already existed)`
@@ -196,15 +199,19 @@ export class EncounterGamesGenerationService {
   /**
    * Writes the memberships the assembly asks for. An existing game whose stored
    * memberships already match (same players, positions and levels) is left
-   * alone; the others are replaced. The players' latest places, the stored
+   * alone; the others are replaced. The players' places, the stored
    * memberships and the ranking system are read once for the encounter, and
    * the writes are one delete and one bulk insert (BAD-416, D2).
+   *
+   * The levels are the ones on the playing date of the encounter, with the
+   * C700 fallback, as the sync of games stores them (BAD-407, A4; BAD-408).
    */
   private async writePlayerMemberships(
     wanted: WantedMemberships[],
-    encounterId: string,
+    encounter: EncounterCompetition,
     transaction: Transaction
   ): Promise<void> {
+    const encounterId = encounter.id;
     if (wanted.length === 0) {
       return;
     }
@@ -215,14 +222,17 @@ export class EncounterGamesGenerationService {
     const playerIds = [...new Set(wanted.flatMap((w) => w.players.map((p) => p.playerId)))];
     const places =
       systemId && playerIds.length > 0
-        ? await RankingLastPlace.findAll({
-            attributes: ["playerId", "single", "double", "mix"],
-            where: { playerId: playerIds, systemId },
+        ? await findLatestRankingPlaces({
+            playerIds,
+            systemId,
+            onOrBefore: lineUpOrderRankingDate(encounter.date),
             transaction,
           })
-        : [];
+        : new Map<string, LatestRankingPlace>();
     // Keyed in lower case: Postgres compares uuids without case, a Map does not.
-    const placeByPlayer = new Map(places.map((p) => [`${p.playerId}`.toLowerCase(), p]));
+    const placeByPlayer = new Map(
+      [...places.values()].map((p) => [`${p.playerId}`.toLowerCase(), p])
+    );
 
     const existingGameIds = wanted.filter((w) => w.existing).map((w) => w.gameId);
     const stored =
@@ -239,16 +249,19 @@ export class EncounterGamesGenerationService {
     const rows: MembershipRow[] = [];
     for (const { gameId, existing, players } of wanted) {
       const gameRows = players.map(({ playerId, team, player }) => {
-        const place = placeByPlayer.get(playerId.toLowerCase());
+        const found = placeByPlayer.get(playerId.toLowerCase());
+        const place = system
+          ? competitionLevels(found, system)
+          : { single: null, double: null, mix: null };
         return {
           playerId,
           gameId,
           team,
           player,
           systemId: systemId ?? null,
-          single: place?.single ?? null,
-          double: place?.double ?? null,
-          mix: place?.mix ?? null,
+          single: place.single,
+          double: place.double,
+          mix: place.mix,
         };
       });
       if (existing) {

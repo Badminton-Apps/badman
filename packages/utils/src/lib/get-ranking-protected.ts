@@ -1,3 +1,12 @@
+import { competitionLevels } from "./competition-levels";
+
+/**
+ * Sets the competition levels (`competitionLevels`, BAD-408) on `ranking` and
+ * returns it: 12 without a ranking, best level plus two for a missing
+ * discipline, at most `maxDiffLevels` (2) between disciplines (C700 art.
+ * 707.3 and 712). Changes the object it gets; use `competitionLevels` for a
+ * new one. A system without `amountOfLevels` or `maxDiffLevels` uses 12 and 2.
+ */
 export function getRankingProtected<
   T extends {
     single?: number | null;
@@ -9,45 +18,6 @@ export function getRankingProtected<
     maxDiffLevels?: number;
   }>,
 >(ranking: T, system: S): T {
-  // Create object if no ranking is provided
-  if (!ranking) {
-    ranking = {} as T;
-  }
-
-  // if no system is provided, throw an error
-  if (!system.amountOfLevels) {
-    throw new Error("No amount of levels provided");
-  }
-
-  if (!system.maxDiffLevels) {
-    throw new Error("No max diff levels provided");
-  }
-
-  ranking.single = ranking.single || system.amountOfLevels;
-  ranking.double = ranking.double || system.amountOfLevels;
-  ranking.mix = ranking.mix || system.amountOfLevels;
-
-  const highest = Math.min(ranking.single, ranking.double, ranking.mix);
-
-  if (ranking.single - highest >= (system.maxDiffLevels ?? 0)) {
-    ranking.single = highest + (system.maxDiffLevels ?? 0);
-  }
-  if (ranking.double - highest >= (system.maxDiffLevels ?? 0)) {
-    ranking.double = highest + (system.maxDiffLevels ?? 0);
-  }
-  if (ranking.mix - highest >= (system.maxDiffLevels ?? 0)) {
-    ranking.mix = highest + (system.maxDiffLevels ?? 0);
-  }
-
-  if (ranking.single > system.amountOfLevels) {
-    ranking.single = system.amountOfLevels;
-  }
-  if (ranking.double > system.amountOfLevels) {
-    ranking.double = system.amountOfLevels;
-  }
-  if (ranking.mix > system.amountOfLevels) {
-    ranking.mix = system.amountOfLevels;
-  }
-
-  return ranking;
+  const target = ranking ?? ({} as T);
+  return Object.assign(target, competitionLevels(target, system));
 }
