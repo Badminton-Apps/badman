@@ -55,17 +55,26 @@ export function assertGameLeaderWindowOpen(
     );
   }
 
-  if (encounter.finished) {
-    throw new GraphQLError(
-      `Encounter ${encounter.id} is finished; its line-ups can only be corrected by the federation`,
-      {
-        extensions: {
-          code: ErrorCode.ENCOUNTER_FINISHED,
-          encounterId: encounter.id,
-        },
-      }
-    );
-  }
-
+  assertEncounterNotFinished(encounter, "its line-ups and temporary captains");
   assertResultEditWindowOpen(encounter, now);
+}
+
+// Once the encounter is marked finished the game leader may no longer change who played:
+// not the line-ups, not the players of a game, and not reopen the encounter. Encounter admins
+// (the federation) and the home club's result enterers correct it from then on.
+export function assertEncounterNotFinished(
+  encounter: Pick<EncounterCompetition, "id" | "finished">,
+  what: string
+): void {
+  if (!encounter.finished) return;
+
+  throw new GraphQLError(
+    `Encounter ${encounter.id} is finished; ${what} can no longer be changed by the game leader`,
+    {
+      extensions: {
+        code: ErrorCode.ENCOUNTER_FINISHED,
+        encounterId: encounter.id,
+      },
+    }
+  );
 }

@@ -4,6 +4,7 @@ import {
   EncounterCompetition,
   Game,
   GameNewInput,
+  GameNewInputPlayers,
   GamePlayerMembership,
   GamePlayerMembershipType,
   GameUpdateInput,
@@ -21,7 +22,11 @@ import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nest
 import { Queue } from "bull";
 import { Op } from "sequelize";
 import { ListArgs } from "../../utils";
-import { assertResultEditWindowOpen } from "../event/competition/result-edit-window";
+import { ErrorCode } from "../../utils/error-codes";
+import {
+  assertEncounterNotFinished,
+  assertResultEditWindowOpen,
+} from "../event/competition/result-edit-window";
 import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
 
 import { Sequelize } from "sequelize-typescript";
@@ -131,15 +136,37 @@ export class GamesResolver {
     });
   }
 
-  /** Encounter admins may always edit games; the game leader within the result edit window. */
+  /**
+   * Encounter admins may always edit games; the game leader within the result edit window.
+   * Returns whether the caller is an encounter admin, who is not bound by the game leader's limits.
+   */
   private async _assertCanEditGames(user: Player, encounter: EncounterCompetition) {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return;
+    if (await user.hasAnyPermission(["change-any:encounter"])) return true;
 
     if (encounter.gameLeaderId !== user.id) {
       throw new NotFoundException("You are not the game leader");
     }
 
     assertResultEditWindowOpen(encounter);
+    return false;
+  }
+
+  /** After the finish the game leader may still correct scores, but not who played. */
+  private _assertGameLeaderKeepsPlayers(
+    user: Player,
+    encounter: EncounterCompetition,
+    gameId: string | undefined,
+    playersChanged: boolean
+  ) {
+    if (!playersChanged) return;
+    try {
+      assertEncounterNotFinished(encounter, "the players of its games");
+    } catch (error) {
+      this.logger.warn(
+        `Game leader ${user.id} refused to change the players of game ${gameId ?? "(new)"} in encounter ${encounter.id}: ${ErrorCode.ENCOUNTER_FINISHED}`
+      );
+      throw error;
+    }
   }
 
   @Mutation(() => Game)
@@ -154,7 +181,15 @@ export class GamesResolver {
         throw new NotFoundException(`${EncounterCompetition.name}: ${newGameData.linkId}`);
       }
 
-      await this._assertCanEditGames(user, encounter);
+      const isEncounterAdmin = await this._assertCanEditGames(user, encounter);
+      if (!isEncounterAdmin) {
+        this._assertGameLeaderKeepsPlayers(
+          user,
+          encounter,
+          undefined,
+          (newGameData.players?.length ?? 0) > 0
+        );
+      }
 
       const gameData = { ...newGameData };
 
@@ -248,7 +283,7 @@ export class GamesResolver {
         throw new NotFoundException(`${EncounterCompetition.name}: ${updateGameData.linkId}`);
       }
 
-      await this._assertCanEditGames(user, encounter);
+      const isEncounterAdmin = await this._assertCanEditGames(user, encounter);
 
       const gameData = { ...updateGameData };
 
@@ -265,6 +300,15 @@ export class GamesResolver {
 
       if (!game) {
         throw new NotFoundException(`${Game.name}: ${gameData.gameId}`);
+      }
+
+      if (!isEncounterAdmin && gameData.players) {
+        this._assertGameLeaderKeepsPlayers(
+          user,
+          encounter,
+          game.id,
+          playersDiffer(game.players ?? [], gameData.players)
+        );
       }
 
       const gameHasPlayedAt = game.playedAt !== null;
@@ -426,4 +470,19 @@ export class GamesResolver {
 
     return true;
   }
+}
+
+/** Whether the requested players differ from the game's current players (who, which side, which slot). */
+export function playersDiffer(
+  current: Array<
+    Pick<Player, "id"> & { GamePlayerMembership?: Pick<GamePlayerMembership, "team" | "player"> }
+  >,
+  requested: Array<Pick<GameNewInputPlayers, "id" | "team" | "player">>
+): boolean {
+  const key = (id: string, team?: number, player?: number) => `${id}:${team}:${player}`;
+  const before = new Set(
+    current.map((p) => key(p.id, p.GamePlayerMembership?.team, p.GamePlayerMembership?.player))
+  );
+  const after = new Set(requested.map((p) => key(p.id, p.team, p.player)));
+  return before.size !== after.size || [...after].some((k) => !before.has(k));
 }
