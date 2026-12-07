@@ -5,7 +5,7 @@ import {
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
-import { twizzitExportWindow } from "@badman/utils";
+import { encounterSeasonWindow } from "@badman/utils";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import moment from "moment-timezone";
 import { Op } from "sequelize";
@@ -27,7 +27,7 @@ export class GameExportService {
       attributes: ["id"],
     });
 
-    const exportWindow = twizzitExportWindow(year);
+    const exportWindow = encounterSeasonWindow(year);
     const encounters = await EncounterCompetition.findAll({
       attributes: ["id", "date", "homeScore", "awayScore"],
       where: {

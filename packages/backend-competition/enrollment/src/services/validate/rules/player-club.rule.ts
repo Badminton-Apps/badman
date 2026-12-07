@@ -1,12 +1,19 @@
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
-import { membershipCheckInstant } from "@badman/utils";
+import { ClubMembershipType, membershipCheckInstant } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
- * Checks if the players is the correct club for the team
+ * Checks that every player may play for the club in the season (C320 art. 44,
+ * C925, C950). See `clubsThePlayerMayPlayFor` for which memberships count.
  */
 export class PlayerClubRule extends Rule {
+  /**
+   * Badminton Vlaanderen blocks this once memberships come from Twizzit.
+   * Badman does not sync them yet, so it warns (BAD-398, S1-V4 e).
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData): Promise<RuleResult[]> {
     const results = [] as RuleResult[];
     // get all players from the teams
@@ -22,9 +29,7 @@ export class PlayerClubRule extends Rule {
       backupIds.forEach((id) => playerIds.add(id));
     }
 
-    const final = Array.from(playerIds)
-      ?.concat(enrollment.loans ?? [])
-      ?.concat(enrollment.transfers ?? []);
+    const final = Array.from(playerIds);
 
     // get all players from the ids
     const players = await Player.findAll({
@@ -51,31 +56,25 @@ export class PlayerClubRule extends Rule {
         players,
         basePlayers?.map((p) => p.id ?? "") ?? [],
         enrollment.club,
-        enrollment.season,
-        enrollment.loans ?? [],
-        enrollment.transfers ?? []
+        enrollment.season
       );
 
       if (basePlayerErrors.length > 0) {
         errors.push(...(basePlayerErrors.filter((e) => !!e) as EnrollmentValidationError[]));
       }
 
-      // if teamplayers or backup players are set, they should be from the same club, if not: warning
+      // Team players and backup players should be from the club as well
       const teamPlayerErrors = await this.checkPlayersClub(
         players,
         teamPlayers?.map((p) => p.id ?? "") ?? [],
         enrollment.club,
-        enrollment.season,
-        enrollment.loans ?? [],
-        enrollment.transfers ?? []
+        enrollment.season
       );
       const backupPlayerErrors = await this.checkPlayersClub(
         players,
         backupPlayers?.map((p) => p.id ?? "") ?? [],
         enrollment.club,
-        enrollment.season,
-        enrollment.loans ?? [],
-        enrollment.transfers ?? []
+        enrollment.season
       );
 
       if (teamPlayerErrors.length > 0) {
@@ -101,15 +100,9 @@ export class PlayerClubRule extends Rule {
     playerList: Player[],
     playersToCheck: string[],
     club: Club,
-    season: number,
-    loans: string[],
-    transfers: string[]
+    season: number
   ) {
-    const startDate = membershipCheckInstant(season);
-
-    // 1. find player in playerList
-    // 2. check if the active club (= no end date) is the same as the club
-    // 3. return a list of players that are not from the club
+    const checkMoment = membershipCheckInstant(season);
 
     const reuslts = playersToCheck.map(async (id) => {
       const player = playerList.find((p) => p.id === id);
@@ -122,11 +115,10 @@ export class PlayerClubRule extends Rule {
         ClubPlayerMembership: ClubPlayerMembership;
       })[];
 
-      const activeClubsInNextSeason =
-        clubs?.filter((c) => c.ClubPlayerMembership.isActiveFrom(startDate, false)) ?? [];
+      const eligibleClubs = clubsThePlayerMayPlayFor(clubs, checkMoment);
 
       // else if the player has no active club
-      if (activeClubsInNextSeason.length == 0) {
+      if (eligibleClubs.length == 0) {
         return {
           message: "all.v1.entryTeamDrawer.validation.errors.player-club-none",
           params: {
@@ -136,17 +128,11 @@ export class PlayerClubRule extends Rule {
         } as EnrollmentValidationError;
       }
 
-      // if the player has the club in the next season (in any way)
-      if (activeClubsInNextSeason?.find((c) => c.ClubPlayerMembership.clubId === club.id)) {
+      if (eligibleClubs.find((c) => c.ClubPlayerMembership.clubId === club.id)) {
         return;
       }
 
-      // if the player is loaned or transferred to the club
-      if (loans.includes(player.id) || transfers.includes(player.id)) {
-        return;
-      }
-
-      const firstClub = activeClubsInNextSeason[0];
+      const firstClub = eligibleClubs[0];
 
       // else return the error
       return {
@@ -164,4 +150,25 @@ export class PlayerClubRule extends Rule {
 
     return await Promise.all(reuslts);
   }
+}
+
+/**
+ * The clubs a player may play for in a season, checked at `checkMoment`
+ * (midday on 1 July, when transfers and loans have taken effect; C925, C950,
+ * `membershipCheckInstant`).
+ *
+ * Only memberships Badminton Vlaanderen confirmed count: the transfers and
+ * loans on its own list (BAD-400). A loaned player plays for the borrowing
+ * club only (C950 art. 2), so a confirmed loan replaces the other memberships
+ * for that season.
+ */
+function clubsThePlayerMayPlayFor<T extends { ClubPlayerMembership: ClubPlayerMembership }>(
+  clubs: T[],
+  checkMoment: Date
+): T[] {
+  const active = clubs.filter((c) => c.ClubPlayerMembership.isActiveFrom(checkMoment));
+  const loans = active.filter(
+    (c) => c.ClubPlayerMembership.membershipType === ClubMembershipType.LOAN
+  );
+  return loans.length > 0 ? loans : active;
 }

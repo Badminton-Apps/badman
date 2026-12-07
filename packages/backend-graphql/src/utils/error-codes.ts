@@ -36,8 +36,10 @@ export const ErrorCode = {
   // Event entry finalisation (packages/backend-graphql/src/resolvers/event/entry.resolver.ts)
   NO_TEAMS_TO_FINALISE: "NO_TEAMS_TO_FINALISE",
 
-  // Atomic enrollment submission (packages/backend-graphql/src/resolvers/event/competition/submit-enrollment.resolver.ts)
+  // Enrollment period: every way of creating teams or enrollments (packages/backend-graphql/src/resolvers/event/competition/enrollment-window.ts, docs/enrollment-rules.md)
   ENROLLMENT_CLOSED: "ENROLLMENT_CLOSED",
+
+  // Atomic enrollment submission (packages/backend-graphql/src/resolvers/event/competition/submit-enrollment.resolver.ts)
   VALIDATION_FAILED: "VALIDATION_FAILED",
 
   // Queue introspection (packages/backend-graphql/src/resolvers/queue/queue.resolver.ts)

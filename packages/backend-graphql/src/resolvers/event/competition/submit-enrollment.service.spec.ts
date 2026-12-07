@@ -1,5 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { Club, Comment, SubEventCompetition } from "@badman/backend-database";
+import { Club, Comment, Player, SubEventCompetition } from "@badman/backend-database";
+import { EnrollmentValidationService } from "@badman/backend-enrollment";
 import { ClubMembershipType, SubEventTypeEnum } from "@badman/utils";
 import { GraphQLError } from "graphql";
 import { ClubMembershipService } from "../../club/club-membership.service";
@@ -16,6 +17,7 @@ describe("SubmitEnrollmentService", () => {
   let teamWriteService: jest.Mocked<TeamWriteService>;
   let enrollmentEntryService: jest.Mocked<EnrollmentEntryService>;
   let enrollmentFinalizeService: jest.Mocked<EnrollmentFinalizeService>;
+  let enrollmentValidationService: jest.Mocked<EnrollmentValidationService>;
 
   const fakeTransaction = { LOCK: { UPDATE: "UPDATE" } } as never;
   const fakeUser = {
@@ -69,6 +71,7 @@ describe("SubmitEnrollmentService", () => {
         },
         { provide: EnrollmentEntryService, useValue: { createEntry: jest.fn() } },
         { provide: EnrollmentFinalizeService, useValue: { finalize: jest.fn() } },
+        { provide: EnrollmentValidationService, useValue: { validateForSubmit: jest.fn() } },
       ],
     }).compile();
 
@@ -77,6 +80,7 @@ describe("SubmitEnrollmentService", () => {
     teamWriteService = module.get(TeamWriteService);
     enrollmentEntryService = module.get(EnrollmentEntryService);
     enrollmentFinalizeService = module.get(EnrollmentFinalizeService);
+    enrollmentValidationService = module.get(EnrollmentValidationService);
 
     // Default happy-path mocks
     jest.spyOn(SubEventCompetition, "findByPk").mockResolvedValue({ eventType: "MX" } as never);
@@ -85,6 +89,16 @@ describe("SubmitEnrollmentService", () => {
     teamWriteService.applyTeamNumbersTwoPhase.mockResolvedValue([defaultNumberedResult]);
     enrollmentEntryService.createEntry.mockResolvedValue(defaultEntryResult);
     enrollmentFinalizeService.finalize.mockResolvedValue({ alreadyFinalised: false });
+    // Every player exists; every enrollment rule passes.
+    jest
+      .spyOn(Player, "findAll")
+      .mockImplementation(
+        async (options) =>
+          ((options?.where as { id: string[] }).id ?? []).map((id) => ({ id })) as never
+      );
+    enrollmentValidationService.validateForSubmit.mockImplementation(async (data) => ({
+      teams: (data.teams ?? []).map((t) => ({ id: t.id, errors: [], warnings: [] })),
+    }));
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -379,6 +393,142 @@ describe("SubmitEnrollmentService", () => {
       service.run({ input, user: fakeUser, confirmed: false, transaction: fakeTransaction })
     ).rejects.toThrow();
     expect(teamWriteService.upsertTeamCore).not.toHaveBeenCalled();
+  });
+  // ── Enrollment rules (BAD-398) ─────────────────────────────────────────────
+
+  describe("enrollment rules", () => {
+    const tooFew = {
+      id: "hash-1",
+      message: "all.v1.entryTeamDrawer.validation.errors.too-few-base-players",
+      params: { amountOfBasePlayers: 4 },
+    } as never;
+    const notCompetitive = {
+      id: "hash-2",
+      message: "all.v1.entryTeamDrawer.validation.errors.comp-status-base",
+      params: { playerFullName: "Player One" },
+    } as never;
+
+    it("validates the submitted teams of the club and season", async () => {
+      const team = makeTeam({
+        link: "link-1",
+        teamNumber: 2,
+        basePlayers: ["p1"],
+        players: ["p1", "p2"],
+      });
+
+      await service.run({
+        input: makeInput({ teams: [team] }),
+        user: fakeUser,
+        confirmed: false,
+        transaction: fakeTransaction,
+      });
+
+      expect(enrollmentValidationService.validateForSubmit).toHaveBeenCalledWith({
+        clubId: "club-uuid",
+        season: 2025,
+        teams: [
+          {
+            id: "submit-0",
+            type: SubEventTypeEnum.MX,
+            link: "link-1",
+            teamNumber: 2,
+            subEventId: "subevent-uuid",
+            basePlayers: ["p1"],
+            players: ["p1", "p2"],
+          },
+        ],
+      });
+    });
+
+    it("refuses the submit on a blocking rule, before any write", async () => {
+      // The validation sorts the teams (by type and number), so the results
+      // come back in another order than the input; the id maps them back.
+      enrollmentValidationService.validateForSubmit.mockResolvedValue({
+        teams: [
+          { id: "submit-1", errors: [tooFew], warnings: [notCompetitive] },
+          { id: "submit-0", errors: [], warnings: [] },
+        ],
+      });
+
+      const error = await service
+        .run({
+          input: makeInput({
+            transfers: [{ playerId: "p9", start: new Date() }],
+            teams: [makeTeam(), makeTeam({ teamNumber: 2 })],
+          }),
+          user: fakeUser,
+          confirmed: false,
+          transaction: fakeTransaction,
+        })
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(GraphQLError);
+      expect(error.extensions).toEqual({
+        code: ErrorCode.VALIDATION_FAILED,
+        issue: "enrollment-rules",
+        teams: [
+          {
+            inputIndex: 1,
+            errors: [
+              {
+                message: "all.v1.entryTeamDrawer.validation.errors.too-few-base-players",
+                params: { amountOfBasePlayers: 4 },
+              },
+            ],
+          },
+        ],
+      });
+      expect(clubMembershipService.upsertMembership).not.toHaveBeenCalled();
+      expect(teamWriteService.upsertTeamCore).not.toHaveBeenCalled();
+      expect(enrollmentFinalizeService.finalize).not.toHaveBeenCalled();
+    });
+
+    it("submits despite warnings and returns them per team", async () => {
+      enrollmentValidationService.validateForSubmit.mockResolvedValue({
+        teams: [
+          { id: "submit-1", errors: [], warnings: [notCompetitive] },
+          { id: "submit-0", errors: [], warnings: [] },
+        ],
+      });
+      teamWriteService.applyTeamNumbersTwoPhase.mockResolvedValue([
+        defaultNumberedResult,
+        defaultNumberedResult,
+      ]);
+
+      const result = await service.run({
+        input: makeInput({ teams: [makeTeam(), makeTeam({ teamNumber: 2 })] }),
+        user: fakeUser,
+        confirmed: false,
+        transaction: fakeTransaction,
+      });
+
+      expect(enrollmentFinalizeService.finalize).toHaveBeenCalled();
+      expect(result.teams[0].warnings).toEqual([]);
+      expect(result.teams[1].warnings).toEqual([
+        {
+          message: "all.v1.entryTeamDrawer.validation.errors.comp-status-base",
+          params: { playerFullName: "Player One" },
+        },
+      ]);
+    });
+
+    it("throws PLAYER_NOT_FOUND for an unknown player, before validating", async () => {
+      jest.spyOn(Player, "findAll").mockResolvedValue([{ id: "p1" }] as never);
+
+      await expect(
+        service.run({
+          input: makeInput({
+            teams: [makeTeam({ basePlayers: ["p1"], players: ["p1", "ghost"] })],
+          }),
+          user: fakeUser,
+          confirmed: false,
+          transaction: fakeTransaction,
+        })
+      ).rejects.toMatchObject({
+        extensions: { code: ErrorCode.PLAYER_NOT_FOUND, playerIds: ["ghost"] },
+      });
+      expect(enrollmentValidationService.validateForSubmit).not.toHaveBeenCalled();
+    });
   });
 });
 

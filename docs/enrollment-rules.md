@@ -1,0 +1,82 @@
+# Enrollment rules
+
+When clubs can enroll teams, what Badman checks when they do, and the errors a client gets. Source: Badminton Vlaanderen regulations, <https://badminton.vlaanderen/reglementen/> (C320 Competitiereglement Vlaamse en Provinciale competities; C925 transfers; C950 loans), and the answers of Badminton Vlaanderen in the session 1 tickets (BAD-397 to BAD-400).
+
+## Enrollment period
+
+From C320 art. 21§1 and 22§1, confirmed by Badminton Vlaanderen (BAD-399):
+
+- The deadline is the same for all six competitions of Badminton Vlaanderen (Liga, PBA, PBO, Limburg, VVBBC and WVBF): 22 May, 23:59 Belgian time.
+- After the deadline a club can change nothing. Late changes (a player, the captain, adding or removing a team, the playing day, time or location) go by mail; Badminton Vlaanderen enters them itself. There is no hard end date for these changes.
+
+In Badman the period comes from the `enrollment` admin setting (`updateAdminSetting`, claim `change:enrollment`), so Badminton Vlaanderen can move it without a deploy:
+
+- `startDate` and `endDate` are calendar days in Brussels. The enrollment opens at midnight at the start of `startDate` and closes at midnight after `endDate`. With `endDate` 22 May, the last moment is 22 May 23:59:59.
+- The switch (`enabled`, "Inschrijving Open") opens the enrollment whatever the dates. With the switch off the dates decide, and a missing date leaves that side open. With the switch off and no dates, or without the setting, the enrollment is closed. This is how admins use the setting and how the frontend reads it (decided 2026-12-07). To enforce the deadline, leave the switch off.
+
+Every way of creating teams or enrollments checks the same period: `submitEnrollment`, `createTeam`, `createTeams` and `createEnrollment` ([`enrollment-window.ts`](../packages/backend-graphql/src/resolvers/event/competition/enrollment-window.ts)). Badminton Vlaanderen staff are not bound by it: users with `change:enrollment`, `edit:competition` or `edit-any:club`.
+
+Not checked yet: changing or deleting a team or its base players after the deadline (`updateTeam`, `deleteTeam(s)`, `addBasePlayerForSubEvent`, `removeBasePlayerForSubEvent`, `updateTeamPlayerMembership`). Those mutations are also used during the season, so the rule for them needs its own decision.
+
+### `ENROLLMENT_CLOSED`
+
+Thrown before anything is written when a user without one of those claims tries to create a team or an enrollment outside the period. `submitEnrollment` checks the club permission first (`PERMISSION_DENIED`); the other mutations check the period first.
+
+| `extensions` key | Content |
+| --- | --- |
+| `code` | `ENROLLMENT_CLOSED` |
+| `opensAt` | ISO instant the enrollment opens (midnight in Brussels of `startDate`), or `null` |
+| `closesAt` | ISO instant the enrollment closes (midnight in Brussels after `endDate`), or `null` |
+
+## Club membership
+
+A player must be a member of the club, or be loaned to it, to play for it (C320 art. 44, C925, C950). Badminton Vlaanderen (BAD-400):
+
+- Only the transfers and loans on Badminton Vlaanderen's own list count. Badminton Vlaanderen enters them before the enrollment opens, so a club no longer needs to enter them itself.
+- A transfer takes effect on 1 July. The membership at the old club ends on 30 June.
+- A loaned player plays competition for the borrowing club only, and can be loaned to one club per season.
+
+In Badman ([`player-club.rule.ts`](../packages/backend-competition/enrollment/src/services/validate/rules/player-club.rule.ts)):
+
+- The check moment is midday on 1 July of the season, Brussels time (`membershipCheckInstant`), when transfers and loans have taken effect. Midday because not every membership is stored at midnight in Brussels ([tech debt](tech-debt.md)): at midday a membership that starts on 1 July counts and one that ends on 30 June does not, stored either way.
+- Only confirmed memberships count. The transfer and loan uploads (`POST /api/v1/competition/transfer-loan/process`) create or confirm them, and so does a ranking upload that updates clubs. A membership a club enters itself (with `submitEnrollment` `transfers`/`loans`, or by adding a player to the club) stays unconfirmed unless the user has `change:transfer`, and does not count until an upload confirms it. The `loans`/`transfers` lists of the `enrollmentValidation` query are ignored.
+- A confirmed loan active on 1 July replaces the player's other memberships for that season: the player counts for the borrowing club only.
+- The transfer upload creates the new membership from 1 July 00:00 Brussels time, or confirms the one the club entered and moves its start there. It ends the confirmed memberships at other clubs that started before, on 30 June 23:59:59.999 Brussels time (`membershipWindow(season - 1).end`).
+- The loan upload keeps one loan per player per season, the loans that start between 1 July and 30 June: it confirms the loan to the club on the list or moves another one there, gives it the dates of the season in Brussels time, and removes the other loans of that season.
+
+## Rules on submit
+
+`submitEnrollment` runs the enrollment rules on the submitted teams before it writes anything (BAD-398). Badminton Vlaanderen decided per rule whether a failure blocks the submit or only warns (question S1-V4). Each rule declares this in `onSubmit` ([`rules/`](../packages/backend-competition/enrollment/src/services/validate/rules/)):
+
+| | Rule | Regulation | On submit |
+| --- | --- | --- | --- |
+| a | Four base players (`TeamMaxBasePlayersRule`; the competition's `amountOfBasePlayers`, else 4) | C320 art. 50§2 | Blocks |
+| b | A mixed team has two men and two women as base players (`TeamBaseGenderRule`) | C320 art. 50§2 | Blocks |
+| c | Only men in a men's team, only women in a women's team (`PlayerGenderRule`) | C320 art. 50§2 | Blocks |
+| d | A base player is a competition player (`PlayerCompStatusRule`) | C320 art. 44 | Warns |
+| e | The player may play for the club (`PlayerClubRule`, see [Club membership](#club-membership)) | C320 art. 44, C925, C950 | Warns |
+| f | A player is a base player of one team per kind of competition (`PlayerBaseRule`) | C320 art. 50§3 | Blocks |
+| g | A base player is not stronger than the division allows, unless an exception was granted (`PlayerMinLevelRule`) | C320 art. 25§6, 51§6 | Warns |
+
+- d and e block once memberships and the competition-player status come from Twizzit. Badman does not sync memberships from Twizzit yet, so they warn.
+- g blocks when Badman has a button to request an exception. Until then it warns, and the club requests the exception from Badminton Vlaanderen by mail.
+- g cannot see a granted exception on submit yet: `submitEnrollment` has no field for exceptions, so a stronger base player always warns. That has to change before g blocks.
+- The rules on the team index, the division limits, risers and fallers, the team order, the sub-event of each player (`PlayerSubEventRule`) and the continuity of the teams (`TeamContinuityRule`) are session 2 (BAD-401 to BAD-404). Until those are decided they warn. A missing sub-event (`TeamSubEventRule`) blocks.
+- The blocking rules apply to everyone, Badminton Vlaanderen included. There is no override.
+- e checks the memberships Badminton Vlaanderen confirmed. The transfers and loans in the same submit do not change its result (see [Club membership](#club-membership)).
+
+The `enrollmentValidation` query makes no difference between blocking and warning rules: it reports the failures of every rule as `errors` and the rules' own warnings as `warnings`, and leaves the decision to the client. Since BAD-398 rule a also applies to a competition without `amountOfBasePlayers` (four), in this query, in the validation on entries and in the CP export, so clubs see the failure before they submit.
+
+### `VALIDATION_FAILED`, issue `enrollment-rules`
+
+Thrown by `submitEnrollment` when a blocking rule fails. Nothing is written.
+
+| `extensions` key | Content |
+| --- | --- |
+| `code` | `VALIDATION_FAILED` |
+| `issue` | `enrollment-rules` |
+| `teams` | One entry per team with blocking failures: `inputIndex` (position in `input.teams`) and `errors`, a list of `{ message, params }` with the same i18n keys and parameters as `enrollmentValidation` |
+
+When no blocking rule fails, the submit goes through. Each team in the result carries in `warnings` (`{ message, params }`) the failures of the warning rules and the warnings of every rule, the blocking ones included (for example a team player who is a base player of a higher team).
+
+`submitEnrollment` also checks that every player exists before it runs the rules: `PLAYER_NOT_FOUND`, with the unknown ids in `playerIds`.

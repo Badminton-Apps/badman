@@ -172,9 +172,11 @@ mutation UpdateAdminSetting($data: AdminSettingUpdateInput!) {
 | `id`          | `UUID`    | Primary key                        |
 | `key`         | `String`  | Unique identifier (e.g. `"enrollment"`) |
 | `description` | `String?` | Optional description               |
-| `enabled`     | `Boolean` | Default: `false`                   |
-| `startDate`   | `Date?`   | Optional start date                |
-| `endDate`     | `Date?`   | Optional end date                  |
+| `enabled`     | `Boolean` | Default: `false`. On: open whatever the dates. Off: open between the dates; closed without dates |
+| `startDate`   | `Date?`   | Optional first day, a calendar date (`date` column) |
+| `endDate`     | `Date?`   | Optional last day, a calendar date (`date` column) |
+
+Both dates are calendar days. GraphQL returns them as midnight UTC of that day (`"2027-05-22T00:00:00.000Z"`); read only the date part. On update, an instant is stored as its calendar date in Brussels, so the day picked in the admin panel (midnight in Brussels, the evening before in UTC) is the day stored. For the `enrollment` key both days count in full: the enrollment closes at midnight after `endDate`, Belgian time. See [enrollment-rules.md](enrollment-rules.md).
 
 ### Permission mapping
 
@@ -183,6 +185,7 @@ Each setting key maps to required permissions:
 | Setting key    | Required permission    |
 | -------------- | ---------------------- |
 | `enrollment`   | `change:enrollment`    |
+| `movingEncounters` | `change-any:encounter` |
 
 New setting keys + permissions can be added in the backend as needed.
 

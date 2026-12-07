@@ -55,8 +55,6 @@ export class EnrollmentValidationService {
     systemId,
     teams,
     season,
-    loans,
-    transfers,
   }: EnrollmentInput): Promise<EnrollmentValidationData> {
     const system = systemId
       ? await RankingSystem.findByPk(systemId)
@@ -282,8 +280,6 @@ export class EnrollmentValidationService {
     return {
       club,
       season,
-      loans: loans ?? [],
-      transfers: transfers ?? [],
       teams: skeletons.map((sk) => {
         const baseRes = resultsByKey.get(`${sk.teamId}:base`);
         const teamRes = resultsByKey.get(`${sk.teamId}:team`);
@@ -431,6 +427,38 @@ export class EnrollmentValidationService {
     return this.validate(dbData, validators);
   }
 
+  /**
+   * Validate an enrollment that a club submits (BAD-398). Per team, `errors`
+   * holds the failures of the rules that block the submit; `warnings` holds
+   * the failures of the rules that only warn, plus every rule's warnings.
+   * Which rule does what is `Rule.onSubmit`.
+   */
+  async validateForSubmit(data: EnrollmentInput): Promise<SubmitValidationOutput> {
+    const dbData = await this.getValidationData(data);
+    const validators = EnrollmentValidationService.defaultValidators();
+    const blocking = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "block")
+    );
+    const warning = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "warn")
+    );
+
+    return {
+      teams: (blocking.teams ?? []).map((team) => {
+        const other = warning.teams?.find((t) => t.id === team.id);
+        const warnings = [
+          ...(team.warnings ?? []),
+          ...(other?.errors ?? []),
+          ...(other?.warnings ?? []),
+        ].filter((w, index, all) => all.findIndex((x) => x.id === w.id) === index);
+
+        return { id: team.id, errors: team.errors ?? [], warnings };
+      }),
+    };
+  }
+
   static defaultValidators(): Rule[] {
     return [
       new PlayerCompStatusRule(),
@@ -498,13 +526,19 @@ export class EnrollmentValidationService {
   }
 }
 
+export interface SubmitValidationOutput {
+  teams: {
+    id?: string;
+    errors: EnrollmentValidationError[];
+    warnings: EnrollmentValidationError[];
+  }[];
+}
+
 class EnrollmentInput {
   clubId?: string;
   teams?: EnrollmentInputTeam[];
   systemId?: string;
   season?: number;
-  loans?: string[];
-  transfers?: string[];
 }
 
 class EnrollmentInputTeam extends PartialType(

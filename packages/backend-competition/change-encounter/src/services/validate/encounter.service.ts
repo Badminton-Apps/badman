@@ -1,6 +1,6 @@
 import { EncounterCompetition, Location } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
-import { enrollmentSeason, seasonHalf } from "@badman/utils";
+import { encounterSeason, seasonHalf } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { Op } from "sequelize";
 import {
@@ -109,12 +109,12 @@ export class EncounterValidationService extends ValidationService<
     });
 
     // Filter out undated encounters before computing season; fall back to current season.
-    // enrollmentSeason maps January-April dates in year N+1 to season N.
+    // encounterSeason maps January-June dates in year N+1 to season N (BAD-397).
     const datedEncounters = encounters.filter((r) => r.date != null);
     const season =
       datedEncounters.length > 0
-        ? Math.min(...datedEncounters.map((r) => enrollmentSeason(r.date!)))
-        : enrollmentSeason();
+        ? Math.min(...datedEncounters.map((r) => encounterSeason(r.date!)))
+        : encounterSeason();
     const encountersSem1 = encounters.filter(
       (r) => r.date && seasonHalf(r.date, season) === "first"
     );

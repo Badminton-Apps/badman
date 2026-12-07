@@ -1,10 +1,17 @@
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks if all players have the competition status active
  */
 export class PlayerCompStatusRule extends Rule {
+  /**
+   * A base player must be a competition player (C320 art. 44). Badminton
+   * Vlaanderen blocks this once the status comes from Twizzit; Badman does
+   * not sync it yet, so it warns (BAD-398, S1-V4 d).
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 

@@ -14,7 +14,7 @@ import {
   ChangeEncounterDateStatus,
   ChangeEncounterParty,
   EncounterChangeAction,
-  enrollmentSeason,
+  encounterSeason,
   isInCompetitionSeason,
   LoggingAction,
   seasonHalf,
@@ -93,7 +93,7 @@ export class EncounterChangeService {
 
     this._assertDeadlineNotPassed(encounter, event, "propose");
 
-    const season = event?.season ?? enrollmentSeason();
+    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
     for (const d of input.dates) {
       if (!isInCompetitionSeason(d.date, season)) {
         throw new GraphQLError(
@@ -230,7 +230,7 @@ export class EncounterChangeService {
 
     this._assertDeadlineNotPassed(encounter, event, "triage");
 
-    const season = event?.season ?? enrollmentSeason();
+    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
 
     for (const d of input.newDates ?? []) {
       if (!isInCompetitionSeason(d.date, season)) {

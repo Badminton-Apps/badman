@@ -46,6 +46,7 @@ function makeMembership(
     clubId: string;
     start: Date;
     end: Date;
+    confirmed: boolean;
     membershipType: ClubMembershipType;
   }> = {}
 ) {
@@ -56,7 +57,9 @@ function makeMembership(
     membershipType: ClubMembershipType.LOAN,
     start: new Date(SEASON, 6, 1),
     end: new Date(SEASON + 1, 5, 30),
+    confirmed: true,
     save: jest.fn().mockResolvedValue(undefined),
+    destroy: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   } as unknown as ClubPlayerMembership;
 }
@@ -129,19 +132,88 @@ describe("LoansService", () => {
       expect(ClubPlayerMembership as unknown as jest.Mock).not.toHaveBeenCalled();
     });
 
-    it("creates new loan when existing one is for a different club", async () => {
+    // A player can be loaned to one club per season (C950 art. 2; Badminton
+    // Vlaanderen in BAD-400). The latest list is what counts: a loan to another
+    // club in the same season moves to the club on the list.
+    it("moves a loan of the same season to the club on the list instead of adding one", async () => {
       mockXlsxRows([makeLoanRow(1001, 42)]);
       (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
       (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
-      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([
-        makeMembership({ playerId: "p1", clubId: "other-club" }),
-      ]);
+      const elsewhere = makeMembership({ playerId: "p1", clubId: "other-club", confirmed: false });
+      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([elsewhere]);
 
       await service.process(Buffer.from(""), SEASON);
 
-      expect(ClubPlayerMembership as unknown as jest.Mock).toHaveBeenCalled();
-      const instance = (ClubPlayerMembership as unknown as jest.Mock).mock.results[0].value;
-      expect(instance.save).toHaveBeenCalled();
+      expect(ClubPlayerMembership as unknown as jest.Mock).not.toHaveBeenCalled();
+      expect(elsewhere.clubId).toBe("c1");
+      expect(elsewhere.confirmed).toBe(true);
+      expect(elsewhere.save).toHaveBeenCalled();
+    });
+
+    it("confirms a loan the club entered for the same club", async () => {
+      mockXlsxRows([makeLoanRow(1001, 42)]);
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      const entered = makeMembership({ playerId: "p1", clubId: "c1", confirmed: false });
+      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([entered]);
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(ClubPlayerMembership as unknown as jest.Mock).not.toHaveBeenCalled();
+      expect(entered.confirmed).toBe(true);
+      expect(entered.save).toHaveBeenCalled();
+    });
+
+    it("gives a loan the club entered the dates of the season, Brussels time", async () => {
+      mockXlsxRows([makeLoanRow(1001, 42)]);
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      // The frontend stores the season in UTC.
+      const entered = makeMembership({
+        playerId: "p1",
+        clubId: "c1",
+        confirmed: false,
+        start: new Date("2025-07-01T00:00:00.000Z"),
+        end: new Date("2026-06-30T23:59:59.999Z"),
+      });
+      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([entered]);
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(entered.start).toEqual(new Date("2025-06-30T22:00:00.000Z"));
+      expect(entered.end).toEqual(new Date("2026-06-30T21:59:59.999Z"));
+      expect(entered.save).toHaveBeenCalled();
+    });
+
+    it("removes the other loans of the season when one is already for the club on the list", async () => {
+      mockXlsxRows([makeLoanRow(1001, 42)]);
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      const here = makeMembership({ id: "m-here", playerId: "p1", clubId: "c1" });
+      const elsewhere = makeMembership({ id: "m-else", playerId: "p1", clubId: "other-club" });
+      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([elsewhere, here]);
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(elsewhere.destroy).toHaveBeenCalled();
+      expect(here.destroy).not.toHaveBeenCalled();
+      // (playerId, clubId, start) is unique: the others go before the kept loan is saved.
+      expect((elsewhere.destroy as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (here.save as jest.Mock).mock.invocationCallOrder[0]
+      );
+    });
+
+    it("keeps one loan when the list names the player twice for different clubs", async () => {
+      mockXlsxRows([makeLoanRow(1001, 42), makeLoanRow(1001, 43)]);
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42), makeClub("c2", 43)]);
+      (ClubPlayerMembership.findAll as jest.Mock).mockResolvedValue([]);
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(ClubPlayerMembership as unknown as jest.Mock).toHaveBeenCalledTimes(1);
+      const loan = (ClubPlayerMembership as unknown as jest.Mock).mock.results[0].value;
+      expect(loan.clubId).toBe("c2");
     });
   });
 });
@@ -186,13 +258,15 @@ describe("LoansService membership dates (characterization)", () => {
     expect((created.end as Date).toISOString()).toBe("2026-06-30T21:59:59.999Z");
   });
 
-  it("looks for existing loans inside the same window", async () => {
+  // Changed on purpose in BAD-400: the loans of the season are the ones that
+  // start in its window, whatever their end. Loans clubs enter through the
+  // frontend end on 30 June 23:59:59.999 UTC, after the window, or have no end.
+  it("looks for the loans that start in the same window", async () => {
     const { existingQuery } = await processOneLoan();
-    const [startClause, endClause] = existingQuery.where[Op.and];
-    const start = startClause.start[Op.gte] as Date;
-    const end = endClause.end[Op.lte] as Date;
+    const [start, end] = existingQuery.where.start[Op.between] as Date[];
     expect(start.toISOString()).toBe("2025-06-30T22:00:00.000Z");
     expect(end.toISOString()).toBe("2026-06-30T21:59:59.999Z");
+    expect(existingQuery.where.end).toBeUndefined();
   });
 });
 

@@ -55,7 +55,12 @@ export class TransferService {
         continue;
       }
 
+      // The transfer takes effect on 1 July; the old membership runs until
+      // 30 June (C925 art. 3§1; Badminton Vlaanderen in BAD-400).
       const { start: startDate } = membershipWindow(season);
+      const { end: oldMembershipEnd } = membershipWindow(season - 1);
+
+      const playerMemberships = memberships.filter((m) => m.playerId === player.id);
 
       // check if the player is already a member of the new club with the current season
       const thisseasonMemberships = await ClubPlayerMembership.findAll({
@@ -71,7 +76,7 @@ export class TransferService {
 
       if (thisseasonMemberships.length > 0) {
         this.logger.debug(`Player ${player.fullName} already has a membership for this season`);
-        // if multiple memberships exist, take one with the latest start date and delete the rest and set the end date to null
+        // Keep the one with the latest start and delete the rest.
         const latestMembership = thisseasonMemberships.reduce((prev, current) =>
           prev.start > current.start ? prev : current
         );
@@ -82,41 +87,53 @@ export class TransferService {
               `Deleting old membership ${membership.id} for player ${player.fullName}`
             );
             await membership.destroy();
-          } else {
-            this.logger.debug(`Keeping membership ${membership.id} for player ${player.fullName}`);
-            membership.end = null;
-            await membership.save();
           }
         }
 
-        continue;
+        this.logger.debug(
+          `Keeping membership ${latestMembership.id} for player ${player.fullName}`
+        );
+        // A membership the club entered itself counts once it is on Badminton
+        // Vlaanderen's list, from 1 July (BAD-400). The frontend stores 1 July
+        // as midnight UTC, so the start moves to midnight in Brussels. The
+        // duplicates are gone first: (playerId, clubId, start) is unique.
+        latestMembership.start = startDate;
+        latestMembership.end = null;
+        latestMembership.confirmed = true;
+        await latestMembership.save();
+      } else {
+        // check if any members is with the current club
+        const currentMembership = playerMemberships.find((m) => m.clubId === newClubId);
+
+        if (!currentMembership) {
+          this.logger.debug(`Processing new club membership for player ${player.fullName}`);
+          const newMembership = new ClubPlayerMembership();
+          newMembership.playerId = player.id;
+          newMembership.start = startDate;
+          newMembership.membershipType = ClubMembershipType.NORMAL;
+          newMembership.clubId = newClubId;
+          newMembership.confirmed = true;
+          await newMembership.save();
+        } else {
+          this.logger.debug(`Processing existing club membership for player ${player.fullName}`);
+          if (!currentMembership.confirmed) {
+            currentMembership.confirmed = true;
+            await currentMembership.save();
+          }
+        }
       }
 
-      const playerMemberships = memberships.filter((m) => m.playerId === player.id);
-      // check if any members is with the current club
-      const currentMembership = playerMemberships.find((m) => m.clubId === newClubId);
-
-      if (!currentMembership) {
-        this.logger.debug(`Processing new club membership for player ${player.fullName}`);
-        const newMembership = new ClubPlayerMembership();
-        newMembership.playerId = player.id;
-        newMembership.start = startDate;
-        newMembership.membershipType = ClubMembershipType.NORMAL;
-        newMembership.clubId = newClubId;
-        newMembership.confirmed = true;
-        await newMembership.save();
-
-        // mark old membershipss as end
-
-        for (const playerMembership of playerMemberships) {
-          if (playerMembership && playerMembership.confirmed) {
-            // mark the old membership as ended
-            playerMembership.end = new Date();
-            await playerMembership.save();
-          }
+      // End the confirmed memberships at the other clubs on 30 June. A
+      // membership that only starts after that is left alone.
+      for (const playerMembership of playerMemberships) {
+        if (
+          playerMembership.clubId !== newClubId &&
+          playerMembership.confirmed &&
+          playerMembership.start <= oldMembershipEnd
+        ) {
+          playerMembership.end = oldMembershipEnd;
+          await playerMembership.save();
         }
-      } else {
-        this.logger.debug(`Processing existing club membership for player ${player.fullName}`);
       }
     }
   }

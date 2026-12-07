@@ -15,8 +15,10 @@ Internal TypeScript API, exported from `@badman/utils`. Every function documents
 | `membershipCheckInstant(season): Date` | 1 Jul `season` 00:00 Brussels time | Moment at which membership is checked for enrollment | C925, C950 |
 | `isScoreEntrySeasonOpen(at, season): boolean` | | Open until 1 July of `season + 1` | Practical rule (leagues play into May and June) |
 | `oldestOpenScoreEntrySeason(at): Season` | | Switches on 1 July | Practical rule |
-| `nextSeason(at?): Season` | | Switches on 1 October | Practical rule, purpose unclear (kept, see spec assumptions) |
-| `twizzitExportWindow(season): InstantRange` | 1 Sep `season` 00:00 – 1 Sep `season + 1` 00:00, Brussels time, both included | Stored-instant convention | Practical rule (Twizzit export) |
+| `encounterSeason(at?): Season` | Season number | Switches on 1 July: 30 June 2027 → 2026, 1 July 2027 → 2027. Defaults to now. Added in BAD-397 | Badminton Vlaanderen (BAD-397): a May encounter counts for the season that ended in April, one on 31 August for the season starting in September |
+| `encounterSeasonWindow(season): InstantRange` | 1 Jul `season` 00:00 – 30 Jun `season + 1` 23:59:59.999, Brussels time | The instants whose `encounterSeason` is `season`; used by the Twizzit export. Replaces `twizzitExportWindow` (BAD-397) | Badminton Vlaanderen (BAD-397) |
+
+`nextSeason` (switched on 1 October) and `twizzitExportWindow` (1 Sep – 1 Sep) were removed in BAD-397: nothing called `nextSeason`, and the Twizzit export now uses `encounterSeasonWindow`.
 
 Helpers: `toCalendarDate(at: Date, timeZone = "Europe/Brussels"): CalendarDate`, `storedInstant(date: CalendarDate): Date` (midnight in Brussels), `brusselsDayRange(range: CalendarRange): { start: Date; endExclusive: Date }`.
 

@@ -165,6 +165,8 @@ NEW: `badman-frontend/components/pages/enrollment/transfersLoansStep/`
 
 This is a real feature gap. See §10 for which mutations are missing.
 
+> **Update (BAD-400):** Badminton Vlaanderen prefers to drop this step. Only the transfers and loans on its own list count for the membership check; it enters them before the enrollment opens. Club-entered transfers and loans no longer count, so the step can go from the new frontend instead of being completed. See [enrollment-rules.md](enrollment-rules.md#club-membership).
+
 ### Step "team transfer" (OLD only)
 
 OLD has a dedicated step that lets the user link prior‑season teams to current‑season teams via `team.link` (`badman/libs/frontend/pages/competition/team-enrollment/src/pages/team-enrollment/components/steps/teams-transfer/teams-transfer.step.ts:79-93`). That step writes `link` onto the new team rows so that backend `TeamRiserFallerRule` and `TeamContinuityRule` can map promotions/demotions.
