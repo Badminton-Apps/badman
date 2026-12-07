@@ -208,3 +208,55 @@ describe("RankingSyncer.processSinglePublication", () => {
     ]);
   });
 });
+
+/**
+ * The publications step marks the evaluations with the ranking system's
+ * update interval (C700 art. 713.1; BAD-406): every month for the current
+ * system, every two months for the one used before 1 July 2024.
+ */
+describe("RankingSyncer publications step (BAD-406)", () => {
+  // 2 February 2026 is the first Monday of February, a month the old
+  // two-monthly schedule skipped.
+  const FEBRUARY_EVALUATION = {
+    Code: "pub-feb",
+    Name: "Week 6",
+    PublicationDate: "2026-02-02",
+    Visible: true,
+  };
+
+  async function usedForUpdate(updateIntervalAmount: number) {
+    const visualService = { getPublications: jest.fn().mockResolvedValue([FEBRUARY_EVALUATION]) };
+    const syncer = new RankingSyncer(visualService as never, {} as never, {} as never);
+    const system = {
+      id: "system-1",
+      updateIntervalAmount,
+      updateIntervalUnit: "months",
+      save: jest.fn(),
+    };
+    jest
+      .spyOn(syncer.processor, "getData")
+      .mockReturnValue({ visualCode: "ranking-code", system } as never);
+
+    const step = (
+      syncer as unknown as {
+        getPublications: () => {
+          execute: (
+            args: unknown
+          ) => Promise<{ visiblePublications: { usedForUpdate: boolean }[] }>;
+        };
+      }
+    ).getPublications();
+    const { visiblePublications } = await step.execute({ transaction: {} });
+    return visiblePublications.map((p) => p.usedForUpdate);
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("marks the first Monday of February as an evaluation for a monthly system", async () => {
+    expect(await usedForUpdate(1)).toEqual([true]);
+  });
+
+  it("does not for the system with an evaluation every two months", async () => {
+    expect(await usedForUpdate(2)).toEqual([false]);
+  });
+});

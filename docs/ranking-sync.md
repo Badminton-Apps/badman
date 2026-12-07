@@ -116,7 +116,7 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 |---|---|
 | [sync-ranking.processor.ts](../apps/worker/sync/src/app/processors/sync-ranking/sync-ranking.processor.ts) | `@Processor(SyncQueue)` → `@Process(Sync.SyncRanking)`. Opens OUTER tx, calls `RankingSyncer.process()`, manages `CronJob.running/amount/lastRun`. |
 | [ranking-sync.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-sync.ts) | `RankingSyncer` class. Pipeline of `ProcessStep`s + per-publication inner-tx loop. |
-| [ranking-utils.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-utils.ts) | `isPublicationUsedForUpdate()` — month bitmask (`updateMonths=[0,2,4,6,8,10]`) + hardcoded "fucked dates" list (2021 federation glitch). |
+| [ranking-utils.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-utils.ts) | `isPublicationUsedForUpdate()` — first Monday (or the day after) of an evaluation month + hardcoded "fucked dates" list (2021 federation glitch). `evaluationMonths()` gives the months from the system's update interval: every month since 2024 (BAD-406). |
 | [utils/correctWrongPlayers.ts](../apps/worker/sync/src/app/utils) | Hardcoded memberId → memberId fixes for federation typos. |
 | [utils/lock-renewal.ts](../apps/worker/sync/src/app/utils) | `startLockRenewal(job)` — Bull lock renewal heartbeat for long-running job. |
 

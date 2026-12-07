@@ -7,7 +7,11 @@ import { Queue } from "bull";
 
 import { subWeeks, format, isAfter, isBefore } from "date-fns";
 import { Op, Transaction, Sequelize } from "sequelize";
-import { isPublicationUsedForUpdate, parsePublicationDate } from "./ranking-utils";
+import {
+  evaluationMonths,
+  isPublicationUsedForUpdate,
+  parsePublicationDate,
+} from "./ranking-utils";
 import { ProcessStep, Processor } from "../../processing";
 import { correctWrongPlayers, ensureDefaultRanking } from "../../utils";
 
@@ -40,7 +44,6 @@ export class RankingSyncer {
   private readonly logger = new Logger(RankingSyncer.name);
 
   public readonly processor: Processor;
-  readonly updateMonths = [0, 2, 4, 6, 8, 10];
   readonly fuckedDatesGoods = ["2021-09-12T22:00:00.000Z"];
   readonly fuckedDatesBads = ["2021-09-05T22:00:00.000Z"];
 
@@ -137,6 +140,11 @@ export class RankingSyncer {
       }
 
       const publications = await this._visualService.getPublications(ranking.visualCode, false);
+      // Evaluations every month since 2024 (C700 art. 713.1; BAD-406).
+      const updateMonths = evaluationMonths({
+        amount: ranking.system.updateIntervalAmount,
+        unit: ranking.system.updateIntervalUnit,
+      });
 
       const pubs: VisualPublication[] = (publications ?? [])
         .filter((publication) => publication.Visible)
@@ -150,7 +158,7 @@ export class RankingSyncer {
           }
           const canUpdate = isPublicationUsedForUpdate(
             pubDate,
-            this.updateMonths,
+            updateMonths,
             this.fuckedDatesGoods,
             this.fuckedDatesBads
           );
