@@ -3780,7 +3780,8 @@
         "playersNotSaved": "The players were not changed: the line-up of {team} could not be saved.",
         "playersNotSavedNoPermission": "The players were not changed: you are not allowed to change the line-up of {team}.",
         "playersNotSavedNotStarted": "The players were not changed: the line-up of {team} can only be changed once the encounter has started.",
-        "playersNotSavedWindowClosed": "The players were not changed: the period for changing the line-up of {team} has passed."
+        "playersNotSavedWindowClosed": "The players were not changed: the period for changing the line-up of {team} has passed.",
+        "playersNotSavedFinished": "The players were not changed: the encounter is finished, so the line-up of {team} can only be corrected by the federation."
       }
     },
     "settings": {
