@@ -90,43 +90,37 @@ export class CompetitionSyncer {
     transaction: Transaction;
     xmlTournament: XmlTournament;
     options?: { [key: string]: unknown };
+    /**
+     * The Visual service the steps read from for this run, e.g. one answering
+     * from responses fetched before the transaction opened (BAD-416, D6).
+     * Defaults to the service given to the constructor.
+     */
+    visualService?: VisualService;
   }) {
+    const visualService = args.visualService ?? this.visualService;
     const options = {
       transaction: args.transaction,
       lastRun: args.options?.lastRun as Date,
     };
 
-    this._eventStep = new CompetitionSyncEventProcessor(
-      args.xmlTournament,
-      this.visualService,
-      options
-    );
+    this._eventStep = new CompetitionSyncEventProcessor(args.xmlTournament, visualService, options);
 
     this._subEventStep = new CompetitionSyncSubEventProcessor(
       args.xmlTournament,
-      this.visualService,
+      visualService,
       options
     );
 
     this._rankingStep = new CompetitionSyncRankingProcessor(options);
 
-    this._drawStep = new CompetitionSyncDrawProcessor(
-      args.xmlTournament,
-      this.visualService,
-      options
-    );
+    this._drawStep = new CompetitionSyncDrawProcessor(args.xmlTournament, visualService, options);
 
-    this._entryStep = new CompetitionSyncEntryProcessor(
-      args.xmlTournament,
-      this.visualService,
-      options
-    );
+    this._entryStep = new CompetitionSyncEntryProcessor(args.xmlTournament, visualService, options);
 
-    this._encounterStep = new CompetitionSyncEncounterProcessor(
-      args.xmlTournament,
-      this.visualService,
-      { ...options, newGames: this.options?.newGames }
-    );
+    this._encounterStep = new CompetitionSyncEncounterProcessor(args.xmlTournament, visualService, {
+      ...options,
+      newGames: this.options?.newGames,
+    });
 
     this._encounterLocationStep = new CompetitionSyncEncounterLocationProcessor({
       ...options,
@@ -134,13 +128,13 @@ export class CompetitionSyncer {
 
     this._playerStep = new CompetitionSyncPlayerProcessor(
       args.xmlTournament,
-      this.visualService,
+      visualService,
       options
     );
 
     this._gameStep = new CompetitionSyncGameProcessor(
       args.xmlTournament,
-      this.visualService,
+      visualService,
       this.encounterGamesGenerationService,
       options
     );
