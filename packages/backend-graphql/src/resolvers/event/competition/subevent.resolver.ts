@@ -16,16 +16,17 @@ import {
 } from "@badman/backend-database";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
-import { SubEventTypeEnum } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Inject, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Cache } from "cache-manager";
+import { QueryTypes } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { EventCompetitionLoaderService } from "../../../loaders";
 import { ListArgs } from "../../../utils";
+import { averageLevels } from "./average-level";
 
 @Resolver(() => SubEventCompetition)
 export class SubEventCompetitionResolver {
@@ -97,214 +98,57 @@ export class SubEventCompetitionResolver {
       return cached;
     }
 
-    const avagrages: SubEventCompetitionAverageLevel[] = [];
-
-    // Get the draws and encounters for this sub event
-    const draws = await subEvent.getDrawCompetitions();
-    const encounters = await Promise.all(draws.map((draw) => draw.getEncounterCompetitions())).then(
-      (encounters) => encounters.flat()
-    );
-
-    // Get all the games for the encounters
-    const games = await Promise.all(encounters.map((encounter) => encounter.getGames())).then(
-      (games) => games.flat()
-    );
-
-    // get all players
-    const players = await Promise.all(games.map((game) => game.getPlayers())).then((players) =>
-      players.flat()
-    );
-
-    this.logger.debug(`Found ${players.length} players`);
-
-    // With all the games we count how many times a player has played
-    // and store this in a map so we can use it later for calculating a weighted average
-    // And also create a set of unique players
-    const uniquePlayersMale = new Set([
-      ...players.filter((p) => p.gender == "M").map((player) => player.id),
-    ]);
-
-    const countPerMale = new Map();
-    uniquePlayersMale.forEach((player) => {
-      countPerMale.set(player, players.filter((p) => p.id == player).length);
-    });
-
-    const countPerFemale = new Map();
-    const uniquePlayersFeMale = new Set([
-      ...players.filter((p) => p.gender == "F").map((player) => player.id),
-    ]);
-
-    uniquePlayersFeMale.forEach((player) => {
-      countPerFemale.set(player, players.filter((p) => p.id == player).length);
-    });
-
-    // Get our ranking system
     const primarySystem = await this.rankingSystemService.getPrimary();
-
     if (!primarySystem) {
       throw new NotFoundException(`${RankingSystem.name}: primary ranking system not found`);
     }
 
-    // skip male average calculation if the event is female only
-    if (subEvent.eventType !== SubEventTypeEnum.F) {
-      // Get the current ranking place for the players
-      const avg = await this.getMaleAverages(primarySystem, uniquePlayersMale, countPerMale);
-      avagrages.push(avg);
-    }
+    // One query counts every player's games in the sub-event, where the old
+    // code ran one query per draw, encounter and game (S2 research C4).
+    const rows = await this._sequelize.query<{
+      playerId: string;
+      gender: "M" | "F";
+      games: number | string;
+    }>(
+      `SELECT "p"."id" AS "playerId", "p"."gender", COUNT(*) AS "games"
+       FROM event."DrawCompetitions" AS "d"
+       JOIN event."EncounterCompetitions" AS "e" ON "e"."drawId" = "d"."id"
+       JOIN event."Games" AS "g" ON "g"."linkId" = "e"."id" AND "g"."linkType" = 'competition'
+       JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
+       JOIN public."Players" AS "p" ON "p"."id" = "gpm"."playerId"
+       WHERE "d"."subeventId" = :subEventId AND "p"."gender" IN ('M', 'F')
+       GROUP BY "p"."id", "p"."gender"`,
+      { type: QueryTypes.SELECT, replacements: { subEventId: subEvent.id } }
+    );
+    // Postgres returns COUNT(*) as a string.
+    const players = rows.map((row) => ({ ...row, games: Number(row.games) }));
+    this.logger.debug(`Found ${players.length} players`);
 
-    // skip female average calculation if the event is male only
-    if (subEvent.eventType !== SubEventTypeEnum.M) {
-      const avg = await this.getFemaleAverages(primarySystem, uniquePlayersFeMale, countPerFemale);
+    const places =
+      players.length === 0
+        ? []
+        : await RankingLastPlace.findAll({
+            attributes: ["playerId", "single", "double", "mix"],
+            where: {
+              systemId: primarySystem.id,
+              playerId: players.map((player) => player.playerId),
+            },
+          });
 
-      avagrages.push(avg);
-    }
+    const averages = averageLevels(
+      players,
+      places.map((place) => ({
+        playerId: place.playerId as string,
+        single: place.single,
+        double: place.double,
+        mix: place.mix,
+      })),
+      subEvent.eventType
+    );
 
     // Cache this for a week
-    await this._cacheManager.set(cacheKey, avagrages, CACHE_TTL);
-    return avagrages;
-  }
-
-  /**
-   * Get the average level of the male players
-   * @param primarySystem the primary ranking system
-   * @param uniquePlayersMale a set of unique male players
-   * @param countPerMale a map of player id and count of amount of games in the event
-   * @returns @memberof SubEventCompetitionResolver
-   */
-  private async getMaleAverages(
-    primarySystem: RankingSystem,
-    uniquePlayersMale: Set<string>,
-    countPerMale: Map<string, number>
-  ) {
-    const rankingPlacesMale = await RankingLastPlace.findAll({
-      where: {
-        systemId: primarySystem.id,
-        playerId: [...uniquePlayersMale],
-      },
-    });
-
-    // calculate average level of single
-    let singleMales = 0;
-    const averageLevelSingleMale = rankingPlacesMale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-      if (!cur?.single) {
-        return acc;
-      }
-      const count = countPerMale.get(cur.playerId) ?? 0;
-      singleMales += count;
-      return acc + cur.single * count;
-    }, 0);
-
-    // calculate average level of double
-    let doubleMales = 0;
-    const averageLevelDoubleMale = rankingPlacesMale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-      if (!cur?.double) {
-        return acc;
-      }
-      const count = countPerMale.get(cur.playerId) ?? 0;
-      doubleMales += count;
-      return acc + cur.double * count;
-    }, 0);
-
-    // calculate average level of mix
-    let mixMales = 0;
-    const averageLevelMixedMale = rankingPlacesMale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-      if (!cur?.mix) {
-        return acc;
-      }
-      const count = countPerMale.get(cur.playerId) ?? 0;
-      mixMales += count;
-      return acc + cur.mix * count;
-    }, 0);
-
-    return {
-      gender: "M",
-      single: averageLevelSingleMale / (singleMales == 0 ? 1 : singleMales),
-      singleCount: singleMales,
-      double: averageLevelDoubleMale / (doubleMales == 0 ? 1 : doubleMales),
-      doubleCount: doubleMales,
-      mix: averageLevelMixedMale / (mixMales == 0 ? 1 : mixMales),
-      mixCount: mixMales,
-    } as SubEventCompetitionAverageLevel;
-  }
-
-  /**
-   * Get the average level of the female players
-   * @param primarySystem the primary ranking system
-   * @param uniquePlayersFeMale a set of unique female players
-   * @param countPerFemale a map of player id and count of amount of games in the event
-   * @returns @memberof SubEventCompetitionResolver
-   */
-  private async getFemaleAverages(
-    primarySystem: RankingSystem,
-    uniquePlayersFeMale: Set<string>,
-    countPerFemale: Map<string, number>
-  ) {
-    const rankingPlacesFemale = await RankingLastPlace.findAll({
-      where: {
-        systemId: primarySystem.id,
-        playerId: [...uniquePlayersFeMale],
-      },
-    });
-
-    let singleFemales = 0;
-    const averageLevelSingleFemale = rankingPlacesFemale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-
-      if (!cur?.single) {
-        return acc;
-      }
-      const count = countPerFemale.get(cur.playerId) ?? 0;
-      singleFemales += count;
-      return acc + cur.single * count;
-    }, 0);
-
-    let doubleFemales = 0;
-    const averageLevelDoubleFemale = rankingPlacesFemale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-
-      if (!cur?.double) {
-        return acc;
-      }
-      const count = countPerFemale.get(cur.playerId) ?? 0;
-      doubleFemales += count;
-      return acc + cur.double * count;
-    }, 0);
-
-    let mixFemales = 0;
-    const averageLevelMixedFemale = rankingPlacesFemale.reduce((acc, cur) => {
-      if (!cur?.playerId) {
-        throw new NotFoundException("No Player id");
-      }
-      if (!cur?.mix) {
-        return acc;
-      }
-      const count = countPerFemale.get(cur.playerId) ?? 0;
-      mixFemales += count;
-      return acc + cur.mix * count;
-    }, 0);
-
-    return {
-      gender: "F",
-      single: averageLevelSingleFemale / (singleFemales == 0 ? 1 : singleFemales),
-      singleCount: singleFemales,
-      double: averageLevelDoubleFemale / (doubleFemales == 0 ? 1 : doubleFemales),
-      doubleCount: doubleFemales,
-      mix: averageLevelMixedFemale / (mixFemales == 0 ? 1 : mixFemales),
-      mixCount: mixFemales,
-    } as SubEventCompetitionAverageLevel;
+    await this._cacheManager.set(cacheKey, averages, CACHE_TTL);
+    return averages;
   }
 
   @Mutation(() => Boolean)

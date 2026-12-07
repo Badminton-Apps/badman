@@ -40,7 +40,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [x] T019 [US3] C2: test, then make `findLatestRankingPlaces` in packages/backend-database/src/queries/latest-ranking-places.ts use one top-1 lookup per player (`LATERAL` on Postgres, `ROW_NUMBER()` kept on SQLite for the unit specs); same-answers check on the copy
 - [x] T020 [US3] C3: tests, then join games and players in `encounterCompetitions` only when the filter needs them; measure
 - [x] T020a [US3] C3, second part: the player calendar's `"$games.players.id$"` filter as `id IN (subquery)`, so that path also drops the join (and BAD-419's wrong count).
-- [ ] T021 [US3] C4: test, then replace the nested lookups in `averageLevel` (packages/backend-graphql/src/resolvers/event/competition/subevent.resolver.ts) with one aggregate query; same-answers check
+- [x] T021 [US3] C4: test, then replace the nested lookups in `averageLevel` (packages/backend-graphql/src/resolvers/event/competition/subevent.resolver.ts) with one aggregate query; same-answers check
 - [ ] T022 [US3] C5 (conditional, after Phase 4 is in production): check the `SearchPlayer` and `Search` p95 in Sentry. Only if it is still well above 200 ms: confirm on staging that the migration user may create `pg_trgm`, add the extension and trigram indexes, measure
 
 ## Phase 6: One query per row in the API (US4, group B)
