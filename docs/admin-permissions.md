@@ -52,10 +52,11 @@ Known claim names as of 2026-11-18 (unused claims were removed in BAD-393):
 | --------------------------------- | ------ | ------------------------------------------------------- |
 | `add:faq`                         | global | Add FAQ entries                                         |
 | `add:club`                        | global | Add a new club                                          |
-| `change:enrollment`               | global | Open/close enrollment settings                          |
+| `change:enrollment`               | global | Open/close enrollment settings; enroll after the deadline (BAD-399) |
 | `change:job`                      | global | Run/edit cron jobs, inspect queues                      |
 | `change:transfer`                 | global | Accept/reject player transfers                          |
 | `edit:claims`                     | global | Assign claims to players (full admin in practice)       |
+| `edit:competition`                | global | Edit competitions; enroll after the deadline (BAD-399)  |
 | `edit:faq`                        | global | Edit FAQ content                                        |
 | `edit:ranking`                    | global | Edit ranking systems and players' rankings              |
 | `edit:system-settings`            | global | Edit system settings                                    |
@@ -70,6 +71,8 @@ Known claim names as of 2026-11-18 (unused claims were removed in BAD-393):
 | `edit-any:club`                   | club   | Edit any club                                           |
 | `edit:location`                   | club   | Edit locations in own club                              |
 | `view:enrollment-competition`     | club   | View own club's enrollment (frontend only, see BAD-396) |
+
+After the enrollment deadline only Badminton Vlaanderen can still create teams and enrollments: `change:enrollment`, `edit:competition` or `edit-any:club`. See [enrollment-rules.md](enrollment-rules.md).
 
 > Always run the query above to get the current list — new claims are added via migrations and may not appear here.
 

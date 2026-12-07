@@ -1,7 +1,13 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
-import { EventEntry, Player, SubEventCompetition, Team } from "@badman/backend-database";
+import {
+  AdminSetting,
+  EventEntry,
+  Player,
+  SubEventCompetition,
+  Team,
+} from "@badman/backend-database";
 import { EnrollmentValidationService, IndexCalculationService } from "@badman/backend-enrollment";
 import { EnrollmentEntryService } from "./enrollment-entry.service";
 import { EnrollmentResolver } from "./enrollment.resolver";
@@ -83,9 +89,40 @@ describe("EnrollmentResolver.createEnrollment", () => {
       ],
     }).compile();
     resolver = module.get<EnrollmentResolver>(EnrollmentResolver);
+    // Default: the enrollment is open
+    jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue({ enabled: true, startDate: null, endDate: null } as AdminSetting);
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  // One deadline for every enrollment path (C320 art. 21§1, 22§1; BAD-399).
+  it("refuses a club when the enrollment is closed, before any write", async () => {
+    jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue({ enabled: true, startDate: null, endDate: "2020-05-22" } as AdminSetting);
+    const findTeam = jest.spyOn(Team, "findByPk");
+    const txSpy = jest.spyOn(resolver["_sequelize"], "transaction");
+
+    await expect(
+      resolver.createEnrollment(userMatchingPerms(["club-uuid_edit:club"]), "team-uuid", "se-uuid")
+    ).rejects.toMatchObject({ extensions: { code: "ENROLLMENT_CLOSED" } });
+    expect(findTeam).not.toHaveBeenCalled();
+    expect(txSpy).not.toHaveBeenCalled();
+  });
+
+  it("lets Badminton Vlaanderen enroll a team when the enrollment is closed", async () => {
+    jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue({ enabled: false, startDate: null, endDate: null } as AdminSetting);
+    jest.spyOn(Team, "findByPk").mockResolvedValue(null);
+
+    // Past the window check: the next failure is the missing team.
+    await expect(
+      resolver.createEnrollment(userMatchingPerms(["edit:competition"]), "team-uuid", "se-uuid")
+    ).rejects.toMatchObject({ extensions: { code: "TEAM_NOT_FOUND" } });
+  });
 
   it("returns TEAM_NOT_FOUND and rolls back when the team is missing", async () => {
     const user = userWithPermission(true);

@@ -42,13 +42,16 @@ export class AdminSetting extends Model<
   @Column(DataType.BOOLEAN)
   declare enabled: boolean;
 
+  // `date` columns: calendar days, read back as "YYYY-MM-DD". The GraphQL type
+  // stays Date for existing clients; updateAdminSetting stores the Brussels
+  // calendar date of the instant it receives (BAD-399).
   @Field(() => Date, { nullable: true })
-  @Column(DataType.DATE)
-  declare startDate?: Date | null;
+  @Column(DataType.DATEONLY)
+  declare startDate?: string | null;
 
   @Field(() => Date, { nullable: true })
-  @Column(DataType.DATE)
-  declare endDate?: Date | null;
+  @Column(DataType.DATEONLY)
+  declare endDate?: string | null;
 
   // JSONB escape hatch — not exposed to GraphQL
   @Column(DataType.JSONB)

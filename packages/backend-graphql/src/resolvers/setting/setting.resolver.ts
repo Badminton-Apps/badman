@@ -3,11 +3,28 @@ import { Args, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { User } from "@badman/backend-authorization";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
+import { toCalendarDate } from "@badman/utils";
 
 const SETTING_PERMISSIONS: Record<string, string[]> = {
   enrollment: ["change:enrollment"],
   movingEncounters: ["change-any:encounter"],
 };
+
+/**
+ * The setting dates are calendar days (`date` columns). Clients send the
+ * picked day as an instant, midnight in Brussels, which is the evening before
+ * in UTC: store the Brussels calendar date of it, so the day does not shift
+ * (BAD-399). A field that is not sent stays out of the update.
+ */
+function settingDate(
+  field: "startDate" | "endDate",
+  value: Date | string | null | undefined
+): Partial<Record<"startDate" | "endDate", string | null>> {
+  if (value === undefined) {
+    return {};
+  }
+  return { [field]: value instanceof Date ? toCalendarDate(value) : value };
+}
 
 @Resolver(() => AdminSetting)
 export class SettingResolver {
@@ -49,7 +66,14 @@ export class SettingResolver {
         );
       }
 
-      const result = await setting.update(updateData, { transaction });
+      const result = await setting.update(
+        {
+          ...updateData,
+          ...settingDate("startDate", updateData.startDate),
+          ...settingDate("endDate", updateData.endDate),
+        },
+        { transaction }
+      );
 
       await transaction.commit();
 

@@ -70,7 +70,7 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
   beforeEach(async () => {
     commitSpy.mockClear();
     rollbackSpy.mockClear();
-    (fakeSequelize.transaction as jest.Mock).mockResolvedValue(fakeTransaction);
+    (fakeSequelize.transaction as jest.Mock).mockClear().mockResolvedValue(fakeTransaction);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -85,8 +85,12 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     submitService = module.get(SubmitEnrollmentService);
     notificationService = module.get(NotificationService);
 
-    // Default: no AdminSetting row → gate skipped
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
+    // Default: the enrollment is open (enabled, no dates)
+    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
+      enabled: true,
+      startDate: null,
+      endDate: null,
+    } as AdminSetting);
 
     // Default: service succeeds
     submitService.run.mockResolvedValue(defaultServiceResult);
@@ -278,69 +282,83 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     expect(result.teams[0].entryId).toBe("entry-uuid");
   });
 
-  // Enrollment window gate
-  it("throws ENROLLMENT_CLOSED when toggle is off", async () => {
-    const user = makeUser(["edit-any:club"]);
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
-      enabled: false,
-      startDate: null,
-      endDate: null,
-    } as AdminSetting);
+  // Enrollment window gate (BAD-399): the setting holds calendar dates, read
+  // back as "YYYY-MM-DD" strings; the last day counts up to 23:59 in Brussels.
+  const CLUB_EDITOR = `${CLUB_UUID}_edit:club`;
+  const enrollmentSetting = (enabled: boolean, startDate: string | null, endDate: string | null) =>
+    ({ enabled, startDate, endDate }) as AdminSetting;
 
-    await expect(resolver.submitEnrollment(user, makeInput())).rejects.toMatchObject({
-      extensions: { code: ErrorCode.ENROLLMENT_CLOSED },
+  describe("enrollment window", () => {
+    beforeEach(() => jest.useFakeTimers({ now: new Date("2027-05-22T12:00:00.000Z") }));
+    afterEach(() => jest.useRealTimers());
+
+    it("throws ENROLLMENT_CLOSED for a club when the toggle is off", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(false, "2027-05-01", "2027-05-22"));
+
+      await expect(
+        resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
+      expect(submitService.run).not.toHaveBeenCalled();
+      expect(fakeSequelize.transaction).not.toHaveBeenCalled();
     });
-    expect(submitService.run).not.toHaveBeenCalled();
-  });
 
-  it("throws ENROLLMENT_CLOSED when endDate has passed", async () => {
-    const user = makeUser(["edit-any:club"]);
-    const yesterday = new Date(Date.now() - 86_400_000);
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
-      enabled: true,
-      startDate: null,
-      endDate: yesterday,
-    } as AdminSetting);
+    it("throws ENROLLMENT_CLOSED for a club after the last day", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-21"));
 
-    await expect(resolver.submitEnrollment(user, makeInput())).rejects.toMatchObject({
-      extensions: { code: ErrorCode.ENROLLMENT_CLOSED },
+      await expect(
+        resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
     });
-  });
 
-  it("throws ENROLLMENT_CLOSED when startDate is in the future", async () => {
-    const user = makeUser(["edit-any:club"]);
-    const tomorrow = new Date(Date.now() + 86_400_000);
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
-      enabled: true,
-      startDate: tomorrow,
-      endDate: null,
-    } as AdminSetting);
+    it("throws ENROLLMENT_CLOSED for a club before the first day", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(true, "2027-05-23", null));
 
-    await expect(resolver.submitEnrollment(user, makeInput())).rejects.toMatchObject({
-      extensions: { code: ErrorCode.ENROLLMENT_CLOSED },
+      await expect(
+        resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
     });
-  });
 
-  it("allows submission when toggle is on and dates are in range", async () => {
-    const user = makeUser(["edit-any:club"]);
-    const yesterday = new Date(Date.now() - 86_400_000);
-    const tomorrow = new Date(Date.now() + 86_400_000);
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
-      enabled: true,
-      startDate: yesterday,
-      endDate: tomorrow,
-    } as AdminSetting);
+    it("throws ENROLLMENT_CLOSED for a club when no enrollment setting exists", async () => {
+      jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
 
-    await resolver.submitEnrollment(user, makeInput());
-    expect(submitService.run).toHaveBeenCalled();
-  });
+      await expect(
+        resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
+    });
 
-  it("allows submission when no enrollment setting row exists", async () => {
-    const user = makeUser(["edit-any:club"]);
-    jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
+    // Before BAD-399 the dates came back as strings and every comparison with
+    // them was false, so a club could never submit once dates were set.
+    it("lets a club submit on the last day", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-22"));
 
-    await resolver.submitEnrollment(user, makeInput());
-    expect(submitService.run).toHaveBeenCalled();
+      await resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput());
+      expect(submitService.run).toHaveBeenCalled();
+    });
+
+    it("lets Badminton Vlaanderen submit after the deadline", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-10"));
+
+      await resolver.submitEnrollment(makeUser(["edit-any:club"]), makeInput());
+      expect(submitService.run).toHaveBeenCalled();
+    });
+
+    it("checks the permission before the enrollment window", async () => {
+      jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
+
+      await expect(resolver.submitEnrollment(makeUser([]), makeInput())).rejects.toMatchObject({
+        extensions: { code: ErrorCode.PERMISSION_DENIED },
+      });
+    });
   });
 
   // GraphQLErrors from service are rethrown without wrapping
