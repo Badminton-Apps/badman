@@ -160,13 +160,20 @@ export function membershipWindow(season: Season): InstantRange {
 }
 
 /**
- * The moment at which club membership is checked for an enrollment:
- * 1 July `season` 00:00, Brussels time.
+ * The moment at which club membership is checked for an enrollment: midday on
+ * 1 July `season`, Brussels time, the first day of the membership window.
  *
- * C925, C950. Midnight in Brussels is how memberships are stored (research R3).
+ * C925, C950: transfers and loans take effect on 1 July. Midday instead of
+ * midnight because not every membership is stored at midnight in Brussels
+ * (research R3, docs/tech-debt.md): older rows and memberships clubs enter
+ * through the frontend sit at midnight UTC. At midday a membership that starts
+ * on 1 July counts and one that ends on 30 June does not, stored either way
+ * (BAD-400).
  */
 export function membershipCheckInstant(season: Season): Date {
-  return storedInstant(membershipPeriod(season).from);
+  const firstDay = storedInstant(membershipPeriod(season).from);
+  // No change of summer time on 1 July, so midday is 12 hours after midnight.
+  return new Date(firstDay.getTime() + 12 * 60 * 60 * 1000);
 }
 
 /**

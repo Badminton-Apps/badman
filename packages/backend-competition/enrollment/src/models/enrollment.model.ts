@@ -32,10 +32,18 @@ export class EnrollmentInput {
   @Field(() => Int, { nullable: true })
   season?: number;
 
-  @Field(() => [ID], { nullable: true })
+  @Field(() => [ID], {
+    nullable: true,
+    description:
+      "Ignored. Only the loans on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   loans?: string[];
 
-  @Field(() => [ID], { nullable: true })
+  @Field(() => [ID], {
+    nullable: true,
+    description:
+      "Ignored. Only the transfers on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   transfers?: string[];
 }
 
@@ -132,8 +140,6 @@ export type RuleResult = {
 export class EnrollmentValidationData {
   club!: Club;
   teams!: EnrollmentValidationTeam[];
-  transfers!: string[];
-  loans!: string[];
   season!: number;
 }
 

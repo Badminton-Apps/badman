@@ -66,10 +66,18 @@ export class SubmitEnrollmentInput {
   @Field(() => String, { nullable: true })
   remarks?: string;
 
-  @Field(() => [SubmitEnrollmentMembershipInput], { defaultValue: [] })
+  @Field(() => [SubmitEnrollmentMembershipInput], {
+    defaultValue: [],
+    description:
+      "Stored as loan memberships, unconfirmed unless the user has change:transfer. Only the loans on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   loans: SubmitEnrollmentMembershipInput[] = [];
 
-  @Field(() => [SubmitEnrollmentMembershipInput], { defaultValue: [] })
+  @Field(() => [SubmitEnrollmentMembershipInput], {
+    defaultValue: [],
+    description:
+      "Stored as memberships, unconfirmed unless the user has change:transfer. Only the transfers on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   transfers: SubmitEnrollmentMembershipInput[] = [];
 
   @Field(() => [SubmitEnrollmentTeamInput])
