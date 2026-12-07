@@ -1,4 +1,5 @@
 import { SubEventTypeEnum } from "./enums";
+import { competitionLevels } from "./competition-levels";
 import { getBestPlayers, IndexPlayer } from "./get-index";
 
 /** A player's levels as stored on a ranking place; any of them can be missing. */
@@ -17,30 +18,16 @@ export interface DisciplineLevels {
 
 /**
  * The enrollment levels of a player from the ranking place found for the
- * enrollment ranking date (C320 art. 51§1):
- *
- * - Without a ranking, a player has the lowest level in every discipline
- *   (C700 art. 707.3: a new player starts at 12).
- * - A missing discipline gets the player's best level plus two, never weaker
- *   than the lowest level (C700 art. 712: at most two levels between a
- *   player's disciplines).
+ * enrollment ranking date (C320 art. 51§1): the competition levels
+ * (`competitionLevels`, BAD-408). Without a ranking, 12 in every discipline;
+ * a missing discipline gets the best level plus two; at most two levels
+ * between disciplines (C700 art. 707.3 and 712).
  */
 export function enrollmentLevels(
   place: RankingLevels | null | undefined,
   amountOfLevels = 12
 ): DisciplineLevels {
-  const known = [place?.single, place?.double, place?.mix].filter(
-    (level): level is number => typeof level === "number"
-  );
-  if (known.length === 0) {
-    return { single: amountOfLevels, double: amountOfLevels, mix: amountOfLevels };
-  }
-  const fallback = Math.min(Math.min(...known) + 2, amountOfLevels);
-  return {
-    single: place?.single ?? fallback,
-    double: place?.double ?? fallback,
-    mix: place?.mix ?? fallback,
-  };
+  return competitionLevels(place, { amountOfLevels });
 }
 
 /**

@@ -62,7 +62,7 @@ describe("RankingPlaceResolver — cache integration", () => {
       rankingSystemService.getById.mockResolvedValue({
         id: "s1",
         amountOfLevels: 12,
-        maxDiffLevels: 4,
+        maxDiffLevels: 2,
       });
 
       await resolver.rankingPlace("p1");
