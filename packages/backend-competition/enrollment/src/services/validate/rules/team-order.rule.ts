@@ -48,7 +48,10 @@ export class TeamOrderRule extends Rule {
 
           if (
             subEventDiff == "same" &&
-            (teamEnrollment.baseIndex ?? 0) < (higherTeam.baseIndex ?? 0)
+            // No index without four base players (BAD-401).
+            teamEnrollment.baseIndex != null &&
+            higherTeam.baseIndex != null &&
+            teamEnrollment.baseIndex < higherTeam.baseIndex
           ) {
             warnings.push({
               message: "all.v1.entryTeamDrawer.validation.errors.team-order-same-subevent",

@@ -7,10 +7,12 @@ describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
     jest.useRealTimers();
   });
 
-  describe("enrollmentRankingDate (latest place up to 10 June)", () => {
-    it("returns 10 June of the season", () => {
-      expect(enrollmentRankingDate(2026)).toBe("2026-06-10");
-      expect(enrollmentRankingDate(2024)).toBe("2024-06-10");
+  describe("enrollmentRankingDate (the May evaluation, up to 7 May)", () => {
+    // C320 art. 51§1: the May ranking. Badminton Vlaanderen (BAD-401, S2-V1):
+    // the evaluation of the first Monday of May; 7 May covers every such date.
+    it("returns 7 May of the season", () => {
+      expect(enrollmentRankingDate(2026)).toBe("2026-05-07");
+      expect(enrollmentRankingDate(2024)).toBe("2024-05-07");
     });
 
     it("throws for an invalid season", () => {

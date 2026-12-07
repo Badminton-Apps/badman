@@ -7,15 +7,17 @@ import { assertSeason, CalendarDate, CalendarRange, calendarDate, Season } from 
  */
 
 /**
- * The reference date of the enrollment ranking: the newest place up to and
- * including 10 June of `season`.
+ * The reference date of the enrollment ranking: the newest update publication
+ * (evaluation) up to and including 7 May of `season`.
  *
- * Current rule, kept on purpose. C320 art. 51§1 says the May ranking; whether
- * Badman should follow that is an open question for Badminton Vlaanderen.
+ * C320 art. 51§1 takes the May ranking. Badminton Vlaanderen (BAD-401): that is
+ * the evaluation of the first Monday of May, and 7 May covers every date it can
+ * fall on. Levels only change at an update publication (C700 art. 713), so look
+ * it up with `updatePossibleOnly` (see `findEnrollmentLevels`).
  */
 export function enrollmentRankingDate(season: Season): CalendarDate {
   assertSeason(season);
-  return calendarDate(season, 6, 10);
+  return calendarDate(season, 5, 7);
 }
 
 /** The event fields the line-up window is configured with. */

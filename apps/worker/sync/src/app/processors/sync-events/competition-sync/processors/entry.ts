@@ -4,11 +4,13 @@ import {
   Team,
   Player,
   RankingSystem,
-  findLatestRankingPlaces,
+  findEnrollmentLevels,
 } from "@badman/backend-database";
 import { VisualService, XmlClub, XmlTournament } from "@badman/backend-visual";
 import {
-  enrollmentRankingDate,
+  baseTeamIndex,
+  enrollmentLevels,
+  keepStoredLevels,
   LevelType,
   runParallel,
   SubEventTypeEnum,
@@ -161,7 +163,7 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
   /** The primary ranking system, looked up once per processor run. */
   private _getPrimarySystem(): Promise<RankingSystem | null> {
     this._primarySystem ??= RankingSystem.findOne({
-      attributes: ["id"],
+      attributes: ["id", "amountOfLevels"],
       where: { primary: true },
       transaction: this.transaction,
     });
@@ -497,11 +499,11 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
         );
 
         const memberIds = players.map((p) => p.MemberID).filter((id) => id);
-        // June 10 of the season is the enrollment ranking cutoff.
-        // We use the most recent RankingPlace of the primary ranking system on or
-        // before that date — the same rule as IndexCalculationService — so that the
-        // stored base-player levels stay aligned with what was locked in at
-        // enrollment time.
+        // The enrollment ranking of the season (C320 art. 51§1, BAD-401): the
+        // update publication of the primary ranking system on or before 7 May,
+        // with the C700 fallback for missing levels. The same lookup as
+        // IndexCalculationService, so the stored base-player levels match what
+        // was locked in at enrollment time.
         if (!team.season) {
           this.logger.warn(`Team season not found for ${team.name}`);
           return;
@@ -522,11 +524,12 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
             `No primary ranking system found; storing levels for ${team.name} without rankings`
           );
         }
-        const rankingPlaces = primarySystem
-          ? await findLatestRankingPlaces({
+        const levels = primarySystem
+          ? await findEnrollmentLevels({
               playerIds: dbPlayers.map((p) => p.id),
               systemId: primarySystem.id,
-              onOrBefore: enrollmentRankingDate(team.season),
+              season: team.season,
+              amountOfLevels: primarySystem.amountOfLevels ?? 12,
               transaction: this.transaction,
             })
           : new Map();
@@ -534,32 +537,41 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
         const existingMeta = entry.meta || {};
         const existingPlayersMeta = existingMeta.competition?.players || [];
 
+        const amountOfLevels = primarySystem?.amountOfLevels ?? 12;
+        const metaPlayers = players.map((xmlPlayer) => {
+          const dbPlayer = dbPlayers.find((p) => p.memberId === xmlPlayer.MemberID);
+
+          // A player who is not in Badman has no id and matches no stored player.
+          const existingPlayerMeta = dbPlayer
+            ? existingPlayersMeta.find((p) => p.id === dbPlayer.id)
+            : undefined;
+
+          // Prefer existing meta values (preserves manual corrections made
+          // via the admin UI), then the enrollment ranking. A player who
+          // is not in Badman gets the lowest level.
+          const enrollment =
+            (dbPlayer && levels.get(dbPlayer.id)) ?? enrollmentLevels(undefined, amountOfLevels);
+
+          return {
+            id: dbPlayer?.id || undefined,
+            gender: (xmlPlayer.GenderID === 1 ? "M" : "F") as "M" | "F",
+            ...keepStoredLevels(existingPlayerMeta, enrollment, amountOfLevels),
+            levelException: existingPlayerMeta?.levelException || false,
+            levelExceptionRequested: existingPlayerMeta?.levelExceptionRequested || false,
+            levelExceptionReason: existingPlayerMeta?.levelExceptionReason || undefined,
+          };
+        });
+
         const entryMeta = {
           ...existingMeta,
           competition: {
             ...existingMeta.competition,
-            players: players.map((xmlPlayer) => {
-              const dbPlayer = dbPlayers.find((p) => p.memberId === xmlPlayer.MemberID);
-
-              const existingPlayerMeta = existingPlayersMeta.find((p) => p.id === dbPlayer?.id);
-
-              // Use the June 10 snapshot ranking for levels.
-              // Prefer existing meta values first (preserves manual corrections made
-              // via the admin UI), then fall back to the snapshot, then to the
-              // system maximum (12) when the player has no ranking at the cutoff.
-              const ranking = dbPlayer ? rankingPlaces.get(dbPlayer.id) : undefined;
-
-              return {
-                id: dbPlayer?.id || undefined,
-                gender: (xmlPlayer.GenderID === 1 ? "M" : "F") as "M" | "F",
-                single: existingPlayerMeta?.single ?? ranking?.single ?? 12,
-                double: existingPlayerMeta?.double ?? ranking?.double ?? 12,
-                mix: existingPlayerMeta?.mix ?? ranking?.mix ?? 12,
-                levelException: existingPlayerMeta?.levelException || false,
-                levelExceptionRequested: existingPlayerMeta?.levelExceptionRequested || false,
-                levelExceptionReason: existingPlayerMeta?.levelExceptionReason || undefined,
-              };
-            }),
+            players: metaPlayers,
+            // The index of the base players as Visual has them (BAD-401); a
+            // team without a type keeps the stored one.
+            teamIndex: team.type
+              ? (baseTeamIndex(team.type as SubEventTypeEnum, metaPlayers) ?? undefined)
+              : existingMeta.competition?.teamIndex,
           },
         };
 

@@ -303,8 +303,9 @@ export class EnrollmentValidationService {
           this.hydrateRanks(sk.backupPlayers, backupRes.resolvedPlayers);
         }
 
-        const baseIndex = baseRes && isSuccess(baseRes) ? baseRes.index : undefined;
-        const teamIndex = teamRes && isSuccess(teamRes) ? teamRes.index : undefined;
+        // No index until the team has its four base players (BAD-401).
+        const baseIndex = (baseRes && isSuccess(baseRes) ? baseRes.index : null) ?? undefined;
+        const teamIndex = (teamRes && isSuccess(teamRes) ? teamRes.index : null) ?? undefined;
 
         return {
           team: sk.team,

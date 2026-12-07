@@ -118,20 +118,15 @@ describe("EventEntry.recalculateCompetitionIndex", () => {
     );
   });
 
-  it("writes teamIndex from service result on success", async () => {
-    EventEntry.setIndexCalculationService(makeService("success"));
-    const instance = makeInstance();
-
-    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
-
-    expect(instance.meta!.competition!.teamIndex).toBe(64);
-  });
-
-  it("updates player ranking components from resolvedPlayers on success", async () => {
+  // BAD-401 (S2-V18): a correction Badminton Vlaanderen made to a base
+  // player's levels stays when the team changes later. Only players without
+  // levels (a new base player, or -1 to force a recalculation) get them from
+  // the enrollment ranking.
+  it("keeps the levels of a player that already has them", async () => {
     const svc = {
       calculateOne: jest.fn().mockResolvedValue({
         _tag: "success",
-        index: 32,
+        index: null,
         resolvedPlayers: [{ id: PLAYER_UUID, single: 4, double: 4, mix: 6 }],
       }),
     };
@@ -141,9 +136,121 @@ describe("EventEntry.recalculateCompetitionIndex", () => {
     await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
 
     const player = instance.meta!.competition!.players![0];
-    expect(player.single).toBe(4);
-    expect(player.double).toBe(4);
-    expect(player.mix).toBe(6);
+    expect([player.single, player.double, player.mix]).toEqual([8, 8, 12]);
+  });
+
+  it("fills the levels of a player added without them", async () => {
+    const svc = {
+      calculateOne: jest.fn().mockResolvedValue({
+        _tag: "success",
+        index: null,
+        resolvedPlayers: [{ id: PLAYER_UUID, single: 4, double: 4, mix: 6 }],
+      }),
+    };
+    EventEntry.setIndexCalculationService(svc);
+    const instance = makeInstance();
+    instance.meta!.competition!.players = [{ id: PLAYER_UUID, single: -1, double: -1, mix: -1 }];
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    const player = instance.meta!.competition!.players![0];
+    expect([player.single, player.double, player.mix]).toEqual([4, 4, 6]);
+  });
+
+  it("fills only the missing disciplines of a player", async () => {
+    const svc = {
+      calculateOne: jest.fn().mockResolvedValue({
+        _tag: "success",
+        index: null,
+        resolvedPlayers: [{ id: PLAYER_UUID, single: 4, double: 4, mix: 6 }],
+      }),
+    };
+    EventEntry.setIndexCalculationService(svc);
+    const instance = makeInstance();
+    instance.meta!.competition!.players = [{ id: PLAYER_UUID, single: 5, double: -1 }];
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    const player = instance.meta!.competition!.players![0];
+    expect([player.single, player.double, player.mix]).toEqual([5, 4, 6]);
+  });
+
+  it("refreshes levels that came from the ranking", async () => {
+    // Stored at enrollment before the May evaluation was synced.
+    const svc = {
+      calculateOne: jest.fn().mockResolvedValue({
+        _tag: "success",
+        index: null,
+        resolvedPlayers: [{ id: PLAYER_UUID, single: 4, double: 4, mix: 6 }],
+      }),
+    };
+    EventEntry.setIndexCalculationService(svc);
+    const instance = makeInstance();
+    instance.meta!.competition!.players = [
+      {
+        id: PLAYER_UUID,
+        single: 5,
+        double: 5,
+        mix: 7,
+        levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
+      },
+    ];
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    const player = instance.meta!.competition!.players![0];
+    expect([player.single, player.double, player.mix]).toEqual([4, 4, 6]);
+  });
+
+  it("leaves a player without an id out of the lookup and keeps its levels", async () => {
+    const svc = makeService();
+    EventEntry.setIndexCalculationService(svc);
+    const instance = makeInstance();
+    instance.meta!.competition!.players!.push({ single: 9, double: 9, mix: 9 });
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    expect(svc.calculateOne.mock.calls[0][0].players).toEqual([{ id: PLAYER_UUID }]);
+    expect(instance.meta!.competition!.players![1]).toEqual({ single: 9, double: 9, mix: 9 });
+  });
+
+  it("calculates the team index from the levels it keeps", async () => {
+    const ids = ["p1", "p2", "p3", "p4"];
+    const svc = {
+      calculateOne: jest.fn().mockResolvedValue({
+        _tag: "success",
+        index: 64,
+        resolvedPlayers: ids.map((id) => ({ id, single: 8, double: 8, mix: 8 })),
+      }),
+    };
+    EventEntry.setIndexCalculationService(svc);
+    const instance = makeInstance();
+    instance.meta!.competition!.players = [
+      {
+        id: "p1",
+        single: 6,
+        double: 6,
+        mix: 6,
+        levelSource: { single: "correction", double: "correction", mix: "correction" },
+      },
+      { id: "p2", single: -1, double: -1, mix: -1 },
+      { id: "p3", single: -1, double: -1, mix: -1 },
+      { id: "p4", single: -1, double: -1, mix: -1 },
+    ];
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    // (6+6) + 3 × (8+8), not the service's 64 from the ranking alone.
+    expect(instance.meta!.competition!.teamIndex).toBe(60);
+  });
+
+  it("has no team index with fewer than four base players", async () => {
+    EventEntry.setIndexCalculationService(makeService("success"));
+    const instance = makeInstance();
+
+    await EventEntry.recalculateCompetitionIndex(instance, {} as SaveOptions);
+
+    expect(instance.meta!.competition!.teamIndex).toBeUndefined();
   });
 
   it("throws when service returns a failure", async () => {

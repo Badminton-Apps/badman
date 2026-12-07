@@ -8,7 +8,7 @@ import {
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
-import { SubEventTypeEnum, toCalendarDate } from "@badman/utils";
+import { enrollmentRankingDate, SubEventTypeEnum, toCalendarDate } from "@badman/utils";
 import { ConfigModule } from "@nestjs/config";
 import { EnrollmentValidationService } from "./enrollment.service";
 import { IndexCalculationService } from "../index-calculation/index-calculation.service";
@@ -162,7 +162,7 @@ describe("EnrollmentValidationService", () => {
   describe("getValidationData index calculations", () => {
     const SYSTEM_ID = "system-1";
     const SEASON = 2024;
-    const RANKING_DATE_BEFORE_CUTOFF = new Date(SEASON, 4, 15); // May 15 SEASON
+    const RANKING_DATE_BEFORE_CUTOFF = new Date(SEASON, 4, 4); // May 4 SEASON
     const RANKING_DATE_AFTER_CUTOFF = new Date(SEASON, 5, 20); // June 20 SEASON
 
     const stubSystem = (amountOfLevels = 12): RankingSystem =>
@@ -217,17 +217,19 @@ describe("EnrollmentValidationService", () => {
       // Player.findAll is called both by the validator (gender + names) and by
       // IndexCalculationService (gender). Same return is fine for both.
       jest.spyOn(Player, "findAll").mockResolvedValue(players);
-      // IndexCalculationService fetches latest places per player via
-      // `_fetchLatestPlacesPerPlayer` (the shared findLatestRankingPlaces
-      // lookup). Mock that method directly: emulate the newest place per player
-      // whose Brussels calendar date is on or before the cutoff date.
+      // IndexCalculationService fetches the enrollment ranking place per player
+      // via `_fetchLatestPlacesPerPlayer` (findEnrollmentRankingPlaces). Mock
+      // that method directly: emulate the newest place per player whose
+      // Brussels calendar date is on or before the season's enrollment ranking
+      // date (7 May, BAD-401).
       const indexService = module.get<IndexCalculationService>(IndexCalculationService);
       jest
         .spyOn(
           indexService as unknown as { _fetchLatestPlacesPerPlayer: jest.Mock },
           "_fetchLatestPlacesPerPlayer"
         )
-        .mockImplementation(((playerIds: string[], _systemId: string, onOrBefore: string) => {
+        .mockImplementation(((playerIds: string[], _systemId: string, season: number) => {
+          const onOrBefore = enrollmentRankingDate(season);
           const allPlaces = players.flatMap(
             (p) => (p as unknown as { rankingPlaces?: RankingPlace[] }).rankingPlaces ?? []
           );
@@ -283,7 +285,7 @@ describe("EnrollmentValidationService", () => {
       expect(data.teams[0].basePlayers).toHaveLength(4);
     });
 
-    test("F team: 3 base players adds (4-3)*24 penalty", async () => {
+    test("F team: 3 base players has no index yet (BAD-401)", async () => {
       const players = [
         stubPlayerWithRanking("p1", "F", 4, 4, 6),
         stubPlayerWithRanking("p2", "F", 5, 5, 7),
@@ -306,8 +308,8 @@ describe("EnrollmentValidationService", () => {
         ],
       });
 
-      // (4+4)+(5+5)+(6+6) + 1*24 = 30 + 24 = 54
-      expect(data.teams[0].baseIndex).toBe(54);
+      // No index until the team has its four base players; no penalty.
+      expect(data.teams[0].baseIndex).toBeUndefined();
     });
 
     test("MX team: 2M + 2F sums single+double+mix, no penalty", async () => {
@@ -338,7 +340,7 @@ describe("EnrollmentValidationService", () => {
       expect(data.teams[0].baseIndex).toBe(68);
     });
 
-    test("MX team: 2M + 1F adds (4-3)*36 penalty", async () => {
+    test("MX team: 2M + 1F has no index yet (BAD-401)", async () => {
       const players = [
         stubPlayerWithRanking("p1", "M", 5, 5, 7),
         stubPlayerWithRanking("p2", "M", 6, 6, 8),
@@ -361,11 +363,11 @@ describe("EnrollmentValidationService", () => {
         ],
       });
 
-      // (5+5+7)+(6+6+8)+(4+4+6) + 1*36 = 17+20+14+36 = 87
-      expect(data.teams[0].baseIndex).toBe(87);
+      // No index until the team has two men and two women; no penalty.
+      expect(data.teams[0].baseIndex).toBeUndefined();
     });
 
-    test("Player without RankingPlace falls back to min(s,d,m)+2 = amountOfLevels+2 per discipline", async () => {
+    test("Player without RankingPlace counts as the lowest level (C700 art. 707.3)", async () => {
       const players = [
         stubPlayerWithRanking("p1", "M", 5, 5, 7),
         stubPlayerWithRanking("p2", "M", 6, 6, 8),
@@ -389,14 +391,14 @@ describe("EnrollmentValidationService", () => {
         ],
       });
 
-      // Three rated players + one unrated. Unrated: min(12,12,12)+2 = 14 per discipline → single+double = 28.
-      // (5+5)+(6+6)+(7+7)+14+14 = 10+12+14+28 = 64
-      expect(data.teams[0].baseIndex).toBe(64);
+      // Three rated players + one unrated at level 12 per discipline.
+      // (5+5)+(6+6)+(7+7)+12+12 = 60
+      expect(data.teams[0].baseIndex).toBe(60);
     });
 
-    test("Cutoff: a RankingPlace dated after June 10 of season is ignored; players fall back to amountOfLevels+2", async () => {
+    test("Cutoff: a RankingPlace dated after 7 May of the season is ignored", async () => {
       // p1-p3 have rows BEFORE cutoff. p4 has only an AFTER-cutoff row → service ignores it
-      // and falls back to min(12,12,12)+2 = 14 per discipline.
+      // and p4 counts as level 12 per discipline.
       const players = [
         stubPlayerWithRanking("p1", "M", 5, 5, 7, RANKING_DATE_BEFORE_CUTOFF),
         stubPlayerWithRanking("p2", "M", 6, 6, 8, RANKING_DATE_BEFORE_CUTOFF),
@@ -420,25 +422,24 @@ describe("EnrollmentValidationService", () => {
         ],
       });
 
-      // Verify the IndexCalculationService was queried with the validator's June 10 cutoff.
+      // Verify the IndexCalculationService was queried for the season's enrollment ranking.
       const indexService = module.get<IndexCalculationService>(IndexCalculationService);
       const fetchSpy = (
         indexService as unknown as { _fetchLatestPlacesPerPlayer: jest.SpyInstance }
       )._fetchLatestPlacesPerPlayer;
       expect(fetchSpy.mock.calls.length).toBeGreaterThan(0);
-      const cutoff = fetchSpy.mock.calls[0][2] as string;
-      expect(cutoff).toBe(`${SEASON}-06-10`);
-      expect(toCalendarDate(RANKING_DATE_AFTER_CUTOFF) > cutoff).toBe(true);
+      expect(fetchSpy.mock.calls[0][2]).toBe(SEASON);
+      expect(toCalendarDate(RANKING_DATE_AFTER_CUTOFF) > enrollmentRankingDate(SEASON)).toBe(true);
 
-      // p4's stronger after-cutoff row is excluded; min+2 fallback yields 14+14=28 for that player.
-      // (5+5)+(6+6)+(7+7)+14+14 = 64
-      expect(data.teams[0].baseIndex).toBe(64);
+      // p4's stronger after-cutoff row is excluded; p4 counts as 12+12.
+      // (5+5)+(6+6)+(7+7)+12+12 = 60
+      expect(data.teams[0].baseIndex).toBe(60);
     });
 
-    test("Enrollment-only flow: only basePlayers populated; teamIndex defaults to 4-player penalty", async () => {
+    test("Enrollment-only flow: only basePlayers populated; no teamIndex", async () => {
       // Current enrollment input does not populate t.players. The validator therefore feeds
-      // an empty list into teamIndex, which yields the 4*24 penalty (96) for non-MX teams.
-      // baseIndex still reflects the actual base roster.
+      // an empty list into teamIndex, which has no index (BAD-401; it used to be the
+      // 4*24 penalty). baseIndex still reflects the actual base roster.
       const players = [
         stubPlayerWithRanking("p1", "M", 5, 5, 7),
         stubPlayerWithRanking("p2", "M", 6, 6, 8),
@@ -464,8 +465,8 @@ describe("EnrollmentValidationService", () => {
       });
 
       expect(data.teams[0].baseIndex).toBe(52);
-      expect(data.teams[0].teamIndex).toBe(96); // 4 * 24 penalty for empty teamPlayers
-      // teamIndex >= baseIndex satisfies team-base-index.rule for non-#1 teams (rule guards against teamIndex < baseIndex).
+      expect(data.teams[0].teamIndex).toBeUndefined();
+      // team-base-index.rule compares only when both indexes are known.
     });
   });
 
