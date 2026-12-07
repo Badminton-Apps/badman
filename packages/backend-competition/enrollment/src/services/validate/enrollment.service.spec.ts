@@ -183,6 +183,9 @@ describe("EnrollmentValidationService", () => {
       ["stays", false],
       ["new", false],
     ]);
+    // Rules that skip a team (here: everything that needs a division or
+    // players) leave it valid.
+    expect(validation.teams?.find((t) => t.id === "new")?.valid).toBe(true);
   });
 
   describe("getValidationData index calculations", () => {

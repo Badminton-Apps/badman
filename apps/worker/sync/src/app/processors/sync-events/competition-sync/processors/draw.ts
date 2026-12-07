@@ -1,6 +1,7 @@
 import {
   DrawCompetition,
   EncounterCompetition,
+  EventCompetition,
   EventEntry,
   Game,
   SubEventCompetition,
@@ -10,7 +11,7 @@ import { StepProcessor, StepOptions } from "../../../../processing";
 import { VisualService, XmlDrawTypeID, XmlTournament } from "@badman/backend-visual";
 
 import { SubEventStepData } from "./subEvent";
-import { DrawType, runParallel } from "@badman/utils";
+import { DrawType, LevelType, runParallel } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 
 export interface DrawStepData {
@@ -18,7 +19,26 @@ export interface DrawStepData {
   internalId: number;
 }
 
+/**
+ * Whether `subEvent` is the lowest division of a provincial competition:
+ * there is no division below it, so its series have no fallers (C320 art.
+ * 31§3; Badminton Vlaanderen, BAD-403, S2-V11). The lowest Liga division does
+ * have fallers, to 1e provinciale.
+ */
+export function isLowestProvincialDivision(
+  eventType: LevelType | undefined,
+  subEvent: Pick<SubEventCompetition, "eventType" | "level">,
+  subEvents: Pick<SubEventCompetition, "eventType" | "level">[]
+): boolean {
+  if (eventType !== LevelType.PROV || !subEvent.level) return false;
+  const levels = subEvents
+    .filter((s) => s.eventType === subEvent.eventType && s.level)
+    .map((s) => s.level as number);
+  return subEvent.level >= Math.max(...levels, 0);
+}
+
 export class CompetitionSyncDrawProcessor extends StepProcessor {
+  public event?: EventCompetition;
   public subEvents?: SubEventStepData[];
   private _dbDraws: DrawStepData[] = [];
 
@@ -98,6 +118,17 @@ export class CompetitionSyncDrawProcessor extends StepProcessor {
           subeventId: subEvent.id,
           type: getDrawType(xmlDraw.TypeID),
         });
+        // A new draw gets the default numbers of risers and fallers (one
+        // each); the commission adjusts them per series (S2-V11).
+        if (
+          isLowestProvincialDivision(
+            this.event?.type,
+            subEvent,
+            this.subEvents?.map((s) => s.subEvent) ?? []
+          )
+        ) {
+          dbDraw.fallers = 0;
+        }
 
         function getDrawType(typeID: XmlDrawTypeID): DrawType {
           switch (typeID) {

@@ -1,5 +1,10 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { DrawCompetition, SubEventCompetition } from "@badman/backend-database";
+import {
+  DrawCompetition,
+  DrawCompetitionUpdateInput,
+  Player,
+  SubEventCompetition,
+} from "@badman/backend-database";
 import { getQueueToken } from "@nestjs/bull";
 import { Sequelize } from "sequelize-typescript";
 import { DrawCompetitionResolver } from "./draw.resolver";
@@ -91,5 +96,99 @@ describe("DrawCompetitionResolver — DataLoader field resolvers", () => {
         expect(loadSpy).toHaveBeenCalledWith(d.subeventId);
       });
     });
+  });
+});
+
+/**
+ * Changing the number of risers or fallers of a draw marks the standings
+ * again (C320 art. 31; BAD-403). The commission sets the numbers per series
+ * (Badminton Vlaanderen, S2-V11).
+ */
+describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers", () => {
+  let resolver: DrawCompetitionResolver;
+  const transaction = { commit: jest.fn(), rollback: jest.fn() };
+  const user = { hasAnyPermission: jest.fn().mockResolvedValue(true) } as unknown as Player;
+
+  type FakeStanding = { position: number; riser: boolean; faller: boolean };
+  const setup = (stored: { risers: number; fallers: number }, size: number) => {
+    const standings = Array.from({ length: size }, (_, i) => ({
+      position: i + 1,
+      riser: false,
+      faller: false,
+      changed: jest.fn(),
+      save: jest.fn(),
+    }));
+    const draw = {
+      ...stored,
+      getEventEntries: jest
+        .fn()
+        .mockResolvedValue(
+          [...standings]
+            .reverse()
+            .map((s) => ({ id: `e${s.position}`, getStanding: async () => s }))
+        ),
+      update: jest.fn().mockImplementation(async (data) => ({ ...stored, ...data })),
+    };
+    jest.spyOn(DrawCompetition, "findByPk").mockResolvedValue(draw as unknown as DrawCompetition);
+    return standings as FakeStanding[];
+  };
+  const flags = (standings: FakeStanding[]) =>
+    standings.map((s) => (s.riser ? "R" : s.faller ? "F" : "-")).join("");
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DrawCompetitionResolver,
+        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(transaction) } },
+        { provide: PointsService, useValue: {} },
+        { provide: RankingSystemService, useValue: {} },
+        { provide: SubEventCompetitionLoaderService, useValue: { load: jest.fn() } },
+      ],
+    }).compile();
+    resolver = module.get(DrawCompetitionResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("marks the first teams as risers and the last as fallers", async () => {
+    const standings = setup({ risers: 1, fallers: 1 }, 6);
+    await resolver.updateDrawCompetition(user, {
+      id: "draw-1",
+      risers: 2,
+      fallers: 1,
+    } as DrawCompetitionUpdateInput);
+    expect(flags(standings)).toBe("RR---F");
+    expect(transaction.commit).toHaveBeenCalled();
+  });
+
+  it("keeps the stored number of risers when only the fallers change", async () => {
+    const standings = setup({ risers: 1, fallers: 1 }, 6);
+    await resolver.updateDrawCompetition(user, {
+      id: "draw-1",
+      fallers: 2,
+    } as DrawCompetitionUpdateInput);
+    expect(flags(standings)).toBe("R---FF");
+  });
+
+  it("keeps the stored numbers for a null in the update", async () => {
+    const standings = setup({ risers: 1, fallers: 1 }, 4);
+    const result = await resolver.updateDrawCompetition(user, {
+      id: "draw-1",
+      risers: null,
+      fallers: 0,
+    } as unknown as DrawCompetitionUpdateInput);
+    expect(flags(standings)).toBe("R---");
+    expect(result).toMatchObject({ risers: 1, fallers: 0 });
+  });
+
+  it("never marks a team as both riser and faller", async () => {
+    const standings = setup({ risers: 1, fallers: 1 }, 2);
+    await resolver.updateDrawCompetition(user, {
+      id: "draw-1",
+      risers: 1,
+      fallers: 2,
+    } as DrawCompetitionUpdateInput);
+    expect(flags(standings)).toBe("RF");
   });
 });

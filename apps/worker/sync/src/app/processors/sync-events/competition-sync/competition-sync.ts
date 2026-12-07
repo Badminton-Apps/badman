@@ -166,6 +166,7 @@ export class CompetitionSyncer {
 
       // Pass data to other steps
       this._subEventStep.event = data.event;
+      this._drawStep.event = data.event;
       this._subEventStep.existed = data.existed;
       this._encounterStep.event = data.event;
       this._pointStep.event = data.event;
