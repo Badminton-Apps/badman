@@ -78,6 +78,21 @@ C320 art. 31 decides which teams rise and fall, with the answers of Badminton Vl
 - A team moves exactly one division (art. 31§2-§3, S2-V12). `TeamRiserFallerRule` checks that on enrollment with `divisionsMoved` (`@badman/utils`): within a competition one level; between competitions from 1e provinciale to the lowest Liga division and back. It does not check a faller from the lowest division (there is none lower), a move to or from a division without a level or competition type (national, untyped events), or a team that changed its kind (for example mixed to men). The rule warns on submit, because the commission may still place a team elsewhere (art. 25§2).
 - Comparing teams across series of one division (art. 31§1) is not in Badman.
 
+## Team numbering
+
+C320 art. 22§3 numbers a club's teams per kind (men, women, mixed) from the highest division down, with national, Liga and provincial competition as one whole. The answers of Badminton Vlaanderen (BAD-404, 2026-11-27):
+
+- In the same division the stronger team (lower base index) gets the lower number, and there are no gaps: when a team drops out, the others move up (S2-V14). Example: two men's teams in 2e provinciale with base index 50 and 46 become 1H (46) and 2H (50).
+- National competition is mixed only, so the club's national teams come first in the mixed numbering (S2-V13). Example: a national team, a mixed team in 2e Liga and one in 1e provinciale become 1, 2G and 3G.
+
+Clubs enroll their national teams in the wizard as mixed teams in the national competition, whose divisions have no level. The wizard numbers the teams it submits (`recalculateTeamNumbers` in the frontend) by the order of the division, then by base index. That order is the division's `levelWithModifier`, except that a national division gets 0 (first). A division without a level or in an event without a competition type (youth, recreational) has no order and is numbered last; its `levelWithModifier` is 0 as well, so the wizard looks at the competition type and does not use 0 for it. `TeamOrderRule` does not compare the base index of such a team with a team in a typed division. `TeamOrderRule` checks the same order on enrollment and warns, because Badminton Vlaanderen may still renumber (BAD-424); `isFirstHigher` puts a national division above every Liga and provincial one.
+
+Not in Badman yet:
+
+- A national team's name without the letter, and just the club's name for a club with one national team (S2-V13). National teams are stored as mixed teams in a national event; teams of type `NATIONAL` are something else (the sync gives that type to names without a letter, such as youth and recreational teams). How to recognise and name national teams needs a decision first.
+- An order between the national divisions. The divisions of the national competition (Division 1, Division 2) have no level, so a team in Division 2 with a stronger base index is numbered before a team in Division 1, and `TeamOrderRule` treats them as one division. Fixing this needs a level on the national divisions.
+- Renumbering after a withdrawal (art. 23§6) and an admin override (BAD-424).
+
 ## Rules on submit
 
 `submitEnrollment` runs the enrollment rules on the submitted teams before it writes anything (BAD-398). Badminton Vlaanderen decided per rule whether a failure blocks the submit or only warns (question S1-V4). Each rule declares this in `onSubmit` ([`rules/`](../packages/backend-competition/enrollment/src/services/validate/rules/)):
