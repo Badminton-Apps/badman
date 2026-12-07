@@ -287,6 +287,7 @@
         "players-above-lower": "Paar met hogere opstellingsindex staat voor dit paar opgesteld.",
         "team-index": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag minimaal <strong>{baseIndex}</strong> zijn.",
         "team-to-strong": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de grens van de afdeling <strong>{minIndex}</strong> komen.",
+        "team-to-strong-base": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de basisindex van de ploeg <strong>{baseIndex}</strong> komen. Die is sterker dan de grens van de afdeling (<strong>{divisionMinIndex}</strong>) en geldt daarom als grens.",
         "title": "Fouten",
         "to-much": "Speler mag maximaal 2 (gemengd) dubbels en 1 enkel spelen."
       },
@@ -1296,6 +1297,7 @@
         "baseIndex": {
           "loading": "Team laden..."
         },
+        "divisionLimitsExempt": "Gestegen of gedaald: de grenzen van de afdeling gelden niet",
         "categories": {
           "M": "Heren",
           "F": "Dames",
@@ -2878,7 +2880,7 @@
           "base-other-team": "{playerFullName} mag slechts eenmaal per competitie als basis speler worden opgegeven",
           "comp-status-base": "Basis speler {playerFullName} is niet gemarkeerd als competitie speler",
           "comp-status-team": "{playerFullName} is niet gemarkeerd als competitie speler",
-          "faller": "Het team zou moeten degraderen, maar is niet ingeschreven in een lagere klasse",
+          "faller": "De ploeg is vorig seizoen gedaald en hoort exact één afdeling lager ingeschreven te worden.",
           "first-team-index": "Een eerste team dat is gedegradeerd mag geen team met een lagere teamindex opstellen dan hun basisindex gedurende het seizoen",
           "no-subevent": "Geen divisie gevonden",
           "none": "Geen fouten gevonden",
@@ -2887,7 +2889,7 @@
           "player-gender": "{playerFullName} is een {playerGender}, maar een {gender} werd verwacht",
           "player-min-level": "{playerFullName} heeft een index van {playerRanking} in {rankingType} en mag minimaal {minLevel} zijn.",
           "player-subevent": "{playerFullName} maakt deel uit van het baseteam {teamName} dat ook speelt in {subEventName}",
-          "riser": "Het team zou moeten promoveren, maar is niet ingeschreven in een hogere klasse",
+          "riser": "De ploeg is vorig seizoen gestegen en hoort exact één afdeling hoger ingeschreven te worden.",
           "team-index": "Sterkste opstelling is niet mogelijk. De teamindex is {teamIndex} en de basisteamindex is {baseIndex}.",
           "team-order": "Team {teamName} zit in een lagere klasse maar heeft een lagere teamnummer",
           "team-order-same-subevent": "Team {teamName} heeft een betere index in dezelfde reeks, maar heeft een lagere teamnummer",

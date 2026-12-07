@@ -13,7 +13,6 @@ import {
   EntryCompetitionPlayersInputType,
   EventEntry,
   Player,
-  RankingSystem,
   Team,
   TeamNewInput,
   TeamUpdateInput,
@@ -432,13 +431,11 @@ describe("TeamsResolver.createTeams", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("refuses a club when the enrollment is closed, before any write (BAD-399)", async () => {
-    jest
-      .spyOn(AdminSetting, "findOne")
-      .mockResolvedValue({
-        enabled: false,
-        startDate: null,
-        endDate: "2020-05-22",
-      } as AdminSetting);
+    jest.spyOn(AdminSetting, "findOne").mockResolvedValue({
+      enabled: false,
+      startDate: null,
+      endDate: "2020-05-22",
+    } as AdminSetting);
     const clubEditor = {
       id: "user-uuid",
       hasAnyPermission: jest.fn(async (asked: string[]) =>
@@ -1218,31 +1215,106 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     expect(mockTransaction.rollback).toHaveBeenCalled();
   });
 
-  it("saves with hooks: false, updates player values, recalculates teamIndex, and commits", async () => {
+  const indexService = () =>
+    resolver["indexCalculationService"] as unknown as { calculateOne: jest.Mock };
+
+  it("marks a changed level as a correction, recalculates the index, and commits", async () => {
     const entry = stubEntry();
     jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
     jest.spyOn(Player, "findByPk").mockResolvedValue(stubPlayer());
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
-    jest
-      .spyOn(RankingSystem, "findOne")
-      .mockResolvedValue({ amountOfLevels: 8 } as unknown as RankingSystem);
 
     const result = await resolver.updatePlayerMetaForSubEvent(
       TEAM_UUID,
       SUBEVENT_UUID,
-      playerInput(),
+      playerInput({ single: 7, double: 10, mix: 10 }),
+      userWithPermission(true)
+    );
+
+    const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
+    expect([updated.single, updated.double, updated.mix]).toEqual([7, 10, 10]);
+    // Only the changed level is a correction (BAD-401, S2-V18).
+    expect(updated.levelSource).toEqual({ single: "correction" });
+    // One base player: no index yet.
+    expect(entry.meta!.competition!.teamIndex).toBeUndefined();
+    expect(indexService().calculateOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        players: [{ id: PLAYER_UUID }],
+        subEventCompetitionId: SUBEVENT_UUID,
+      }),
+      expect.anything()
+    );
+    expect(entry._save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
+    expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.rollback).not.toHaveBeenCalled();
+    expect(result).toBe(entry);
+  });
+
+  it("marks nothing as a correction when the levels are saved unchanged", async () => {
+    const entry = stubEntry();
+    jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
+    jest.spyOn(Player, "findByPk").mockResolvedValue(stubPlayer());
+    jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
+
+    await resolver.updatePlayerMetaForSubEvent(
+      TEAM_UUID,
+      SUBEVENT_UUID,
+      playerInput({ single: 10, double: 10, mix: 10, levelException: true }),
+      userWithPermission(true)
+    );
+
+    const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
+    expect(updated.levelSource).toEqual({});
+    expect(updated.levelException).toBe(true);
+  });
+
+  it("fills a -1 from the enrollment ranking", async () => {
+    const entry = stubEntry();
+    jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
+    jest.spyOn(Player, "findByPk").mockResolvedValue(stubPlayer());
+    jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
+    indexService().calculateOne.mockResolvedValueOnce({
+      _tag: "success",
+      key: ENTRY_UUID,
+      index: null,
+      contributingPlayers: [],
+      missingPlayerCount: 0,
+      resolvedPlayers: [{ id: PLAYER_UUID, gender: "M", single: 8, double: 8, mix: 9 }],
+    });
+
+    await resolver.updatePlayerMetaForSubEvent(
+      TEAM_UUID,
+      SUBEVENT_UUID,
+      playerInput({ single: 6, double: -1, mix: 10 }),
+      userWithPermission(true)
+    );
+
+    const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
+    expect([updated.single, updated.double, updated.mix]).toEqual([6, 8, 10]);
+    expect(updated.levelSource).toEqual({ single: "correction", double: "ranking" });
+  });
+
+  it("still saves the correction when the enrollment levels cannot be looked up", async () => {
+    // For example a base player that no longer exists in Badman.
+    const entry = stubEntry();
+    jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
+    jest.spyOn(Player, "findByPk").mockResolvedValue(stubPlayer());
+    jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
+    indexService().calculateOne.mockResolvedValueOnce({
+      _tag: "failure",
+      error: { code: "PLAYER_NOT_FOUND", message: "gone", playerIds: ["other"] },
+    });
+
+    await resolver.updatePlayerMetaForSubEvent(
+      TEAM_UUID,
+      SUBEVENT_UUID,
+      playerInput({ single: 7, double: 10, mix: 10 }),
       userWithPermission(true)
     );
 
     const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
     expect(updated.single).toBe(7);
-    expect(updated.double).toBe(12);
-    expect(updated.mix).toBe(12);
-    expect(entry.meta!.competition!.teamIndex).not.toBe(-1);
-    expect(entry._save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
     expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
-    expect(mockTransaction.rollback).not.toHaveBeenCalled();
-    expect(result).toBe(entry);
   });
 
   it("rolls back and rethrows on unexpected save error", async () => {
@@ -1251,9 +1323,6 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
     jest.spyOn(Player, "findByPk").mockResolvedValue(stubPlayer());
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
-    jest
-      .spyOn(RankingSystem, "findOne")
-      .mockResolvedValue({ amountOfLevels: 8 } as unknown as RankingSystem);
 
     await expect(
       resolver.updatePlayerMetaForSubEvent(

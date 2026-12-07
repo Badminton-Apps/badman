@@ -23,8 +23,12 @@ export class CalculateIndexResult {
   @Field(() => ID)
   key!: string;
 
-  @Field(() => Int)
-  index!: number;
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      "Team index of the base players. Null until the team has four base players, two men and two women for a mixed team (BAD-401).",
+  })
+  index!: number | null;
 
   @Field(() => [CalculateIndexContributingPlayer])
   contributingPlayers!: CalculateIndexContributingPlayer[];

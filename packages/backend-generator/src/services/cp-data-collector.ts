@@ -176,7 +176,8 @@ export class CpDataCollector {
         refId: dbTeam.id,
         clubRefId: club.dbClub.id,
         subEventRefId: dbSubEvent.id,
-        name: `${dbTeam.name} (${index})`,
+        // No index until the team has four base players (BAD-401).
+        name: index != null ? `${dbTeam.name} (${index})` : `${dbTeam.name}`,
         // 19 = Belgium (Competition Planner country code)
         country: 19,
         entryDate: this._formatEntryDate(dbEntry.createdAt ?? new Date()),

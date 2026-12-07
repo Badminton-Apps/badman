@@ -19,7 +19,10 @@ export class TeamBaseIndexRule extends Rule {
       const errors = [] as EnrollmentValidationError[];
       const warning = [] as EnrollmentValidationError[];
       let teamValid = true;
-      if (team?.teamNumber != 1 && (teamIndex ?? 0) < (baseIndex ?? 0)) {
+      // No index without four base players (BAD-401); the base player rules
+      // flag that team.
+      const belowBase = teamIndex != null && baseIndex != null && teamIndex < baseIndex;
+      if (team?.teamNumber != 1 && belowBase) {
         teamValid = true;
         warning.push({
           message: "all.v1.entryTeamDrawer.validation.errors.team-index",
@@ -30,11 +33,7 @@ export class TeamBaseIndexRule extends Rule {
         });
       }
 
-      if (
-        team?.teamNumber == 1 &&
-        previousSeasonTeam?.entry?.standing?.faller &&
-        (teamIndex ?? 0) < (baseIndex ?? 0)
-      ) {
+      if (team?.teamNumber == 1 && previousSeasonTeam?.entry?.standing?.faller && belowBase) {
         teamValid = false;
         errors.push({
           message: "all.v1.entryTeamDrawer.validation.errors.first-team-index",

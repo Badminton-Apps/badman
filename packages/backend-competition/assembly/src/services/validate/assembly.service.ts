@@ -9,7 +9,6 @@ import {
   Player,
   RankingLastPlace,
   RankingSystem,
-  Standing,
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
@@ -432,21 +431,7 @@ export class AssemblyValidationService
       throw new Error("System not found");
     }
 
-    // Parallelize secondary data fetching
-    const [previousSeasonTeam, drawAndSubEvent] = await Promise.all([
-      Team.findOne({
-        attributes: ["id"],
-        where: { link: team.link, season: team.season - 1 },
-        include: [
-          {
-            attributes: ["id"],
-            model: EventEntry,
-            include: [{ attributes: ["id", "faller"], model: Standing }],
-          },
-        ],
-      }),
-      this.getDrawAndSubEvent(encounter || undefined, team),
-    ]);
+    const drawAndSubEvent = await this.getDrawAndSubEvent(encounter || undefined, team);
 
     const { draw, subEvent } = drawAndSubEvent;
 
@@ -553,7 +538,6 @@ export class AssemblyValidationService
       subEvent,
       event,
       team,
-      previousSeasonTeam,
       system,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),

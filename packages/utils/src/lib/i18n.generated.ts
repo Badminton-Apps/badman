@@ -299,6 +299,7 @@ export type I18nTranslations = {
                     "players-above-lower": string;
                     "team-index": string;
                     "team-to-strong": string;
+                    "team-to-strong-base": string;
                     "title": string;
                     "to-much": string;
                 };
@@ -1596,6 +1597,7 @@ export type I18nTranslations = {
                     "baseIndex": {
                         "loading": string;
                     };
+                    "divisionLimitsExempt": string;
                     "categories": {
                         "M": string;
                         "F": string;

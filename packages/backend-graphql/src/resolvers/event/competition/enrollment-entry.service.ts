@@ -7,6 +7,7 @@ import {
   Team,
 } from "@badman/backend-database";
 import { IndexCalculationService, isFailure } from "@badman/backend-enrollment";
+import { mergeBaseLevels, SubEventTypeEnum } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Transaction } from "sequelize";
@@ -150,19 +151,27 @@ export class EnrollmentEntryService {
         });
       }
 
-      const competitionBasePlayers: EntryCompetitionPlayer[] = result.resolvedPlayers.map((rp) => ({
-        id: rp.id,
-        gender: rp.gender ?? undefined,
-        single: rp.single,
-        double: rp.double,
-        mix: rp.mix,
-        levelException: false,
-        levelExceptionRequested: false,
-      }));
+      // A re-submit keeps what is stored for a player that stays a base
+      // player: a correction and the exception flags (BAD-401, S2-V18).
+      const stored = new Map(
+        (entry.meta?.competition?.players ?? []).flatMap((p) => (p.id ? [[p.id, p]] : []))
+      );
+      const { players, teamIndex } = mergeBaseLevels(
+        team.type as SubEventTypeEnum,
+        result.resolvedPlayers.map(
+          (rp): EntryCompetitionPlayer => ({
+            levelException: false,
+            levelExceptionRequested: false,
+            ...stored.get(rp.id),
+            id: rp.id,
+          })
+        ),
+        new Map(result.resolvedPlayers.map((rp) => [rp.id, rp]))
+      );
 
       entry.meta = {
         ...entry.meta,
-        competition: { teamIndex: result.index, players: competitionBasePlayers },
+        competition: { teamIndex: teamIndex ?? undefined, players },
       };
       await entry.save({ transaction, hooks: false });
     }
