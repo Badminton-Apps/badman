@@ -1018,6 +1018,46 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         expect(encounter.update).toHaveBeenCalled();
       });
 
+      it("refuses the game leader reopening a finished encounter with ENCOUNTER_FINISHED", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        const tx = useTransaction();
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+
+        await expect(
+          resolver.updateEncounterCompetition(gameLeader, "enc-uuid", { finished: false })
+        ).rejects.toMatchObject({
+          extensions: { code: ErrorCode.ENCOUNTER_FINISHED, encounterId: "enc-uuid" },
+        });
+        expect(encounter.update).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+      });
+
+      it("lets the game leader correct a finished encounter without reopening it", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(gameLeader, "enc-uuid", { ...confirm })
+        ).resolves.toEqual({ id: "enc-uuid" });
+      });
+
+      it.each([
+        ["the home club admin", homeClubAdmin],
+        ["an encounter admin", encounterAdmin],
+      ])("lets %s reopen a finished encounter", async (_, user) => {
+        const encounter = makeDbEncounter({ date: withinWindow(), finished: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(user, "enc-uuid", { finished: false })
+        ).resolves.toEqual({ id: "enc-uuid" });
+        expect(encounter.update).toHaveBeenCalled();
+      });
+
       it("rejects the away club admin, even within 36 hours", async () => {
         const encounter = makeDbEncounter({ date: withinWindow() });
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
