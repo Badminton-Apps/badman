@@ -69,6 +69,15 @@ Each division has a lower and an upper limit for the base index (C320 art. 25, B
 
 The line-up check (`TeamSubeventIndexRule` in the assembly package) applies the lower limit to team 1 only: its line-up may not be stronger than the lower limit (art. 51§6), or than its base index when that is stronger (art. 51§7), promoted, relegated or not (S2-V15). Example: team 1 in 2e provinciale heren (44–60) with base index 40 may line up with 40, not 39. When the base index is the limit, the error is `team-to-strong-base` instead of `team-to-strong`, with `baseIndex` and the division's `divisionMinIndex`. A division without a lower limit is not checked. Other teams may not line up stronger than their base index.
 
+## Promotion and relegation
+
+C320 art. 31 decides which teams rise and fall, with the answers of Badminton Vlaanderen (BAD-403, 2026-11-27):
+
+- The commission sets the number of risers and fallers per series when it draws up the series (art. 31§4, S2-V11). The usual pattern is one riser per series; the division above then has as many fallers as risers come up from below, spread over its series; the highest division has no risers and the lowest no fallers; sometimes two teams per series rise. Badman stores the numbers per draw (`risers`, `fallers`). Users with the `edit:competition` permission edit them with `updateDrawCompetition`, which marks the standings again. A new draw gets one riser and one faller, and none of the latter in the lowest provincial division; migration `20261207100000` does the same for the existing draws from season 2026. The other numbers are the commission's to set.
+- The sync and `updateDrawCompetition` mark the standings through `promotionFlags` (`@badman/utils`): the first `risers` teams rise, the last `fallers` teams fall, and a team is never both (rising wins in a series that is too small).
+- A team moves exactly one division (art. 31§2-§3, S2-V12). `TeamRiserFallerRule` checks that on enrollment with `divisionsMoved` (`@badman/utils`): within a competition one level; between competitions from 1e provinciale to the lowest Liga division and back. It does not check a faller from the lowest division (there is none lower), a move to or from a division without a level or competition type (national, untyped events), or a team that changed its kind (for example mixed to men). The rule warns on submit, because the commission may still place a team elsewhere (art. 25§2).
+- Comparing teams across series of one division (art. 31§1) is not in Badman.
+
 ## Rules on submit
 
 `submitEnrollment` runs the enrollment rules on the submitted teams before it writes anything (BAD-398). Badminton Vlaanderen decided per rule whether a failure blocks the submit or only warns (question S1-V4). Each rule declares this in `onSubmit` ([`rules/`](../packages/backend-competition/enrollment/src/services/validate/rules/)):
