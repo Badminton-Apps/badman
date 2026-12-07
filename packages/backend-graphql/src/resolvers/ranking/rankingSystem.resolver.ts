@@ -9,7 +9,13 @@ import {
   RankingPlace,
   RankingSystemNewInput,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { isFederationRankingSystem, RankingSystems } from "@badman/utils";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { User } from "@badman/backend-authorization";
@@ -18,6 +24,25 @@ import { ListArgs } from "../../utils";
 import { CacheControl } from "../../decorators";
 import { Op, Transaction } from "sequelize";
 import moment from "moment";
+
+/**
+ * The values of a copy of a ranking system. A copy is Badman's own system,
+ * for simulations: the ranking sync never fills it, so a copy of the
+ * federation's system becomes BVL, which calculates the same as VISUAL
+ * (BAD-405).
+ */
+export function copiedSystemValues(
+  values: Partial<RankingSystem>,
+  name: string
+): Partial<RankingSystem> {
+  return {
+    ...values,
+    id: undefined,
+    name,
+    primary: false,
+    ...(isFederationRankingSystem(values) ? { rankingSystem: RankingSystems.BVL } : {}),
+  };
+}
 
 @CacheControl({ maxAge: 31536000 })
 @Resolver(() => RankingSystem)
@@ -340,12 +365,9 @@ export class RankingSystemResolver {
         }
       }
 
-      const newSystem = new RankingSystem({
-        ...dbSystem.toJSON(),
-        id: undefined,
-        name: `${dbSystem.name} (V${version})`,
-        primary: false,
-      });
+      const newSystem = new RankingSystem(
+        copiedSystemValues(dbSystem.toJSON(), `${dbSystem.name} (V${version})`)
+      );
 
       await newSystem.save({
         transaction,
@@ -405,6 +427,12 @@ export class RankingSystemResolver {
       const destinationSystem = await RankingSystem.findByPk(destination);
       if (!destinationSystem) {
         throw new NotFoundException(`${RankingSystem.name}: ${destination}`);
+      }
+      // Only the ranking sync writes the federation's places (BAD-405, S3-V2).
+      if (isFederationRankingSystem(destinationSystem)) {
+        throw new BadRequestException(
+          `${destinationSystem.name} comes from the federation's publications; copy into a system of your own`
+        );
       }
 
       if (copyFromStartDate || copyToEndDate) {

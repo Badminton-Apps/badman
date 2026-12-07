@@ -11,6 +11,7 @@ export * from "./get-letter-for-team";
 export * from "./get-ranking-periods";
 export * from "./get-ranking-protected";
 export * from "./get-rankingpoint-result";
+export * from "./ranking-source";
 export * from "./get-team-values";
 export * from "./i18n.generated";
 export * from "./is-uuid";
