@@ -44,7 +44,13 @@ type Row = {
  * Calendar dates become instants with `brusselsDayRange`, so a publication
  * stored at midnight UTC or at midnight Brussels counts for its calendar date.
  * Players without a matching place are absent from the map; callers keep their
- * own fallback. Uses `ROW_NUMBER()`, which Postgres and SQLite (3.25+) support.
+ * own fallback.
+ *
+ * On Postgres every player gets one indexed top-1 lookup (`LATERAL ... LIMIT 1`
+ * on `ranking_places_system_player_date_idx`), so the query reads only the rows
+ * it returns instead of each player's whole history (S2 research C2: 26,620 →
+ * 511 pages for a club). SQLite, used by the unit specs, keeps `ROW_NUMBER()`,
+ * which returns the same rows (a player has one place per date and system).
  */
 export async function findLatestRankingPlaces(
   options: FindLatestRankingPlacesOptions
@@ -65,44 +71,54 @@ export async function findLatestRankingPlaces(
     to: onOrBefore,
   });
 
-  const conditions = [
-    `"systemId" = :systemId`,
-    `"playerId" IN (:playerIds)`,
-    `"rankingDate" < :endExclusive`,
-  ];
-  if (onOrAfter) {
-    conditions.push(`"rankingDate" >= :start`);
-  }
-  if (updatePossibleOnly) {
-    conditions.push(`"updatePossible" = :updatePossible`);
-  }
+  const conditions = (column: (name: string) => string) => {
+    const list = [`${column("systemId")} = :systemId`, `${column("rankingDate")} < :endExclusive`];
+    if (onOrAfter) {
+      list.push(`${column("rankingDate")} >= :start`);
+    }
+    if (updatePossibleOnly) {
+      list.push(`${column("updatePossible")} = :updatePossible`);
+    }
+    return list.join(" AND ");
+  };
 
   // Quotes "ranking"."RankingPlaces" on Postgres and `ranking.RankingPlaces` on SQLite.
   const queryGenerator = sequelize.getQueryInterface().queryGenerator as {
     quoteTable(table: ReturnType<typeof RankingPlace.getTableName>): string;
   };
   const table = queryGenerator.quoteTable(RankingPlace.getTableName());
-  const rows = await sequelize.query<Row>(
-    `SELECT "id", "playerId", "rankingDate", "single", "double", "mix", "updatePossible"
-     FROM (
-       SELECT "id", "playerId", "rankingDate", "single", "double", "mix", "updatePossible",
-              ROW_NUMBER() OVER (PARTITION BY "playerId" ORDER BY "rankingDate" DESC) AS "rowNumber"
-       FROM ${table}
-       WHERE ${conditions.join(" AND ")}
-     ) AS "ranked"
-     WHERE "rowNumber" = 1`,
-    {
-      type: QueryTypes.SELECT,
-      replacements: {
-        systemId,
-        playerIds,
-        start: utcTimestamp(start),
-        endExclusive: utcTimestamp(endExclusive),
-        updatePossible: true,
-      },
-      transaction,
-    }
-  );
+  const columns = ["id", "playerId", "rankingDate", "single", "double", "mix", "updatePossible"];
+  const fields = columns.map((name) => `"${name}"`).join(", ");
+  const sql =
+    sequelize.getDialect() === "postgres"
+      ? `SELECT "latest".*
+         FROM unnest(ARRAY[:playerIds]::uuid[]) AS "player"("id")
+         CROSS JOIN LATERAL (
+           SELECT ${columns.map((name) => `"place"."${name}"`).join(", ")}
+           FROM ${table} AS "place"
+           WHERE "place"."playerId" = "player"."id"
+             AND ${conditions((name) => `"place"."${name}"`)}
+           ORDER BY "place"."rankingDate" DESC LIMIT 1
+         ) AS "latest"`
+      : `SELECT ${fields}
+         FROM (
+           SELECT ${fields},
+                  ROW_NUMBER() OVER (PARTITION BY "playerId" ORDER BY "rankingDate" DESC) AS "rowNumber"
+           FROM ${table}
+           WHERE "playerId" IN (:playerIds) AND ${conditions((name) => `"${name}"`)}
+         ) AS "ranked"
+         WHERE "rowNumber" = 1`;
+  const rows = await sequelize.query<Row>(sql, {
+    type: QueryTypes.SELECT,
+    replacements: {
+      systemId,
+      playerIds,
+      start: utcTimestamp(start),
+      endExclusive: utcTimestamp(endExclusive),
+      updatePossible: true,
+    },
+    transaction,
+  });
 
   return new Map(
     rows.map((row) => [

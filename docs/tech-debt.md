@@ -2,8 +2,10 @@
 
 <!--
 Versions (newest first):
-- v1.8 — 2026-12-04 — Add "Database: indexes of the 2026 index migrations not
+- v1.9 — 2026-12-04 — Add "Database: indexes of the 2026 index migrations not
   declared on the models" from S2 (BAD-412).
+- v1.8 — 2026-11-30 — Add "Ranking lookup: Postgres SQL only runs in opt-in
+  integration specs" from spec 040 (S2, BAD-414).
 - v1.7 — 2026-11-25 — Add "Season module: database instants assume
   midnight-in-Brussels storage" from spec 039 (S3 groundwork).
 - v1.6 — 2026-11-13 — Remove the duplicated "Enrollment validation:
@@ -157,6 +159,14 @@ Versions (newest first):
 - **What**: memberships and the Twizzit window are compared as instants at midnight in Brussels (1 July = 30 June 22:00 UTC), because the services run with `TZ=Europe/Brussels` on Render and wrote them that way. Nothing in the database states or enforces that convention. The production check (research R3, 2026-11-25) shows about 90% of rows follow it; about 10% sit at midnight UTC (ranking publications from 2022–2023, membership starts from older uploads), and a few dozen at other times (manual edits).
 - **Why we shipped it**: spec 039 keeps today's production values, and the midnight-UTC rows give the same results as today (the lookups and checks compare against midnight in Brussels both before and after). Normalizing stored data needs a migration and was out of scope. `storedInstant` names the assumption in one place.
 - **Fix**: normalize the midnight-UTC rows to midnight in Brussels with a migration (or store membership and publication dates as `DATE` columns and compare calendar dates), and keep `TZ=Europe/Brussels` on every service until then.
+- **Status**: open. **Owner**: unowned.
+
+### Ranking lookup: Postgres SQL only runs in opt-in integration specs
+
+- **Where**: [packages/backend-database/src/queries/latest-ranking-places.ts](../packages/backend-database/src/queries/latest-ranking-places.ts) (`findLatestRankingPlaces`).
+- **What**: the lookup has two forms. Postgres (production) uses one `LATERAL ... LIMIT 1` per player; SQLite (the unit specs) keeps `ROW_NUMBER()`. The unit specs check the Postgres SQL only as text; it runs for real in the ranking integration specs (`RUN_INTEGRATION_TESTS=1`), which CI does not run.
+- **Why we shipped it**: the `LATERAL` form reads 511 instead of 26,620 pages for a club (S2 research C2), and SQLite has no `LATERAL`. Both forms returned identical rows on the production copy and in the integration specs.
+- **Fix**: run the integration specs in CI against a Postgres service container, or run the unit specs that load `DatabaseModule` on Postgres.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend
