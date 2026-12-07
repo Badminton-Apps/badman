@@ -111,7 +111,7 @@ Each package is a compiled workspace library: `tsc` emits to `<pkg>/dist`, consu
 - `@badman/backend-translate` — `nestjs-i18n` module, i18n JSON files (assets ship inside the package's `dist`)
 - `@badman/backend-enrollment` — Enrollment validation rule engine
 - `@badman/backend-ranking` — Ranking calculation services
-- `@badman/utils` — business-logic helpers, enums, config schema, the season module (`src/lib/season/`: `enrollmentSeason`, `competitionSeasonWindow`, `seasonHalf`, `membershipWindow`, `enrollmentRankingDate`, `lineUpRankingWindow`, …, each with its regulation reference; the only place for season and ranking-date rules, so don't compare months or years inline; spec 039), **`i18n.generated.ts`** (emitted by **nestjs-i18n** when the API boots—see Translation / i18n below; never edit manually).
+- `@badman/utils` — business-logic helpers, enums, config schema, the season module (`src/lib/season/`: `enrollmentSeason`, `encounterSeason`, `competitionSeasonWindow`, `seasonHalf`, `membershipWindow`, `enrollmentRankingDate`, `lineUpRankingWindow`, …, each with its regulation reference; the only place for season and ranking-date rules, so don't compare months or years inline; spec 039), **`i18n.generated.ts`** (emitted by **nestjs-i18n** when the API boots—see Translation / i18n below; never edit manually).
 
 Adding a dependency between packages: add `"@badman/<name>": "workspace:*"` to the consumer's `package.json` and run `pnpm install`. Do NOT add tsconfig path aliases — they were removed in the Turborepo migration.
 

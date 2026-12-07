@@ -14,7 +14,8 @@ import { EncounterChangeService } from "./encounter-change.service";
  * Season and deadline checks of the change-request flow. Written as
  * characterization tests in BAD-409; BAD-391 fixed the two bugs they pinned:
  * - a second-half encounter is checked against the period-2 deadline
- * - an event without a season uses the enrollment season, not the calendar year
+ * - an event without a season no longer uses the calendar year; since BAD-397
+ *   it uses the season of the encounter's date, which switches on 1 July
  *
  * Halves and the competition window use the Brussels calendar date (spec 039,
  * FR-010a), so the boundary tests are written in Brussels time.
@@ -254,41 +255,80 @@ describe("EncounterChangeService season and deadline checks (characterization)",
       );
     });
 
-    it("an event without a season uses the enrollment season (BAD-391)", async () => {
-      now("2027-02-10T12:00:00.000Z");
-      const event = event2026({
+    const noSeason = () =>
+      event2026({
         season: null,
         changeCloseRequestDatePeriod1: null,
         changeCloseRequestDatePeriod2: null,
       });
 
-      await passes(propose(encounterDate, event, at("2027-02-20T19:00:00.000Z")));
+    it("an event without a season uses the season of the encounter's date (BAD-397)", async () => {
+      now("2027-02-10T12:00:00.000Z");
+
+      await passes(propose(encounterDate, noSeason(), at("2027-02-20T19:00:00.000Z")));
       await rejectsWith(
-        propose(encounterDate, event, at("2027-09-15T19:00:00.000Z")),
+        propose(encounterDate, noSeason(), at("2027-09-15T19:00:00.000Z")),
         ErrorCode.DATE_OUT_OF_SEASON
       );
     });
 
-    it("an event without a season switches to the next season on 1 May (current behaviour, fixed in BAD-397)", async () => {
+    it("an event without a season keeps the encounter's season in May (BAD-397)", async () => {
       // Badminton Vlaanderen confirmed (BAD-397) that May still belongs to the
-      // season that ended in April; BAD-397 moves this switch.
+      // season that ended in April, so the enrollment switch on 1 May does not
+      // move the encounter to the next season.
       now("2027-05-01T12:00:00.000Z");
-      const event = event2026({
-        season: null,
-        changeCloseRequestDatePeriod1: null,
-        changeCloseRequestDatePeriod2: null,
-      });
 
-      await passes(propose(encounterDate, event, at("2027-09-15T19:00:00.000Z")));
+      await passes(propose(encounterDate, noSeason(), at("2027-02-20T19:00:00.000Z")));
       await rejectsWith(
-        propose(encounterDate, event, at("2027-02-20T19:00:00.000Z")),
+        propose(encounterDate, noSeason(), at("2027-09-15T19:00:00.000Z")),
         ErrorCode.DATE_OUT_OF_SEASON
       );
     });
 
-    it("an encounter without an event uses the enrollment season (BAD-391)", async () => {
-      now("2027-02-10T12:00:00.000Z");
+    it("an exceptional May encounter of an event without a season belongs to the season that ended in April (BAD-397)", async () => {
+      now("2027-05-21T12:00:00.000Z");
+      const mayEncounter = at("2027-05-20T19:00:00.000Z");
+
+      await passes(propose(mayEncounter, noSeason(), at("2027-04-24T19:00:00.000Z")));
+      await rejectsWith(
+        propose(mayEncounter, noSeason(), at("2027-09-15T19:00:00.000Z")),
+        ErrorCode.DATE_OUT_OF_SEASON
+      );
+    });
+
+    it("an event without a season uses the encounter's season, not today's, after 1 July (BAD-397)", async () => {
+      // Today is already in season 2027; the force-majeure encounter of 20 May
+      // 2027 still belongs to season 2026.
+      now("2027-07-15T12:00:00.000Z");
+      const mayEncounter = at("2027-05-20T19:00:00.000Z");
+
+      await passes(propose(mayEncounter, noSeason(), at("2027-02-20T19:00:00.000Z")));
+      await rejectsWith(
+        propose(mayEncounter, noSeason(), at("2027-09-15T19:00:00.000Z")),
+        ErrorCode.DATE_OUT_OF_SEASON
+      );
+    });
+
+    it("an undated encounter of an event without a season uses today's encounter season (BAD-397)", async () => {
+      now("2027-05-01T12:00:00.000Z");
+
+      await passes(propose(undefined, noSeason(), at("2027-02-20T19:00:00.000Z")));
+      await rejectsWith(
+        propose(undefined, noSeason(), at("2027-09-15T19:00:00.000Z")),
+        ErrorCode.DATE_OUT_OF_SEASON
+      );
+
+      now("2027-07-01T12:00:00.000Z");
+      await passes(propose(undefined, noSeason(), at("2027-09-15T19:00:00.000Z")));
+    });
+
+    it("an encounter without an event uses the season of its date (BAD-397)", async () => {
+      now("2027-05-01T12:00:00.000Z");
       await passes(propose(encounterDate, null, at("2027-02-20T19:00:00.000Z")));
+      await rejectsWith(
+        propose(encounterDate, null, at("2027-09-15T19:00:00.000Z")),
+        ErrorCode.DATE_OUT_OF_SEASON
+      );
     });
   });
 
@@ -315,18 +355,21 @@ describe("EncounterChangeService season and deadline checks (characterization)",
       );
     });
 
-    it("an event without a season uses the enrollment season (BAD-391)", async () => {
-      now("2027-02-10T12:00:00.000Z");
-      await passes(
-        triage(
-          at("2027-02-20T19:00:00.000Z"),
-          event2026({
-            season: null,
-            changeCloseRequestDatePeriod1: null,
-            changeCloseRequestDatePeriod2: null,
-          }),
-          at("2027-02-25T19:00:00.000Z")
-        )
+    it("an event without a season uses the encounter's season, not today's (BAD-397)", async () => {
+      // Today is already in season 2027; the force-majeure encounter of 20 May
+      // 2027 still belongs to season 2026.
+      now("2027-07-15T12:00:00.000Z");
+      const event = event2026({
+        season: null,
+        changeCloseRequestDatePeriod1: null,
+        changeCloseRequestDatePeriod2: null,
+      });
+      const mayEncounter = at("2027-05-20T19:00:00.000Z");
+
+      await passes(triage(mayEncounter, event, at("2027-02-25T19:00:00.000Z")));
+      await rejectsWith(
+        triage(mayEncounter, event, at("2027-09-15T19:00:00.000Z")),
+        ErrorCode.DATE_OUT_OF_SEASON
       );
     });
   });

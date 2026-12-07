@@ -2,6 +2,9 @@
 
 <!--
 Versions (newest first):
+- v1.10 — 2026-12-07 — "Season module: database instants assume
+  midnight-in-Brussels storage": the Twizzit window is now
+  `encounterSeasonWindow` (BAD-397).
 - v1.9 — 2026-12-04 — Add "Database: indexes of the 2026 index migrations not
   declared on the models" from S2 (BAD-412).
 - v1.8 — 2026-11-30 — Add "Ranking lookup: Postgres SQL only runs in opt-in
@@ -155,8 +158,8 @@ Versions (newest first):
 
 ### Season module: database instants assume midnight-in-Brussels storage
 
-- **Where**: [packages/utils/src/lib/season/calendar.ts](../packages/utils/src/lib/season/calendar.ts) (`storedInstant`), used by `membershipWindow`, `membershipCheckInstant` and `twizzitExportWindow` in [season.ts](../packages/utils/src/lib/season/season.ts).
-- **What**: memberships and the Twizzit window are compared as instants at midnight in Brussels (1 July = 30 June 22:00 UTC), because the services run with `TZ=Europe/Brussels` on Render and wrote them that way. Nothing in the database states or enforces that convention. The production check (research R3, 2026-11-25) shows about 90% of rows follow it; about 10% sit at midnight UTC (ranking publications from 2022–2023, membership starts from older uploads), and a few dozen at other times (manual edits).
+- **Where**: [packages/utils/src/lib/season/calendar.ts](../packages/utils/src/lib/season/calendar.ts) (`storedInstant`), used by `membershipWindow`, `membershipCheckInstant` and `encounterSeasonWindow` in [season.ts](../packages/utils/src/lib/season/season.ts).
+- **What**: memberships and the encounter season window (Twizzit export) are compared as instants at midnight in Brussels (1 July = 30 June 22:00 UTC), because the services run with `TZ=Europe/Brussels` on Render and wrote them that way. Nothing in the database states or enforces that convention. The production check (research R3, 2026-11-25) shows about 90% of rows follow it; about 10% sit at midnight UTC (ranking publications from 2022–2023, membership starts from older uploads), and a few dozen at other times (manual edits).
 - **Why we shipped it**: spec 039 keeps today's production values, and the midnight-UTC rows give the same results as today (the lookups and checks compare against midnight in Brussels both before and after). Normalizing stored data needs a migration and was out of scope. `storedInstant` names the assumption in one place.
 - **Fix**: normalize the midnight-UTC rows to midnight in Brussels with a migration (or store membership and publication dates as `DATE` columns and compare calendar dates), and keep `TZ=Europe/Brussels` on every service until then.
 - **Status**: open. **Owner**: unowned.
