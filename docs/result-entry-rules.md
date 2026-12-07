@@ -51,12 +51,14 @@ The full result of a push is `games` plus `alreadyPresent`. Code: `apps/worker/s
 | --- | --- | --- | --- |
 | `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`) | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
 | `createGame`, `updateGame` | `change-any:encounter` | game leader | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
-| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
-| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
 
 Existing rights are evaluated first; the period only applies to a game leader who has no other right on that team. For an encounter without a date the period never opens: the game leader is refused with `ENCOUNTER_NOT_STARTED` (`startsAt: null`).
 
-`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader within `date` to `date + 36h`.
+The game leader's period ends when the encounter is marked finished because Badminton Vlaanderen does not allow the game leader to change line-ups or temporary captains after the encounter: errors are corrected by the federation, and changing names afterwards would open the door to fraud (Jeroen Casier, December 2026). The check uses the stored `finished` value, so temporary captains sent in the same `updateEncounterCompetition` call that marks the encounter finished are still accepted.
+
+`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader from `date` until the encounter is finished (at most `date + 36h`).
 
 Code:
 
@@ -77,3 +79,4 @@ Clients should tell the user to contact the sports commission.
 | Code | When | `extensions` |
 | --- | --- | --- |
 | `ENCOUNTER_NOT_STARTED` | A game leader saves an assembly or sets a temporary captain before the planned start, or the encounter has no date | `{ code, encounterId: string, startsAt: string (ISO 8601) or null }` |
+| `ENCOUNTER_FINISHED` | A game leader saves an assembly or sets a temporary captain after the encounter was marked finished | `{ code, encounterId: string }` |

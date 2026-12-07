@@ -31,9 +31,11 @@ export function assertResultEditWindowOpen(
 }
 
 // The game leader may also save line-ups and temporary captains, but only from the planned
-// start (inclusive) until the end of the result edit window (inclusive).
+// start (inclusive) until the encounter is marked finished, and never after the result edit
+// deadline. Badminton Vlaanderen: after the encounter, line-up errors are corrected by the
+// federation only (changing names afterwards would open the door to fraud).
 export function assertGameLeaderWindowOpen(
-  encounter: Pick<EncounterCompetition, "id" | "date">,
+  encounter: Pick<EncounterCompetition, "id" | "date" | "finished">,
   now: Date = new Date()
 ): void {
   // Without a planned start the encounter cannot have started, so this right never opens.
@@ -48,6 +50,18 @@ export function assertGameLeaderWindowOpen(
           code: ErrorCode.ENCOUNTER_NOT_STARTED,
           encounterId: encounter.id,
           startsAt: startsAt?.toISOString() ?? null,
+        },
+      }
+    );
+  }
+
+  if (encounter.finished) {
+    throw new GraphQLError(
+      `Encounter ${encounter.id} is finished; its line-ups can only be corrected by the federation`,
+      {
+        extensions: {
+          code: ErrorCode.ENCOUNTER_FINISHED,
+          encounterId: encounter.id,
         },
       }
     );

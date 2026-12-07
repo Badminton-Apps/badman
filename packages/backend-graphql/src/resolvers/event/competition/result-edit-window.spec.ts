@@ -53,7 +53,10 @@ describe("result edit window", () => {
 
 describe("game leader window", () => {
   const encounter = { id: "enc-1", date: start };
-  const catchError = (now: Date, enc: { id: string; date?: Date } = encounter) => {
+  const catchError = (
+    now: Date,
+    enc: { id: string; date?: Date; finished?: boolean } = encounter
+  ) => {
     try {
       assertGameLeaderWindowOpen(enc as never, now);
     } catch (error) {
@@ -89,6 +92,31 @@ describe("game leader window", () => {
       encounterId: "enc-1",
       deadline: "2026-10-26T06:00:00.000Z",
     });
+  });
+
+  it.each([
+    ["during the encounter", new Date(start.getTime() + 2 * HOUR)],
+    ["right after the start", new Date(start.getTime())],
+  ])("throws ENCOUNTER_FINISHED once the encounter is finished, %s", (_, now) => {
+    const error = catchError(now, { ...encounter, finished: true });
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect(error?.extensions).toEqual({
+      code: ErrorCode.ENCOUNTER_FINISHED,
+      encounterId: "enc-1",
+    });
+  });
+
+  it("still throws ENCOUNTER_NOT_STARTED for a finished encounter before its start", () => {
+    const error = catchError(new Date(start.getTime() - 1000), { ...encounter, finished: true });
+
+    expect(error?.extensions?.["code"]).toBe(ErrorCode.ENCOUNTER_NOT_STARTED);
+  });
+
+  it("is open while the encounter is not finished", () => {
+    expect(
+      catchError(new Date(start.getTime() + 2 * HOUR), { ...encounter, finished: false })
+    ).toBeUndefined();
   });
 
   it("stays closed for an encounter without a date", () => {
