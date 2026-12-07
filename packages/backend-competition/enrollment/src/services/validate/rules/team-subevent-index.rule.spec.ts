@@ -100,6 +100,20 @@ describe("TeamSubeventIndexRule (BAD-402)", () => {
     expect(await messages(up)).toEqual([TOO_WEAK]);
   });
 
+  it("exempts a team relegated from the national competition, whose division has no level (BAD-404)", async () => {
+    const national = { id: "national-1", level: null, eventCompetition: { type: "NATIONAL" } };
+    const firstLiga = {
+      id: "1e-liga",
+      level: 1,
+      minBaseIndex: 10,
+      maxBaseIndex: 30,
+      eventCompetition: { type: "LIGA" },
+    };
+    const relegated = team(40, firstLiga, { faller: true }, national);
+    expect(divisionLimitsExempt(relegated)).toBe(true);
+    expect(await messages(relegated)).toEqual([]);
+  });
+
   it("checks each limit only when the division has it", async () => {
     expect(await messages(team(20, { ...FIRST_PROV, minBaseIndex: 0 }))).toEqual([]);
     expect(await messages(team(60, { ...FIRST_PROV, minBaseIndex: 0 }))).toEqual([TOO_WEAK]);

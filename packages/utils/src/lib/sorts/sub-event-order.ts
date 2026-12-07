@@ -13,36 +13,31 @@ type SubEventSortInput = Partial<{
   level: number;
 }>;
 
+/**
+ * Whether the division of `subEvent1` is higher ("better"), the same or lower
+ * than that of `subEvent2`, with national, Liga and provincial competition as
+ * one ladder (C320 art. 22§3). Between competitions the competition decides,
+ * so a national division without a level (BAD-404) is above every Liga and
+ * provincial one. Within a competition the level decides (1 is the highest).
+ * Divisions it cannot compare (no competition type, or no level within one
+ * competition) are "same".
+ */
 export const isFirstHigher = (subEvent1?: SubEventSortInput, subEvent2?: SubEventSortInput) => {
-  if (
-    !subEvent1?.eventCompetition ||
-    !subEvent1?.eventCompetition.type ||
-    !subEvent1?.level ||
-    !subEvent2?.eventCompetition ||
-    !subEvent2?.eventCompetition.type ||
-    !subEvent2?.level
-  ) {
+  const type1 = subEvent1?.eventCompetition?.type;
+  const type2 = subEvent2?.eventCompetition?.type;
+  if (!type1 || !type2) {
     return "same";
   }
 
-  if (
-    subEvent1.eventCompetition.type === subEvent2.eventCompetition.type &&
-    subEvent1.level === subEvent2.level
-  ) {
+  if (type1 !== type2) {
+    return typeOrder[type1] < typeOrder[type2] ? "better" : "lower";
+  }
+
+  if (!subEvent1?.level || !subEvent2?.level || subEvent1.level === subEvent2.level) {
     return "same";
   }
 
-  if (typeOrder[subEvent1.eventCompetition.type] < typeOrder[subEvent2.eventCompetition.type]) {
-    return "better";
-  } else if (
-    typeOrder[subEvent1.eventCompetition.type] === typeOrder[subEvent2.eventCompetition.type]
-  ) {
-    if (subEvent1?.level < subEvent2?.level) {
-      return "better";
-    }
-  }
-
-  return "lower";
+  return subEvent1.level < subEvent2.level ? "better" : "lower";
 };
 
 export const sortSubEventOrder = (a: SubEventSortInput, b: SubEventSortInput) => {
