@@ -293,10 +293,8 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     beforeEach(() => jest.useFakeTimers({ now: new Date("2027-05-22T12:00:00.000Z") }));
     afterEach(() => jest.useRealTimers());
 
-    it("throws ENROLLMENT_CLOSED for a club when the toggle is off", async () => {
-      jest
-        .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(enrollmentSetting(false, "2027-05-01", "2027-05-22"));
+    it("throws ENROLLMENT_CLOSED for a club when the switch is off and there are no dates", async () => {
+      jest.spyOn(AdminSetting, "findOne").mockResolvedValue(enrollmentSetting(false, null, null));
 
       await expect(
         resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
@@ -308,7 +306,7 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     it("throws ENROLLMENT_CLOSED for a club after the last day", async () => {
       jest
         .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-21"));
+        .mockResolvedValue(enrollmentSetting(false, "2027-05-01", "2027-05-21"));
 
       await expect(
         resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
@@ -318,11 +316,20 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     it("throws ENROLLMENT_CLOSED for a club before the first day", async () => {
       jest
         .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(enrollmentSetting(true, "2027-05-23", null));
+        .mockResolvedValue(enrollmentSetting(false, "2027-05-23", null));
 
       await expect(
         resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput())
       ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
+    });
+
+    it("lets a club submit after the last day while the switch is on", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-21"));
+
+      await resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput());
+      expect(submitService.run).toHaveBeenCalled();
     });
 
     it("throws ENROLLMENT_CLOSED for a club when no enrollment setting exists", async () => {
@@ -338,7 +345,7 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     it("lets a club submit on the last day", async () => {
       jest
         .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-22"));
+        .mockResolvedValue(enrollmentSetting(false, "2027-05-01", "2027-05-22"));
 
       await resolver.submitEnrollment(makeUser([CLUB_EDITOR]), makeInput());
       expect(submitService.run).toHaveBeenCalled();
@@ -347,7 +354,7 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
     it("lets Badminton Vlaanderen submit after the deadline", async () => {
       jest
         .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(enrollmentSetting(true, "2027-05-01", "2027-05-10"));
+        .mockResolvedValue(enrollmentSetting(false, "2027-05-01", "2027-05-10"));
 
       await resolver.submitEnrollment(makeUser(["edit-any:club"]), makeInput());
       expect(submitService.run).toHaveBeenCalled();

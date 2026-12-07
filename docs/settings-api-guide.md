@@ -172,7 +172,7 @@ mutation UpdateAdminSetting($data: AdminSettingUpdateInput!) {
 | `id`          | `UUID`    | Primary key                        |
 | `key`         | `String`  | Unique identifier (e.g. `"enrollment"`) |
 | `description` | `String?` | Optional description               |
-| `enabled`     | `Boolean` | Default: `false`                   |
+| `enabled`     | `Boolean` | Default: `false`. On: open whatever the dates. Off: open between the dates; closed without dates |
 | `startDate`   | `Date?`   | Optional first day, a calendar date (`date` column) |
 | `endDate`     | `Date?`   | Optional last day, a calendar date (`date` column) |
 

@@ -27,7 +27,8 @@ const makeUser = (claims: string[] = []) =>
   }) as unknown as Player;
 
 describe("enrollmentPeriod", () => {
-  const may2027 = setting(true, "2027-05-01", "2027-05-22");
+  // Switch off: the dates decide.
+  const may2027 = setting(false, "2027-05-01", "2027-05-22");
 
   it("stays open up to and including the last day, 23:59 Belgian time", () => {
     // 22 May 2027 23:59:59.999 in Brussels (summer time, UTC+2)
@@ -51,33 +52,42 @@ describe("enrollmentPeriod", () => {
   });
 
   it("uses winter time for a day in winter", () => {
-    const january = setting(true, null, "2027-01-15");
+    const january = setting(false, null, "2027-01-15");
     expect(enrollmentPeriod(january, new Date("2027-01-15T22:59:59.999Z")).open).toBe(true);
     expect(enrollmentPeriod(january, new Date("2027-01-15T23:00:00.000Z")).open).toBe(false);
   });
 
   it("ends a last day on which summer time starts at midnight in Brussels", () => {
     // 28 March 2027 is the first day of summer time: the day after starts at 22:00 UTC.
-    const lastDay = setting(true, null, "2027-03-28");
+    const lastDay = setting(false, null, "2027-03-28");
     expect(enrollmentPeriod(lastDay, new Date("2027-03-28T21:59:59.999Z")).open).toBe(true);
     expect(enrollmentPeriod(lastDay, new Date("2027-03-28T22:00:00.000Z")).open).toBe(false);
   });
 
-  it("is closed when the setting is disabled, whatever the dates", () => {
-    expect(
-      enrollmentPeriod(setting(false, "2027-05-01", "2027-05-22"), new Date("2027-05-10")).open
-    ).toBe(false);
+  it("has no bound on a side without a date", () => {
+    expect(enrollmentPeriod(setting(false, "2027-05-01", null), new Date("2030-01-01")).open).toBe(
+      true
+    );
+    expect(enrollmentPeriod(setting(false, null, "2027-05-22"), new Date("2020-01-01")).open).toBe(
+      true
+    );
+  });
+
+  // The switch opens the enrollment whatever the dates, the way admins use it
+  // (BAD-399, decided 2026-12-07).
+  it("is open when the switch is on, whatever the dates", () => {
+    const switchedOn = setting(true, "2027-05-01", "2027-05-22");
+    expect(enrollmentPeriod(switchedOn, new Date("2027-04-01T10:00:00.000Z")).open).toBe(true);
+    expect(enrollmentPeriod(switchedOn, new Date("2027-08-01T10:00:00.000Z")).open).toBe(true);
+    expect(enrollmentPeriod(setting(true, null, null), new Date("2030-01-01")).open).toBe(true);
+  });
+
+  it("is closed when the switch is off and there are no dates", () => {
+    expect(enrollmentPeriod(setting(false, null, null), new Date("2027-05-10")).open).toBe(false);
   });
 
   it("is closed when there is no enrollment setting", () => {
     expect(enrollmentPeriod(null, new Date("2027-05-10")).open).toBe(false);
-  });
-
-  it("has no bound on a side without a date", () => {
-    expect(enrollmentPeriod(setting(true, null, null), new Date("2030-01-01")).open).toBe(true);
-    expect(enrollmentPeriod(setting(true, "2027-05-01", null), new Date("2030-01-01")).open).toBe(
-      true
-    );
   });
 });
 
@@ -87,7 +97,7 @@ describe("assertEnrollmentOpen", () => {
   it("lets a club through while the enrollment is open", async () => {
     jest
       .spyOn(AdminSetting, "findOne")
-      .mockResolvedValue(setting(true, "2027-05-01", "2027-05-22") as AdminSetting);
+      .mockResolvedValue(setting(false, "2027-05-01", "2027-05-22") as AdminSetting);
 
     await expect(
       assertEnrollmentOpen(makeUser(["club-1_edit:club"]), new Date("2027-05-22T12:00:00.000Z"))
@@ -97,7 +107,7 @@ describe("assertEnrollmentOpen", () => {
   it("refuses a club after the deadline with ENROLLMENT_CLOSED", async () => {
     jest
       .spyOn(AdminSetting, "findOne")
-      .mockResolvedValue(setting(true, "2027-05-01", "2027-05-22") as AdminSetting);
+      .mockResolvedValue(setting(false, "2027-05-01", "2027-05-22") as AdminSetting);
 
     const error = await assertEnrollmentOpen(
       makeUser(["club-1_edit:club"]),
@@ -127,7 +137,7 @@ describe("assertEnrollmentOpen", () => {
     async (claim) => {
       const findOne = jest
         .spyOn(AdminSetting, "findOne")
-        .mockResolvedValue(setting(true, "2027-05-01", "2027-05-22") as AdminSetting);
+        .mockResolvedValue(setting(false, "2027-05-01", "2027-05-22") as AdminSetting);
       const user = makeUser([claim]);
 
       await expect(

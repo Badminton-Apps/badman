@@ -28,11 +28,14 @@ export interface EnrollmentPeriod {
 /**
  * Whether the enrollment is open at `now`, from the enrollment setting.
  *
- * The setting holds calendar dates. Both are whole days in Brussels, so the
- * deadline 22 May means up to and including 22 May 23:59 Belgian time, the
- * same for every competition (C320 art. 21§1; Badminton Vlaanderen in
- * BAD-399). Without a setting, or with the setting disabled, the enrollment is
- * closed.
+ * - The switch (`enabled`) opens the enrollment whatever the dates. Admins use
+ *   it that way (decided in BAD-399, 2026-12-07); the frontend reads the
+ *   setting the same way.
+ * - With the switch off the dates decide. Both are whole days in Brussels, so
+ *   the deadline 22 May means up to and including 22 May 23:59 Belgian time,
+ *   the same for every competition (C320 art. 21§1; Badminton Vlaanderen in
+ *   BAD-399). A missing date leaves that side open.
+ * - With the switch off and no dates, or without a setting, it is closed.
  */
 export function enrollmentPeriod(
   setting: Pick<AdminSetting, "enabled" | "startDate" | "endDate"> | null,
@@ -42,7 +45,9 @@ export function enrollmentPeriod(
   const endDate = setting?.endDate as CalendarDate | null | undefined;
   const closesAt = endDate ? brusselsDayRange({ from: endDate, to: endDate }).endExclusive : null;
 
-  const open = !!setting?.enabled && (!opensAt || now >= opensAt) && (!closesAt || now < closesAt);
+  const betweenTheDates =
+    (!!opensAt || !!closesAt) && (!opensAt || now >= opensAt) && (!closesAt || now < closesAt);
+  const open = !!setting && (!!setting.enabled || betweenTheDates);
 
   return { open, opensAt, closesAt };
 }

@@ -101,7 +101,11 @@ describe("EnrollmentResolver.createEnrollment", () => {
   it("refuses a club when the enrollment is closed, before any write", async () => {
     jest
       .spyOn(AdminSetting, "findOne")
-      .mockResolvedValue({ enabled: true, startDate: null, endDate: "2020-05-22" } as AdminSetting);
+      .mockResolvedValue({
+        enabled: false,
+        startDate: null,
+        endDate: "2020-05-22",
+      } as AdminSetting);
     const findTeam = jest.spyOn(Team, "findByPk");
     const txSpy = jest.spyOn(resolver["_sequelize"], "transaction");
 

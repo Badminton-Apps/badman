@@ -12,7 +12,7 @@ From C320 art. 21§1 and 22§1, confirmed by Badminton Vlaanderen (BAD-399):
 In Badman the period comes from the `enrollment` admin setting (`updateAdminSetting`, claim `change:enrollment`), so Badminton Vlaanderen can move it without a deploy:
 
 - `startDate` and `endDate` are calendar days in Brussels. The enrollment opens at midnight at the start of `startDate` and closes at midnight after `endDate`. With `endDate` 22 May, the last moment is 22 May 23:59:59.
-- Without the setting, or with `enabled` off, the enrollment is closed. A missing date leaves that side open.
+- The switch (`enabled`, "Inschrijving Open") opens the enrollment whatever the dates. With the switch off the dates decide, and a missing date leaves that side open. With the switch off and no dates, or without the setting, the enrollment is closed. This is how admins use the setting and how the frontend reads it (decided 2026-12-07). To enforce the deadline, leave the switch off.
 
 Every way of creating teams or enrollments checks the same period: `submitEnrollment`, `createTeam`, `createTeams` and `createEnrollment` ([`enrollment-window.ts`](../packages/backend-graphql/src/resolvers/event/competition/enrollment-window.ts)). Badminton Vlaanderen staff are not bound by it: users with `change:enrollment`, `edit:competition` or `edit-any:club`.
 
