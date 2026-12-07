@@ -2,6 +2,7 @@ import { ElementHandle, Page } from "puppeteer";
 import { selectOptionByValue } from "../utils/selectSelectOption";
 import { waitForSelectors } from "@badman/backend-pupeteer";
 import { Logger } from "@nestjs/common";
+import { showsMemberId } from "./memberIds";
 
 const SUGGEST_ATTEMPTS = 3;
 const SUGGEST_TIMEOUT = 10000;
@@ -16,11 +17,6 @@ async function suggestionTexts(page: Page): Promise<{ link: ElementHandle; text:
       text: (await page.evaluate((el) => el.textContent, link)) ?? "",
     }))
   );
-}
-
-/** Whole-token match, so memberId 5012 does not match a suggestion for 50123. */
-function showsMemberId(text: string, memberId: string): boolean {
-  return text.split(/[^\p{L}\p{N}]+/u).includes(memberId);
 }
 
 /**

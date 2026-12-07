@@ -29,3 +29,29 @@ export function assertResultEditWindowOpen(
     }
   );
 }
+
+// The game leader may also save line-ups and temporary captains, but only from the planned
+// start (inclusive) until the end of the result edit window (inclusive).
+export function assertGameLeaderWindowOpen(
+  encounter: Pick<EncounterCompetition, "id" | "date">,
+  now: Date = new Date()
+): void {
+  // Without a planned start the encounter cannot have started, so this right never opens.
+  const startsAt = encounter.date ? new Date(encounter.date) : null;
+  if (!startsAt || now < startsAt) {
+    throw new GraphQLError(
+      startsAt
+        ? `Encounter ${encounter.id} has not started yet, it starts at ${startsAt.toISOString()}`
+        : `Encounter ${encounter.id} has no planned start yet`,
+      {
+        extensions: {
+          code: ErrorCode.ENCOUNTER_NOT_STARTED,
+          encounterId: encounter.id,
+          startsAt: startsAt?.toISOString() ?? null,
+        },
+      }
+    );
+  }
+
+  assertResultEditWindowOpen(encounter, now);
+}

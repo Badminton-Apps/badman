@@ -7,11 +7,13 @@ import {
   EncounterCompetition,
   Game,
   GameNewInput,
+  GamePlayerMembership,
   GameUpdateInput,
   Player,
+  RankingLastPlace,
   RankingSystem,
 } from "@badman/backend-database";
-import { SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue } from "@badman/backend-queue";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../utils/error-codes";
 import { GamesResolver } from "./game.resolver";
@@ -132,6 +134,7 @@ describe("GamesResolver — result rights", () => {
   const HOUR = 60 * 60 * 1000;
   let resolver: GamesResolver;
   let tx: { commit: jest.Mock; rollback: jest.Mock };
+  let syncQueue: { add: jest.Mock; getJob: jest.Mock };
 
   const userWith = (id: string, claims: string[] = []) =>
     ({
@@ -163,12 +166,13 @@ describe("GamesResolver — result rights", () => {
 
   beforeEach(async () => {
     tx = { commit: jest.fn(), rollback: jest.fn() };
+    syncQueue = { add: jest.fn(), getJob: jest.fn().mockResolvedValue(null) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GamesResolver,
         { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(tx) } },
         { provide: RankingSystemService, useValue: { getPrimary: jest.fn() } },
-        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: getQueueToken(SyncQueue), useValue: syncQueue },
         {
           provide: EncounterListLoaderService,
           useValue: makeEncounterLoaderMock(),
@@ -262,6 +266,114 @@ describe("GamesResolver — result rights", () => {
         "You are not the game leader"
       );
       expect(findGameSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("updateGame — toernooi.nl push", () => {
+    let game: Game;
+
+    const unsyncedResult = (overrides: Partial<EncounterCompetition> = {}) =>
+      ({
+        ...encounterStartedAgo(2),
+        visualCode: "123",
+        finished: true,
+        enteredOn: new Date(),
+        scoresSyncedAt: null,
+        ...overrides,
+      }) as unknown as EncounterCompetition;
+
+    const playerChange = {
+      ...gameUpdate,
+      players: [{ id: "player-new", team: 1, player: 1, systemId: "system-uuid" }],
+    } as GameUpdateInput;
+
+    beforeEach(() => {
+      game = { id: "game-uuid", playedAt: null, winner: 0 } as unknown as Game;
+      game.update = jest.fn().mockResolvedValue(game);
+      game.changed = jest.fn() as unknown as Game["changed"];
+      game.save = jest.fn().mockResolvedValue(game);
+      jest.spyOn(Game, "findByPk").mockResolvedValue(game);
+      jest.spyOn(RankingLastPlace, "findOne").mockResolvedValue(null);
+      jest.spyOn(GamePlayerMembership, "findAll").mockResolvedValue([]);
+      jest.spyOn(GamePlayerMembership, "bulkCreate").mockResolvedValue([]);
+      jest.spyOn(GamePlayerMembership, "destroy").mockResolvedValue(1);
+    });
+
+    it("requests the push after the commit for a finished, unsynced result", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+
+      await resolver.updateGame(playerChange, gameLeader);
+
+      expect(syncQueue.add).toHaveBeenCalledWith(
+        Sync.EnterScores,
+        { encounterId: "enc-uuid" },
+        expect.objectContaining({ jobId: "enter-scores-enc-uuid" })
+      );
+      expect(tx.commit.mock.invocationCallOrder[0]).toBeLessThan(
+        syncQueue.add.mock.invocationCallOrder[0]
+      );
+    });
+
+    it("retries a push that failed on its data once a player fix is saved", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+      const failed = {
+        failedReason: "[GAME_NOT_ENTERED] game 3 has a player without member id",
+        finishedOn: Date.now() - 60_000,
+        getState: jest.fn().mockResolvedValue("failed"),
+        retry: jest.fn().mockResolvedValue(undefined),
+      };
+      syncQueue.getJob.mockResolvedValue(failed);
+
+      await resolver.updateGame(playerChange, gameLeader);
+
+      expect(failed.retry).toHaveBeenCalled();
+    });
+
+    it("bumps the game's updatedAt when its players change", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+
+      await resolver.updateGame(playerChange, gameLeader);
+
+      expect(game.changed).toHaveBeenCalledWith("updatedAt", true);
+      expect(game.save).toHaveBeenCalledWith({ transaction: tx });
+    });
+
+    it("leaves updatedAt alone when no players are sent", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+
+      await resolver.updateGame(gameUpdate, gameLeader);
+
+      expect(game.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the result was already synced", { scoresSyncedAt: new Date() }],
+      ["the encounter is not finished", { finished: false }],
+      ["the result is not entered", { enteredOn: undefined }],
+    ])("does not request a push when %s", async (_, overrides) => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult(overrides));
+
+      await resolver.updateGame(playerChange, gameLeader);
+
+      expect(syncQueue.getJob).not.toHaveBeenCalled();
+      expect(syncQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("does not push when the update rolls back", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+      game.update = jest.fn().mockRejectedValue(new Error("DB failure"));
+
+      await expect(resolver.updateGame(playerChange, gameLeader)).rejects.toThrow("DB failure");
+
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(syncQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("returns the saved game when the queue fails after the commit", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(unsyncedResult());
+      syncQueue.add.mockRejectedValue(new Error("redis down"));
+
+      await expect(resolver.updateGame(playerChange, gameLeader)).resolves.toBe(game);
     });
   });
 });

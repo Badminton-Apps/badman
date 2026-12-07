@@ -15,13 +15,21 @@ import { Process, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Job } from "bull";
-import { ConfigType, LoggingAction } from "@badman/utils";
+import { ConfigType, LoggingAction, SubEventTypeEnum } from "@badman/utils";
 import * as Sentry from "@sentry/nestjs";
 import { ToernooiUnreachableError } from "@badman/backend-pupeteer";
 import { startLockRenewal } from "../../utils";
 import { EnterScoresError, EnterScoresErrorCode, EnterScoresPhase } from "./enter-scores.errors";
 import { EncounterFormPageService } from "./encounter-form-page.service";
 import { enterScoresPreflight, isFinalAttempt, isSeasonOpen } from "./guards";
+import {
+  classifyExistingResult,
+  ExistingResultClassification,
+  playedGames,
+  PresentGame,
+} from "./pupeteer";
+
+type PushMode = "fresh" | "completed" | "already_complete";
 
 @Processor({
   name: SyncQueue,
@@ -167,8 +175,8 @@ export class EnterScoresProcessor {
     return encounter;
   }
 
-  private toPushedGames(encounter: EncounterCompetition) {
-    return (encounter.games ?? []).map((game) => ({
+  private toPushedGames(games: Game[]) {
+    return games.map((game) => ({
       order: game.order,
       gameType: game.gameType,
       winner: game.winner,
@@ -242,7 +250,11 @@ export class EnterScoresProcessor {
     this.logger.log("Row validation passed - no error messages found");
   }
 
-  private async enterGamesWithTransaction(encounter: EncounterCompetition): Promise<void> {
+  private async enterGamesWithTransaction(
+    encounter: EncounterCompetition,
+    job: Job<{ encounterId: string }>,
+    games?: Game[]
+  ): Promise<Game[]> {
     const transactionId = await this._transactionManager.transaction();
     const transaction = await this._transactionManager.getTransaction(transactionId);
     if (!transaction) {
@@ -252,15 +264,29 @@ export class EnterScoresProcessor {
       );
     }
     try {
-      await this.formPage.enterGames(encounter, transaction);
+      const entered = games
+        ? await this.formPage.enterGames(encounter, transaction, games)
+        : await this.formPage.enterGames(encounter, transaction);
       await this._transactionManager.commitTransaction(transactionId);
       this.logger.log("enter games transaction committed successfully");
+      return entered;
     } catch (error) {
       this.logger.error(
         "Error during enterGames, rolling back transaction:",
         (error as Error)?.message ?? error
       );
       await this._transactionManager.rollbackTransaction(transactionId);
+      if (
+        error instanceof EnterScoresError &&
+        error.code === EnterScoresErrorCode.GAME_NOT_ENTERED
+      ) {
+        // The cause is in the encounter's data; retrying with backoff cannot fix it.
+        job.discard();
+        throw error;
+      }
+      if (error instanceof EnterScoresError && error.code === EnterScoresErrorCode.ENTER_GAMES) {
+        throw error;
+      }
       throw new EnterScoresError(
         EnterScoresErrorCode.ENTER_GAMES,
         (error as Error)?.message ?? String(error),
@@ -523,40 +549,101 @@ export class EnterScoresProcessor {
     }
   }
 
-  private async assertNoExistingResult(
+  /**
+   * Reads what toernooi.nl already holds and decides how to push. Only an empty form or a result
+   * that is, row by row, Badman's own may be pushed to; anything else is skipped and the job
+   * discarded, because a result entered by a club or the sports commission is never overwritten
+   * (C320 art. 62, confirmed by BV) and retrying cannot change that.
+   */
+  private async classifyExisting(
     encounter: EncounterCompetition,
     job: Job<{ encounterId: string }>
-  ): Promise<void> {
+  ): Promise<Extract<ExistingResultClassification, { kind: "empty" | "matches_badman" }>> {
     const existing = await this.formPage.readExistingResult();
-    if (existing.filledRows.length > 0 || existing.resultEntered) {
-      // Badman may only fill an empty result; one entered by a club or the sports commission
-      // is never overwritten (C320 art. 62, confirmed by BV). Retrying cannot change that.
-      await this.writeAuditLog(LoggingAction.ResultPushSkipped, encounter, job, {
-        reason: "result_present",
-        existing,
-      });
-      job.discard();
-      throw new EnterScoresError(
-        EnterScoresErrorCode.RESULT_ALREADY_PRESENT,
-        `Toernooi.nl already has a result for encounter ${encounter.visualCode} (${existing.filledRows.length} filled games, entered: ${existing.resultEntered ?? "unknown"}); not overwriting`
+    const classification = classifyExistingResult(
+      existing.rows,
+      existing.resultEntered,
+      playedGames(encounter),
+      encounter.home?.type as SubEventTypeEnum | undefined
+    );
+
+    if (classification.kind === "empty" || classification.kind === "matches_badman") {
+      return classification;
+    }
+
+    if (classification.kind === "conflict") {
+      this.logger.warn(
+        `Existing result of encounter ${encounter.visualCode} differs from Badman: ${classification.reason}`
       );
     }
+    await this.writeAuditLog(LoggingAction.ResultPushSkipped, encounter, job, {
+      reason: "result_present",
+      existing: { filledRows: existing.filledRows, resultEntered: existing.resultEntered },
+    });
+    job.discard();
+    throw new EnterScoresError(
+      EnterScoresErrorCode.RESULT_ALREADY_PRESENT,
+      `Toernooi.nl already has a result for encounter ${encounter.visualCode} (${existing.filledRows.length} filled games, entered: ${existing.resultEntered ?? "unknown"}); not overwriting`
+    );
+  }
+
+  /** Stores the row match id of games found on toernooi.nl, as enterGames does for games it enters. */
+  private async recordPresentGames(present: PresentGame[]): Promise<void> {
+    const changed = present.filter(({ game, row }) => game.visualCode !== row.matchId);
+    if (changed.length === 0) return;
+
+    const transactionId = await this._transactionManager.transaction();
+    const transaction = await this._transactionManager.getTransaction(transactionId);
+    if (!transaction) {
+      throw new EnterScoresError(
+        EnterScoresErrorCode.ENTER_GAMES,
+        `Transaction ${transactionId} not found`
+      );
+    }
+    try {
+      for (const { game, row } of changed) {
+        this.logger.log(
+          `Game ${game.id} visualCode ${game.visualCode ?? "unset"} set to ${row.matchId} (already on the form)`
+        );
+        game.visualCode = row.matchId;
+        await game.save({ transaction });
+      }
+      await this._transactionManager.commitTransaction(transactionId);
+    } catch (error) {
+      await this._transactionManager.rollbackTransaction(transactionId);
+      throw new EnterScoresError(
+        EnterScoresErrorCode.ENTER_GAMES,
+        `Could not record the games already on the form: ${(error as Error)?.message ?? error}`,
+        { cause: error }
+      );
+    }
+  }
+
+  private toAlreadyPresent(present: PresentGame[]) {
+    return present
+      .map(({ game, row }) => ({ order: game.order, row: row.header }))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }
 
   private async saveIfAllowed(
     encounter: EncounterCompetition,
     job: Job<{ encounterId: string }>,
-    shouldSave: boolean
+    shouldSave: boolean,
+    push: { mode: PushMode; enteredGames: Game[]; present: PresentGame[] }
   ): Promise<void> {
-    if (shouldSave) {
-      await this.waitForSaveResult();
-      await encounter.update({ scoresSyncedAt: new Date() });
-      await this.writeAuditLog(LoggingAction.ResultPushed, encounter, job, {
-        games: this.toPushedGames(encounter),
-      });
-    } else {
+    if (!shouldSave) {
       this.logger.log("Skipping save button because we are not in production");
+      return;
     }
+    if (push.mode !== "already_complete") {
+      await this.waitForSaveResult();
+    }
+    await encounter.update({ scoresSyncedAt: new Date() });
+    await this.writeAuditLog(LoggingAction.ResultPushed, encounter, job, {
+      mode: push.mode,
+      games: this.toPushedGames(push.enteredGames),
+      alreadyPresent: this.toAlreadyPresent(push.present),
+    });
   }
 
   private async handleFailure(
@@ -569,10 +656,11 @@ export class EnterScoresProcessor {
     const maxAttempts = job.opts?.attempts ?? 1;
     const errorMessage = error instanceof Error ? error.message : String(error);
     const errorCode = error instanceof EnterScoresError ? error.code : undefined;
-    // A skipped push is discarded, so there is no later attempt to report it on.
+    // A skipped or unenterable push is discarded, so there is no later attempt to report it on.
     const finalAttempt =
       errorCode === EnterScoresErrorCode.RESULT_ALREADY_PRESENT ||
       errorCode === EnterScoresErrorCode.SEASON_CLOSED ||
+      errorCode === EnterScoresErrorCode.GAME_NOT_ENTERED ||
       isFinalAttempt(job.attemptsMade, maxAttempts);
 
     Sentry.setTag("processor", "enter-scores");
@@ -728,6 +816,7 @@ export class EnterScoresProcessor {
     this.logger.log("Syncing encounters");
     const encounterId = job.data.encounterId;
     let encounter: EncounterCompetition | null = null;
+    let enteredGames: Game[] = [];
     const devEmailDestination = this.configService.get<string>("DEV_EMAIL_DESTINATION");
     try {
       await this.step("browser_open", () => this.openBrowser(preflight.headless));
@@ -744,13 +833,55 @@ export class EnterScoresProcessor {
         this.signInOrConfirm(preflight.username, preflight.password)
       );
       await this.step("edit_mode", () => this.formPage.enterEditMode(loaded));
-      await this.step("existing_result_check", () => this.assertNoExistingResult(loaded, job));
-      await this.step("clear_fields", () => this.formPage.clearFields());
-      await this.step("enter_games", () => this.enterGamesWithTransaction(loaded));
-      await this.step("optional_fields", () => this.enterOptionalFields(loaded));
+      const existing = await this.step("existing_result_check", async () => {
+        const classification = await this.classifyExisting(loaded, job);
+        if (classification.kind === "matches_badman") {
+          await this.recordPresentGames(classification.present);
+        }
+        return classification;
+      });
+
+      if (existing.kind === "matches_badman" && existing.missing.length === 0) {
+        this.logger.log(
+          `Toernooi.nl already holds the complete result of encounter ${loaded.visualCode}; nothing to enter`
+        );
+        await this.step("save", () =>
+          this.saveIfAllowed(loaded, job, preflight.shouldSave, {
+            mode: "already_complete",
+            enteredGames: [],
+            present: existing.present,
+          })
+        );
+        return;
+      }
+
+      if (existing.kind === "empty") {
+        await this.step("clear_fields", () => this.formPage.clearFields());
+        enteredGames = await this.step("enter_games", () =>
+          this.enterGamesWithTransaction(loaded, job)
+        );
+        await this.step("optional_fields", () => this.enterOptionalFields(loaded));
+      } else {
+        // Completing: nothing on the form is cleared and the header fields already there stay.
+        this.logger.log(
+          `Completing the result of encounter ${loaded.visualCode}: ${existing.missing.length} missing, ${existing.present.length} already present`
+        );
+        const missing = existing.missing;
+        enteredGames = await this.step("enter_games", () =>
+          this.enterGamesWithTransaction(loaded, job, missing)
+        );
+      }
+      const present = existing.kind === "matches_badman" ? existing.present : [];
+
       await this.step("input_validation", () => this.formPage.enableInputValidation());
       await this.step("row_validation", () => this.validateRowMessages());
-      await this.step("save", () => this.saveIfAllowed(loaded, job, preflight.shouldSave));
+      await this.step("save", () =>
+        this.saveIfAllowed(loaded, job, preflight.shouldSave, {
+          mode: existing.kind === "empty" ? "fresh" : "completed",
+          enteredGames,
+          present,
+        })
+      );
       await this.step("notification", () =>
         this.sendNotificationEmail(loaded, devEmailDestination)
       );

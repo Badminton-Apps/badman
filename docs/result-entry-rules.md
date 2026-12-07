@@ -11,7 +11,39 @@ From C320 art. 62 (Competitiereglement Vlaamse en Provinciale competitie), confi
 - The away club has no right to enter results.
 - An encounter without a date has no deadline.
 
-Badman never pushes a result to toernooi.nl when toernooi.nl already has one, or when the season is closed (season `n` stays open until 1 July `n+1`).
+Badman never changes a result that is already on toernooi.nl, and never pushes when the season is closed (season `n` stays open until 1 July `n+1`). It only adds games to a result that is, row by row, its own; see [Pushing to toernooi.nl](#pushing-to-toernooinl).
+
+## Pushing to toernooi.nl
+
+The `EnterScores` job (worker-sync) reads the result form before it types anything. Each game belongs on one row: the row whose header matches its game number (`Game.order`) for the team type, e.g. order 3 of a men's encounter on `HD3`. A row counts as filled when it has a player, a set score or a winner.
+
+| On toernooi.nl | What Badman does | `scoresSyncedAt` | Audit (`system.Logs`) |
+| --- | --- | --- | --- |
+| No filled row and no team result | Clears the form, enters every played game on its own row, the game leader, shuttle and hours, and saves | set | `ResultPushed`, `mode: fresh` |
+| Every filled row equals the Badman game of that row, some played games missing | Enters only the missing games, each on its own empty row, and saves. Clears nothing; existing rows and the header fields (game leader, shuttle, hours) are left as they are | set | `ResultPushed`, `mode: completed` |
+| Every played game already on its own row and equal | Types and saves nothing | set | `ResultPushed`, `mode: already_complete` |
+| Any filled row differs from the Badman game of that row, belongs to a game Badman has not played, or a Badman game sits on another row than its own | Changes nothing; the job fails with `[RESULT_ALREADY_PRESENT]` and is not retried | unchanged | `ResultPushSkipped`, `reason: result_present` |
+| A team result only (no filled game rows), e.g. a forfeit | Same as the row above | unchanged | `ResultPushSkipped`, `reason: result_present` |
+
+A filled row equals a Badman game when all of these hold:
+
+- the players on each side are the same members as in Badman (compared by member id, read from the selected player's name on the form; the order within a pair does not matter). A selected player whose name does not show exactly one of Badman's member ids for that side makes the row different;
+- set scores 1 to 3 are identical; an empty set on the form equals an empty or 0-0 set in Badman;
+- only when neither the row nor the Badman game has a set score (walkover-type result): the winner is the same.
+
+Comparison is strictly row by row. A game on another row than its own is a difference, even if it is otherwise identical; such encounters are completed by hand.
+
+For games found already present, Badman stores the row's match id in `Game.visualCode`, as it does for games it enters.
+
+`ResultPushed` meta:
+
+| Key | Content |
+| --- | --- |
+| `mode` | `fresh`, `completed` or `already_complete` |
+| `games` | Only the games entered by this push: `{ order, gameType, winner, sets }` |
+| `alreadyPresent` | Badman games found on their own row before the push: `{ order, row }` (row header) |
+
+The full result of a push is `games` plus `alreadyPresent`. Code: `apps/worker/sync/src/app/processors/enter-scores/` (`enter-scores.processor.ts`, `pupeteer/classifyExistingResult.ts`).
 
 ## Who may call what
 
@@ -19,8 +51,12 @@ Badman never pushes a result to toernooi.nl when toernooi.nl already has one, or
 | --- | --- | --- | --- |
 | `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`) | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
 | `createGame`, `updateGame` | `change-any:encounter` | game leader | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
+| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
 
-`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader.
+Existing rights are evaluated first; the period only applies to a game leader who has no other right on that team. For an encounter without a date the period never opens: the game leader is refused with `ENCOUNTER_NOT_STARTED` (`startsAt: null`).
+
+`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader within `date` to `date + 36h`.
 
 Code:
 
@@ -35,3 +71,9 @@ Code:
 | `RESULT_EDIT_WINDOW_CLOSED` | A game leader or home club changes the result more than 36 hours after the planned start | `{ code, encounterId: string, deadline: string (ISO 8601) }` |
 
 Clients should tell the user to contact the sports commission.
+
+`RESULT_EDIT_WINDOW_CLOSED` is also returned to a game leader who saves an assembly or sets a temporary captain more than 36 hours after the planned start (same payload).
+
+| Code | When | `extensions` |
+| --- | --- | --- |
+| `ENCOUNTER_NOT_STARTED` | A game leader saves an assembly or sets a temporary captain before the planned start, or the encounter has no date | `{ code, encounterId: string, startsAt: string (ISO 8601) or null }` |

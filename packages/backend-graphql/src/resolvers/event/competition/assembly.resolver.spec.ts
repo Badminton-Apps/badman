@@ -5,6 +5,7 @@ import { AssemblyValidationService } from "@badman/backend-assembly";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { AssemblyResolver } from "./assembly.resolver";
+import { ErrorCode } from "../../../utils/error-codes";
 
 describe("AssemblyResolver", () => {
   let resolver: AssemblyResolver;
@@ -131,6 +132,138 @@ describe("AssemblyResolver", () => {
 
       await expect(resolver.createAssembly(user, input)).resolves.toBe(newAssembly);
       expect(user.hasAnyPermission).not.toHaveBeenCalled();
+    });
+
+    describe("game leader", () => {
+      const date = new Date("2026-10-24T18:00:00Z");
+      const HOUR = 60 * 60 * 1000;
+      const awayInput = { encounterId: "enc-uuid", teamId: "away-team-uuid" } as any;
+
+      beforeEach(() => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+          id: "enc-uuid",
+          date,
+          gameLeaderId: "leader-uuid",
+          homeTeamId: "t-uuid",
+          awayTeamId: "away-team-uuid",
+        } as unknown as EncounterCompetition);
+        jest.spyOn(Team, "findByPk").mockImplementation((async (id: string) => ({
+          id,
+          clubId: `club-of-${id}`,
+          captainId: `captain-of-${id}`,
+        })) as never);
+      });
+
+      afterEach(() => jest.useRealTimers());
+
+      it.each([
+        ["home", input],
+        ["away", awayInput],
+      ])("saves the %s assembly inside the period", async (_side, assemblyInput) => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(
+          resolver.createAssembly(buildUser("leader-uuid", false), assemblyInput)
+        ).resolves.toBe(saved);
+      });
+
+      it.each([
+        ["at the planned start", 0],
+        ["at start + 36h", 36 * HOUR],
+      ])("is allowed %s", async (_label, offset) => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + offset) });
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(buildUser("leader-uuid", false), input)).resolves.toBe(
+          saved
+        );
+      });
+
+      it("refuses before the start with ENCOUNTER_NOT_STARTED and logs the refusal", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() - 1000) });
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(
+          resolver.createAssembly(buildUser("leader-uuid", false), awayInput)
+        ).rejects.toMatchObject({
+          extensions: {
+            code: ErrorCode.ENCOUNTER_NOT_STARTED,
+            encounterId: "enc-uuid",
+            startsAt: "2026-10-24T18:00:00.000Z",
+          },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("enc-uuid"));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("away-team-uuid"));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_NOT_STARTED));
+      });
+
+      it("refuses after 36 hours with RESULT_EDIT_WINDOW_CLOSED and logs the refusal", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + 36 * HOUR + 1) });
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(
+          resolver.createAssembly(buildUser("leader-uuid", false), input)
+        ).rejects.toMatchObject({
+          extensions: {
+            code: ErrorCode.RESULT_EDIT_WINDOW_CLOSED,
+            encounterId: "enc-uuid",
+            deadline: "2026-10-26T06:00:00.000Z",
+          },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining(ErrorCode.RESULT_EDIT_WINDOW_CLOSED)
+        );
+      });
+
+      it("gives UnauthorizedException to the game leader of another encounter", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(
+          resolver.createAssembly(buildUser("leader-of-other-encounter", false), input)
+        ).rejects.toThrow(UnauthorizedException);
+        expect(findOrCreate).not.toHaveBeenCalled();
+      });
+
+      it("gives UnauthorizedException to a game leader who was replaced", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+
+        await expect(
+          resolver.createAssembly(buildUser("old-leader-uuid", false), input)
+        ).rejects.toThrow(UnauthorizedException);
+      });
+
+      it("does not limit a game leader who is also the team captain", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() - 10 * HOUR) });
+        jest.spyOn(Team, "findByPk").mockResolvedValue({
+          id: "t-uuid",
+          clubId: "club-uuid",
+          captainId: "leader-uuid",
+        } as unknown as Team);
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(buildUser("leader-uuid", false), input)).resolves.toBe(
+          saved
+        );
+      });
+
+      it("does not limit a game leader holding a claim", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + 100 * HOUR) });
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(buildUser("leader-uuid", true), input)).resolves.toBe(
+          saved
+        );
+      });
     });
 
     it("throws Error when assembly input is null", async () => {

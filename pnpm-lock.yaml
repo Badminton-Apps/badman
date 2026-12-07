@@ -433,9 +433,21 @@ importers:
       '@badman/backend-enrollment':
         specifier: workspace:*
         version: link:../../packages/backend-competition/enrollment
+      '@badman/backend-pupeteer':
+        specifier: workspace:*
+        version: link:../../packages/backend-pupeteer
+      '@badman/backend-queue':
+        specifier: workspace:*
+        version: link:../../packages/backend-queue
+      '@badman/backend-visual':
+        specifier: workspace:*
+        version: link:../../packages/backend-visual
       '@badman/utils':
         specifier: workspace:*
         version: link:../../packages/utils
+      '@nestjs/bull':
+        specifier: ^11.0.0
+        version: 11.0.4(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.1.26)(bull@4.16.5)
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -445,6 +457,9 @@ importers:
       '@nestjs/core':
         specifier: ^11.0.0
         version: 11.1.26(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/microservices@11.1.26)(@nestjs/platform-express@11.1.26)(@nestjs/websockets@11.1.26)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      bull:
+        specifier: ^4.16.5
+        version: 4.16.5
       moment:
         specifier: ^2.30.1
         version: 2.30.1
