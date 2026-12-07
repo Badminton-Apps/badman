@@ -42,6 +42,15 @@ export const configSchema = Joi.object({
   DB_CACHE: Joi.boolean().default(false),
   DB_LOGGING: Joi.boolean().optional(),
   DB_SLOW_QUERY_MS: Joi.number().integer().min(0).optional(),
+  // Connection pool per process (BAD-413). The sum over all services must stay
+  // below the server's max_connections; per-service values are in
+  // specs/040-s2-slow-queries/plan.md.
+  // A blank value means the default. Times below a second are refused: the pool
+  // treats 0 as "use 30 s".
+  DB_POOL_MAX: Joi.number().integer().min(1).empty("").optional(),
+  DB_POOL_MIN: Joi.number().integer().min(0).empty("").optional(),
+  DB_POOL_IDLE_MS: Joi.number().integer().min(1000).empty("").optional(),
+  DB_POOL_ACQUIRE_MS: Joi.number().integer().min(1000).empty("").optional(),
   ENTER_SCORES_ENABLED: Joi.boolean().optional(),
   HANG_BEFORE_BROWSER_CLEANUP: Joi.boolean().optional(),
   VISUAL_SYNC_ENABLED: Joi.boolean().optional(),
@@ -218,6 +227,10 @@ export type ConfigType = {
   DB_CACHE: boolean;
   DB_LOGGING?: boolean;
   DB_SLOW_QUERY_MS?: number;
+  DB_POOL_MAX?: number;
+  DB_POOL_MIN?: number;
+  DB_POOL_IDLE_MS?: number;
+  DB_POOL_ACQUIRE_MS?: number;
   REDIS_DATABASE?: number;
   REDIS_HOST?: string;
   REDIS_PORT?: number;

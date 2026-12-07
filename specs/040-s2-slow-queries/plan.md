@@ -84,14 +84,16 @@ packages/backend-ranking/, packages/backend-belgium/  # E2–E4
 
 Each service runs one instance on Render. During a deploy the old and the new instance overlap for a moment, so the pools must fit twice. Budget: `max_connections = 100`, minus 3 reserved for superusers and about 15 for migrations, admin tools and headroom.
 
-| Service | `max` | `min` | `idle` |
-| --- | --- | --- | --- |
-| API | 15 | 2 | 60 s |
-| Sync worker | 10 | 0 | 60 s |
-| Ranking worker | 5 | 0 | 60 s |
-| Places worker | 5 | 0 | 60 s |
-| Points worker | 5 | 0 | 60 s |
-| **Total** | **40** (80 during a deploy overlap) | | |
+| Service | `max` | `min` | `idle` | Render environment |
+| --- | --- | --- | --- | --- |
+| API | 15 | 2 | 60 s | `DB_POOL_MAX=15`, `DB_POOL_MIN=2` |
+| Sync worker | 10 | 0 | 60 s | `DB_POOL_MAX=10` |
+| Ranking worker | 5 | 0 | 60 s | none (defaults) |
+| Places worker | 5 | 0 | 60 s | none (defaults) |
+| Points worker | 5 | 0 | 60 s | none (defaults) |
+| **Total** | **40** (80 during a deploy overlap) | | | |
+
+The defaults in code are max 5, min 0, idle 60 s and acquire 60 s (`DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_IDLE_MS`, `DB_POOL_ACQUIRE_MS`). A service without settings keeps Sequelize's maximum of 5, so it cannot exhaust the server.
 
 That leaves about 2 connections to spare during an overlap (100 − 3 − 15 = 82). The margin is small on purpose: the pools rarely fill up, and an overlap lasts seconds. A second instance of any service, or a new worker, needs this table recalculated first.
 

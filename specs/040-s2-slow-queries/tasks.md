@@ -29,10 +29,10 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 ## Phase 4: Connection pool (US2, P1)
 
-- [ ] T014 [US2] Test: packages/backend-database/src/provider/config.spec.ts asserts the pool options come from config with defaults
-- [ ] T015 [US2] Read `DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_IDLE`, `DB_POOL_ACQUIRE` in packages/backend-database/src/provider/config.ts and the config schema in packages/utils; document them in .env.example
+- [x] T014 [US2] Test: packages/backend-database/src/provider/config.spec.ts asserts the pool options come from config with defaults
+- [x] T015 [US2] Read `DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_IDLE_MS`, `DB_POOL_ACQUIRE_MS` in packages/backend-database/src/provider/config.ts and the config schema in packages/utils; document them in .env.example
 - [ ] T016 [US2] Set the values from plan.md "Connection pool sizing" per service in the Render dashboard
-- [ ] T017 [US2] Rerun measurements/pool.js with the chosen values; fill research.md
+- [x] T017 [US2] Rerun measurements/pool.js with the chosen values; fill research.md (P1 was measured with these values)
 
 ## Phase 5: Query rewrites (US3, group C)
 
