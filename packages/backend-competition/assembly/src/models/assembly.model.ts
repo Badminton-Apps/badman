@@ -10,7 +10,7 @@ import {
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
-import { SubEventTypeEnum } from "@badman/utils";
+import { CalendarDate, DisciplineLevels, SubEventTypeEnum } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType } from "@nestjs/graphql";
 import { AssemblyValidationError } from "./error.model";
 
@@ -117,4 +117,13 @@ export class AssemblyValidationData {
   double4?: [Player, Player];
   subtitudes?: Player[];
   system?: RankingSystem;
+
+  /**
+   * Per player, the levels on the playing date of the encounter, which order
+   * the players (BAD-407, A4). Who may play follows the May levels instead,
+   * `rankingPlaces[0]` on each player.
+   */
+  orderLevels?: Map<string, DisciplineLevels>;
+  /** The date `orderLevels` were looked up for. */
+  orderRankingDate?: CalendarDate;
 }

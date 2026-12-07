@@ -7,18 +7,15 @@ import {
   connectRankingLookupDb,
   createRankingLookupFixture,
 } from "@badman/backend-database";
-import { CalendarRange, lineUpRankingWindow } from "@badman/utils";
 import { Sequelize } from "sequelize-typescript";
 import { AssemblyExportService } from "./export/export.service";
 import { AssemblyValidationService } from "./validate/assembly.service";
 
 /**
  * Integration test (BAD-409): pins which ranking place the line-up export and
- * the line-up check use today, against the dev Postgres.
- * - Export: the enrollment ranking, the newest update publication of the
- *   system at or before 7 May (BAD-401).
- * - Check: newest update publication of the system within the month set on
- *   the event (in practice May of the season year).
+ * the line-up check use, against the dev Postgres. Both use the enrollment
+ * ranking, the newest update publication of the system at or before 7 May
+ * (BAD-401, BAD-407).
  *
  * Opt-in: RUN_INTEGRATION_TESTS=1 with the docker dev database running.
  */
@@ -75,13 +72,8 @@ describeOrSkip("line-up ranking lookups (integration)", () => {
   });
 
   describe("line-up check (AssemblyValidationService)", () => {
-    // The window fetchData derives from usedRankingUnit "months" / amount 4: May.
-    const window = lineUpRankingWindow({
-      season: RANKING_LOOKUP_SEASON,
-      usedRankingUnit: "months",
-      usedRankingAmount: 4,
-    });
-
+    // Who may play: the May ranking, the same enrollment ranking as the export
+    // (BAD-407, A4).
     const checkFor = async (system: RankingSystem, playerIds: string[]) => {
       const service = new AssemblyValidationService();
       const players = await (
@@ -89,26 +81,26 @@ describeOrSkip("line-up ranking lookups (integration)", () => {
           batchFetchPlayersWithCache: (
             ids: string[],
             system: RankingSystem,
-            window: CalendarRange
+            season: number
           ) => Promise<Player[]>;
         }
-      ).batchFetchPlayersWithCache(playerIds, system, window);
+      ).batchFetchPlayersWithCache(playerIds, system, RANKING_LOOKUP_SEASON);
       return new Map(players.map((p) => [p.id, p.rankingPlaces?.[0]?.single]));
     };
 
-    it("uses the newest update publication in May, not the June ones", async () => {
-      // 25 May (10), after the 7 May enrollment cutoff (6) and before June (8).
+    it("uses the enrollment ranking, not a later May or June publication", async () => {
+      // 7 May (6), not 25 May (10) or June (8).
       const singles = await checkFor(fixture.systemA, [fixture.exact.id]);
-      expect(singles.get(fixture.exact.id)).toBe(10);
+      expect(singles.get(fixture.exact.id)).toBe(6);
     });
 
-    it("returns no place for players without an update publication in May", async () => {
+    it("takes the same places as the export", async () => {
       const singles = await checkFor(fixture.systemA, [
         fixture.twoSystems.id,
         fixture.weeklyOnly.id,
         fixture.noPlace.id,
       ]);
-      expect(singles.get(fixture.twoSystems.id)).toBeUndefined();
+      expect(singles.get(fixture.twoSystems.id)).toBe(8);
       expect(singles.get(fixture.weeklyOnly.id)).toBeUndefined();
       expect(singles.get(fixture.noPlace.id)).toBeUndefined();
     });

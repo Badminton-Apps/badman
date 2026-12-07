@@ -1,4 +1,4 @@
-import { assertSeason, CalendarDate, CalendarRange, calendarDate, Season } from "./calendar";
+import { assertSeason, CalendarDate, calendarDate, Season, toCalendarDate } from "./calendar";
 
 /**
  * Ranking reference dates, one named function per concept (spec 039, US3).
@@ -20,40 +20,19 @@ export function enrollmentRankingDate(season: Season): CalendarDate {
   return calendarDate(season, 5, 7);
 }
 
-/** The event fields the line-up window is configured with. */
-export interface LineUpRankingSetting {
-  season: Season;
-  usedRankingUnit?: "months" | "weeks" | "days";
-  usedRankingAmount?: number;
-}
-
 /**
- * The calendar month whose newest update publication the line-up check uses,
- * from the event's `usedRankingUnit` / `usedRankingAmount` in the season year.
- * `months` / 4 is May (moment counts months from 0), the setting every event in
- * production uses.
+ * The reference date of the ranking that orders a line-up's players: the
+ * playing date of the encounter (C320 art. 51§2, 55§1). Badminton Vlaanderen
+ * (BAD-407, A4): the ranking on the playing date counts, also when the
+ * encounter is validated later and a player has gone up since. Any
+ * publication counts, not only an evaluation. Without an encounter, today.
  *
- * Current behaviour, no regulation. Only `months` is supported: no event uses
- * `weeks` or `days` (research R7), whose moment semantics depended on today's
- * date. Throws when the setting is missing or uses another unit.
+ * Who may play in a team at all (not too strong for the division) follows the
+ * May ranking, `enrollmentRankingDate`.
  */
-export function lineUpRankingWindow(event: LineUpRankingSetting): CalendarRange {
-  const { season, usedRankingUnit, usedRankingAmount } = event;
-  if (!usedRankingUnit || !usedRankingAmount) {
-    throw new Error("EventCompetition usedRankingUnit is not set");
-  }
-  if (usedRankingUnit !== "months") {
-    throw new Error(
-      `EventCompetition usedRankingUnit "${usedRankingUnit}" is not supported, use "months"`
-    );
-  }
-  assertSeason(season);
-
-  // Date.UTC rolls months past December into the next year, as moment did.
-  const first = new Date(Date.UTC(season, usedRankingAmount, 1));
-  const last = new Date(Date.UTC(season, usedRankingAmount + 1, 0));
-  return {
-    from: calendarDate(first.getUTCFullYear(), first.getUTCMonth() + 1, 1),
-    to: calendarDate(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate()),
-  };
+export function lineUpOrderRankingDate(
+  encounterDate?: Date | string | null,
+  now: Date = new Date()
+): CalendarDate {
+  return toCalendarDate(encounterDate ? new Date(encounterDate) : now);
 }
