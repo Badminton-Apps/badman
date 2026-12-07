@@ -67,7 +67,7 @@ specs/039-s3-season-ranking-groundwork/
 ```text
 packages/utils/src/lib/season/            # US1 + US3 reference dates (new)
 ├── calendar.ts                           # CalendarDate, toCalendarDate, storedInstant, brusselsDayRange
-├── season.ts                             # enrollmentSeason, competitionSeasonWindow, seasonHalf, membership…, score-entry, nextSeason, twizzitExportWindow
+├── season.ts                             # enrollmentSeason, competitionSeasonWindow, seasonHalf, membership…, score-entry, encounterSeason (BAD-397)
 ├── ranking-dates.ts                      # enrollmentRankingDate, encounterRankingDate, lineUpRankingWindow
 ├── index.ts
 └── *.spec.ts                             # run in Europe/Brussels and UTC

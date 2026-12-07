@@ -29,12 +29,12 @@ export type SeasonHalf = "first" | "second";
  * 30 April 2027 → 2026, 1 May 2027 → 2027. Defaults to the current moment.
  *
  * Practical rule, no regulation: teams enroll in May for the season that
- * starts in September (enrollment deadline C320 art. 21§1).
+ * starts in September (enrollment deadline C320 art. 21§1). Badminton
+ * Vlaanderen (BAD-397): enrollment opens at the earliest on 1 May, after the
+ * last encounters of 30 April.
  *
- * Not the season of an encounter: an encounter that moves to May still
- * belongs to the season that ended in April (Badminton Vlaanderen, BAD-397).
- * Callers that apply this to encounter dates today are pinned in tests and
- * move to an encounter rule in BAD-397.
+ * Not the season of an encounter, which can still be played in May: use
+ * `encounterSeason` for that.
  */
 export function enrollmentSeason(
   at: Date | CalendarDate = new Date(),
@@ -42,6 +42,44 @@ export function enrollmentSeason(
 ): Season {
   const { year, month } = parseCalendarDate(resolveCalendarDate(at, timeZone));
   return month >= 5 ? year : year - 1;
+}
+
+/**
+ * The season an encounter played at `at` belongs to: it switches on 1 July.
+ * 20 May 2027 → 2026, 30 June 2027 → 2026, 1 July 2027 → 2027,
+ * 31 August 2026 → 2026. Defaults to the current moment.
+ *
+ * The competition runs from 1 September to 30 April (C320 art. 1§2), but
+ * Badminton Vlaanderen (BAD-397) counts an encounter that exceptionally moves
+ * to May for the season that ended in April, and one played on 31 August for
+ * the season that starts in September. The switch on 1 July lies between
+ * those: it is the day results of the old season can no longer be pushed
+ * (`isScoreEntrySeasonOpen`) and the day transfers and loans take effect
+ * (C925, C950).
+ */
+export function encounterSeason(
+  at: Date | CalendarDate = new Date(),
+  timeZone: string = BRUSSELS_TIME_ZONE
+): Season {
+  const { year, month } = parseCalendarDate(resolveCalendarDate(at, timeZone));
+  return month >= 7 ? year : year - 1;
+}
+
+/**
+ * The instants whose `encounterSeason` is `season`: 1 July `season` 00:00 up
+ * to and including 30 June `season + 1` 23:59:59.999, Brussels time.
+ *
+ * Badminton Vlaanderen (BAD-397), see `encounterSeason`. The bounds are
+ * midnight in Brussels, the same day boundary `encounterSeason` reads (research
+ * R3), see `storedInstant`.
+ */
+export function encounterSeasonWindow(season: Season): InstantRange {
+  assertSeason(season);
+  const nextStart = storedInstant(calendarDate(season + 1, 7, 1));
+  return {
+    start: storedInstant(calendarDate(season, 7, 1)),
+    end: new Date(nextStart.getTime() - 1),
+  };
 }
 
 /**
@@ -76,8 +114,10 @@ export function isInCompetitionSeason(
  * calendar year = season + 1 → "second", any other year → null.
  *
  * C320 art. 20§3 and 26§5 (first half September–December, second half
- * January–April). The split by calendar year is a practical rule: it also puts
- * May and June encounters in the second half, as Badman does today.
+ * January–April). Badminton Vlaanderen (BAD-397): 1 January is the first day
+ * of the second half, and the date the encounter is actually played decides
+ * its half. The split by calendar year also puts exceptional May encounters in
+ * the second half and one on 31 August in the first half.
  */
 export function seasonHalf(
   at: Date | CalendarDate,
@@ -156,7 +196,8 @@ export function isScoreEntrySeasonOpen(
 
 /**
  * The oldest season whose results can still be entered at `at`: switches on
- * 1 July.
+ * 1 July, the same day as `encounterSeason`, so a season stays open for
+ * results as long as encounters belong to it.
  *
  * Practical rule, no regulation (see `isScoreEntrySeasonOpen`).
  */
@@ -164,36 +205,5 @@ export function oldestOpenScoreEntrySeason(
   at: Date | CalendarDate,
   timeZone: string = BRUSSELS_TIME_ZONE
 ): Season {
-  const { year, month } = parseCalendarDate(resolveCalendarDate(at, timeZone));
-  return month >= 7 ? year : year - 1;
-}
-
-/**
- * The "next" season: switches on 1 October. 30 September 2026 → 2026,
- * 1 October 2026 → 2027. Defaults to the current moment.
- *
- * Practical rule, no regulation. Kept from `getNextSeason`; whether it is still
- * needed is not decided (spec 039 assumptions).
- */
-export function nextSeason(
-  at: Date | CalendarDate = new Date(),
-  timeZone: string = BRUSSELS_TIME_ZONE
-): Season {
-  const { year, month } = parseCalendarDate(resolveCalendarDate(at, timeZone));
-  return month >= 10 ? year + 1 : year;
-}
-
-/**
- * The encounters the Twizzit export sends for a season: 1 September `season`
- * 00:00 up to and including 1 September `season + 1` 00:00, Brussels time.
- *
- * Practical rule for the Twizzit export, no regulation. Midnight in Brussels is
- * today's value (research R3), see `storedInstant`.
- */
-export function twizzitExportWindow(season: Season): InstantRange {
-  assertSeason(season);
-  return {
-    start: storedInstant(calendarDate(season, 9, 1)),
-    end: storedInstant(calendarDate(season + 1, 9, 1)),
-  };
+  return encounterSeason(at, timeZone);
 }

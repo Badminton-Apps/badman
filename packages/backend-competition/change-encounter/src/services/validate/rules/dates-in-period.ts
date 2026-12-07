@@ -8,7 +8,7 @@ import { Rule } from "./_rule.base";
 import {
   CalendarRange,
   competitionSeasonWindow,
-  enrollmentSeason,
+  encounterSeason,
   isInCompetitionSeason,
 } from "@badman/utils";
 import { format, getYear, isBefore, isSameDay, parseISO, startOfDay } from "date-fns";
@@ -34,7 +34,7 @@ export class DatePeriodRule extends Rule {
     const warnings = [] as EncounterValidationError<DatePeriodRuleParams>[];
     const valid = true;
     const { suggestedDates, encounter, season } = changeEncounter;
-    const effectiveSeason = season || enrollmentSeason();
+    const effectiveSeason = season || encounterSeason();
     const period = competitionSeasonWindow(effectiveSeason);
 
     const err = this.isBetween(encounter.date, effectiveSeason, period, encounter.id);
