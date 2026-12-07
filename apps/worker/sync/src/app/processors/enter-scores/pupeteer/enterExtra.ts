@@ -153,8 +153,10 @@ export async function enableInputValidation(
     // Click in the input field to focus it and trigger validation
     await lastElement.click();
 
-    // Optionally, click outside to blur the field and trigger validation events
-    await page.click("body", { offset: { x: 0, y: 0 } });
+    // Blur the field to trigger the validation events. Never click a screen position for this:
+    // the page's top-left corner is the toernooi.nl logo, which leaves the form unsaved
+    // whenever the page is not scrolled down (e.g. when only some games were entered).
+    await page.evaluate((el) => (el as HTMLElement).blur(), lastElement);
 
     logger?.debug(`Input validation enabled using field: ${elementId}`);
   } catch (error) {
