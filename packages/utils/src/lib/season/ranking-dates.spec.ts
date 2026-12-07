@@ -1,5 +1,5 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
-import { enrollmentRankingDate, lineUpRankingWindow } from "./ranking-dates";
+import { enrollmentRankingDate, lineUpOrderRankingDate } from "./ranking-dates";
 
 // Runs in Europe/Brussels (the default) and again in UTC: every result must be the same.
 describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
@@ -20,61 +20,27 @@ describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
     });
   });
 
-  describe("lineUpRankingWindow (calendar month from the event's line-up setting)", () => {
-    it.each([
-      [1, { from: "2026-02-01", to: "2026-02-28" }],
-      [4, { from: "2026-05-01", to: "2026-05-31" }],
-      [11, { from: "2026-12-01", to: "2026-12-31" }],
-    ])("months / %i of season 2026", (amount, expected) => {
-      expect(
-        lineUpRankingWindow({ season: 2026, usedRankingUnit: "months", usedRankingAmount: amount })
-      ).toEqual(expected);
+  describe("lineUpOrderRankingDate (the playing date of the encounter, BAD-407)", () => {
+    it("returns the Brussels calendar date of the encounter", () => {
+      // 20:00 Brussels on 14 November, 19:00 UTC.
+      expect(lineUpOrderRankingDate(new Date("2026-11-14T19:00:00.000Z"))).toBe("2026-11-14");
+      // 00:30 Brussels on 15 November is still 14 November in UTC.
+      expect(lineUpOrderRankingDate(new Date("2026-11-14T23:30:00.000Z"))).toBe("2026-11-15");
+      expect(lineUpOrderRankingDate("2027-03-06T14:00:00.000Z")).toBe("2027-03-06");
     });
 
-    it("handles February of a leap year", () => {
-      expect(
-        lineUpRankingWindow({ season: 2028, usedRankingUnit: "months", usedRankingAmount: 1 })
-      ).toEqual({
-        from: "2028-02-01",
-        to: "2028-02-29",
-      });
-    });
-
-    it("rolls over into the next year like moment does", () => {
-      expect(
-        lineUpRankingWindow({ season: 2026, usedRankingUnit: "months", usedRankingAmount: 12 })
-      ).toEqual({
-        from: "2027-01-01",
-        to: "2027-01-31",
-      });
-    });
-
-    it("gives the same months window whatever day it is today", () => {
-      const event = { season: 2026, usedRankingUnit: "months" as const, usedRankingAmount: 4 };
-      const expected = { from: "2026-05-01", to: "2026-05-31" };
-
-      jest.useFakeTimers().setSystemTime(new Date("2027-01-31T23:00:00.000Z"));
-      expect(lineUpRankingWindow(event)).toEqual(expected);
-
-      jest.setSystemTime(new Date("2028-02-29T12:00:00.000Z"));
-      expect(lineUpRankingWindow(event)).toEqual(expected);
-    });
-
-    it.each(["weeks", "days"] as const)("rejects the unused unit %s (research R7)", (unit) => {
-      expect(() =>
-        lineUpRankingWindow({ season: 2026, usedRankingUnit: unit, usedRankingAmount: 4 })
-      ).toThrow(`EventCompetition usedRankingUnit "${unit}" is not supported, use "months"`);
-    });
-
-    it.each([
-      [{ season: 2026 }],
-      [{ season: 2026, usedRankingUnit: "months" as const }],
-      [{ season: 2026, usedRankingAmount: 4 }],
-      [{ season: 2026, usedRankingUnit: "months" as const, usedRankingAmount: 0 }],
-    ])("throws when the setting is missing: %p", (event) => {
-      expect(() => lineUpRankingWindow(event)).toThrow(
-        "EventCompetition usedRankingUnit is not set"
+    it("keeps the playing date when the line-up is checked later", () => {
+      const played = new Date("2026-11-14T19:00:00.000Z");
+      expect(lineUpOrderRankingDate(played, new Date("2027-01-10T10:00:00.000Z"))).toBe(
+        "2026-11-14"
       );
+    });
+
+    it("uses today without an encounter", () => {
+      expect(lineUpOrderRankingDate(undefined, new Date("2026-12-07T23:30:00.000Z"))).toBe(
+        "2026-12-08"
+      );
+      expect(lineUpOrderRankingDate(null, new Date("2026-12-07T10:00:00.000Z"))).toBe("2026-12-07");
     });
   });
 });
