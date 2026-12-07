@@ -229,8 +229,17 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
       expect(end.toISOString()).toBe("2027-06-30T21:59:59.999Z");
     });
 
-    it("checks membership at 1 July 00:00 Brussels time", () => {
-      expect(membershipCheckInstant(2026).toISOString()).toBe("2026-06-30T22:00:00.000Z");
+    it("checks membership at midday on 1 July, Brussels time", () => {
+      expect(membershipCheckInstant(2026).toISOString()).toBe("2026-07-01T10:00:00.000Z");
+    });
+
+    it("counts a membership that starts on 1 July and not one that ends on 30 June, stored either way", () => {
+      const at = membershipCheckInstant(2026);
+      // Midnight in Brussels (the convention) and midnight UTC (older rows).
+      expect(new Date("2026-06-30T22:00:00.000Z") <= at).toBe(true);
+      expect(new Date("2026-07-01T00:00:00.000Z") <= at).toBe(true);
+      expect(new Date("2026-06-30T21:59:59.999Z") < at).toBe(true);
+      expect(new Date("2026-06-30T23:59:59.999Z") < at).toBe(true);
     });
 
     it("places 30 June in the previous season and 1 July in the new one", () => {

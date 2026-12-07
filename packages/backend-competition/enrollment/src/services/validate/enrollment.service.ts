@@ -55,8 +55,6 @@ export class EnrollmentValidationService {
     systemId,
     teams,
     season,
-    loans,
-    transfers,
   }: EnrollmentInput): Promise<EnrollmentValidationData> {
     const system = systemId
       ? await RankingSystem.findByPk(systemId)
@@ -282,8 +280,6 @@ export class EnrollmentValidationService {
     return {
       club,
       season,
-      loans: loans ?? [],
-      transfers: transfers ?? [],
       teams: skeletons.map((sk) => {
         const baseRes = resultsByKey.get(`${sk.teamId}:base`);
         const teamRes = resultsByKey.get(`${sk.teamId}:team`);
@@ -503,8 +499,6 @@ class EnrollmentInput {
   teams?: EnrollmentInputTeam[];
   systemId?: string;
   season?: number;
-  loans?: string[];
-  transfers?: string[];
 }
 
 class EnrollmentInputTeam extends PartialType(

@@ -125,40 +125,50 @@ describe("enrollment validation season handling (characterization)", () => {
     const NONE = "all.v1.entryTeamDrawer.validation.errors.player-club-none";
     const OTHER = "all.v1.entryTeamDrawer.validation.errors.player-club";
 
-    it("accepts a membership that starts exactly on 1 July 00:00", async () => {
+    // Changed on purpose in BAD-400: checked at midday on 1 July instead of
+    // midnight, so memberships stored at midnight UTC count on the same days.
+    it("accepts a membership that starts on 1 July 00:00", async () => {
       expect(await validateWith([membership("club-1", "2026-07-01T00:00:00.000+02:00")])).toEqual(
         []
       );
     });
 
-    it("rejects a membership that starts 1 ms after 1 July 00:00", async () => {
-      expect(await validateWith([membership("club-1", "2026-07-01T00:00:00.001+02:00")])).toEqual([
+    it("accepts a membership that starts exactly on 1 July 12:00", async () => {
+      expect(await validateWith([membership("club-1", "2026-07-01T12:00:00.000+02:00")])).toEqual(
+        []
+      );
+    });
+
+    it("rejects a membership that starts 1 ms after 1 July 12:00", async () => {
+      expect(await validateWith([membership("club-1", "2026-07-01T12:00:00.001+02:00")])).toEqual([
         NONE,
       ]);
     });
 
-    it("rejects a membership that ends exactly on 1 July 00:00", async () => {
+    it("rejects a membership that ends exactly on 1 July 12:00", async () => {
       expect(
         await validateWith([
-          membership("club-1", "2020-07-01T00:00:00.000Z", "2026-07-01T00:00:00.000+02:00"),
+          membership("club-1", "2020-07-01T00:00:00.000Z", "2026-07-01T12:00:00.000+02:00"),
         ])
       ).toEqual([NONE]);
     });
 
-    it("accepts a membership that ends 1 ms after 1 July 00:00", async () => {
+    it("accepts a membership that ends 1 ms after 1 July 12:00", async () => {
       expect(
         await validateWith([
-          membership("club-1", "2020-07-01T00:00:00.000Z", "2026-07-01T00:00:00.001+02:00"),
+          membership("club-1", "2020-07-01T00:00:00.000Z", "2026-07-01T12:00:00.001+02:00"),
         ])
       ).toEqual([]);
     });
 
-    it("counts an unconfirmed membership", async () => {
+    // Changed on purpose in BAD-400: only memberships Badminton Vlaanderen
+    // confirmed count (player-club.rule.spec.ts).
+    it("does not count an unconfirmed membership", async () => {
       expect(
         await validateWith([
           membership("club-1", "2026-07-01T00:00:00.000+02:00", undefined, false),
         ])
-      ).toEqual([]);
+      ).toEqual([NONE]);
     });
 
     it("reports the other club when the player is only active elsewhere", async () => {
@@ -167,10 +177,12 @@ describe("enrollment validation season handling (characterization)", () => {
       ]);
     });
 
-    it("accepts a player active elsewhere who is listed as a loan or transfer", async () => {
+    // Changed on purpose in BAD-400: a loan or transfer the club enters itself
+    // no longer counts, only Badminton Vlaanderen's list does.
+    it("does not accept a player active elsewhere whom the club lists as a loan or transfer", async () => {
       const elsewhere = [membership("club-2", "2020-07-01T00:00:00.000Z")];
-      expect(await validateWith(elsewhere, { loans: ["player-1"] })).toEqual([]);
-      expect(await validateWith(elsewhere, { transfers: ["player-1"] })).toEqual([]);
+      expect(await validateWith(elsewhere, { loans: ["player-1"] })).toEqual([OTHER]);
+      expect(await validateWith(elsewhere, { transfers: ["player-1"] })).toEqual([OTHER]);
     });
   });
 });
