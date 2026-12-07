@@ -12,7 +12,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 - [x] T003 Restore the production copy locally with production's planner settings; measurement scripts in specs/040-s2-slow-queries/measurements/
 - [x] T004 Same-answers check and speed of PR #1052 (C1) in research.md
 - [x] T005 Before and after for group A, C2 and P1 in research.md
-- [ ] T006 Before measurements for B1–B5 (queries per GraphQL request on the local API against the copy) in research.md
+- [x] T006 Before measurements for B1 and B2 (B3–B5 are measured with their fix) (queries per GraphQL request on the local API against the copy) in research.md
 
 ## Phase 2: Base
 
@@ -45,7 +45,7 @@ Each phase is one ticket. Phases 3 to 8 are independent of each other unless not
 
 ## Phase 6: One query per row in the API (US4, group B)
 
-- [ ] T023 [US4] B1: DataLoaders for location, games, game players, ranking points, latest encounter change and assemblies; tests in packages/backend-graphql/src/loaders/
+- [x] T023 [US4] B1: DataLoaders for location, games, game players, ranking points, latest encounter change and assemblies; tests in packages/backend-graphql/src/loaders/
 - [ ] T024 [US4] B2: batch player rankings and teams in club and team lists; make `PlayerTeamResolver` use the loader
 - [ ] T025 [US4] B3, B4: batch `getCurrentRanking` callers and `PlayerGames`; B5: route the direct `RankingSystem.findOne`/`findByPk` callers through `RankingSystemService`
 - [ ] T026 [US4] Queries per request before and after on the local API; fill research.md

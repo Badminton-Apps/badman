@@ -29,6 +29,16 @@ import {
 import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
+import { EncounterListLoaderService, PlayerLoaderService } from "../../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 const makeModule = async (sequelizeMock: Partial<Sequelize>) => {
   const module: TestingModule = await Test.createTestingModule({
@@ -50,6 +60,11 @@ const makeModule = async (sequelizeMock: Partial<Sequelize>) => {
       { provide: DrawCompetitionLoaderService, useValue: { load: jest.fn() } },
       { provide: NotificationService, useValue: {} },
       { provide: EncounterChangeService, useValue: {} },
+      {
+        provide: EncounterListLoaderService,
+        useValue: makeEncounterLoaderMock(),
+      },
+      { provide: PlayerLoaderService, useValue: { load: jest.fn().mockResolvedValue(null) } },
     ],
   }).compile();
   return module;
@@ -133,6 +148,11 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           provide: EncounterChangeService,
           useValue: encounterChangeService,
         },
+        {
+          provide: EncounterListLoaderService,
+          useValue: makeEncounterLoaderMock(),
+        },
+        { provide: PlayerLoaderService, useValue: { load: jest.fn().mockResolvedValue(null) } },
       ],
     }).compile();
 
@@ -1248,5 +1268,113 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     jest.spyOn(EncounterCompetition, "findAndCountAll").mockRejectedValue(new Error("boom"));
 
     await expect(resolver.encounterCompetitions({})).resolves.toEqual({ count: 0, rows: [] });
+  });
+});
+
+describe("EncounterCompetitionResolver — batched encounter fields (BAD-415, S2 B1)", () => {
+  let resolver: EncounterCompetitionResolver;
+  let loader: ReturnType<typeof makeEncounterLoaderMock>;
+  let players: { load: jest.Mock };
+
+  const encounter = {
+    id: "enc-1",
+    locationId: "loc-1",
+    gameLeaderId: "leader-1",
+    tempHomeCaptainId: "home-captain",
+    tempAwayCaptainId: null,
+    getAssemblies: jest.fn().mockResolvedValue([{ id: "filtered" }]),
+  } as unknown as EncounterCompetition;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get(EncounterCompetitionResolver);
+    loader = module.get(EncounterListLoaderService);
+    players = module.get(PlayerLoaderService);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("loads location, games and the latest change through the request loader", async () => {
+    loader.location.mockResolvedValue({ id: "loc-1" });
+    loader.games.mockResolvedValue([{ id: "g1" }]);
+    loader.latestChange.mockResolvedValue({ id: "c1" });
+
+    expect(await resolver.location(encounter)).toEqual({ id: "loc-1" });
+    expect(await resolver.games(encounter)).toEqual([{ id: "g1" }]);
+    expect(await resolver.encounterChange(encounter)).toEqual({ id: "c1" });
+    expect(loader.location).toHaveBeenCalledWith("loc-1");
+    expect(loader.games).toHaveBeenCalledWith("enc-1");
+    expect(loader.latestChange).toHaveBeenCalledWith("enc-1");
+  });
+
+  it("loads the game leader and temporary captains through the player loader", async () => {
+    players.load.mockImplementation(async (id: string | null) => (id ? { id } : null));
+
+    expect(await resolver.gameLeader(encounter)).toEqual({ id: "leader-1" });
+    expect(await resolver.tempHomeCaptain(encounter)).toEqual({ id: "home-captain" });
+    expect(await resolver.tempAwayCaptain(encounter)).toBeNull();
+  });
+
+  it("batches assemblies without arguments and keeps the old query when the client filters", async () => {
+    loader.assemblies.mockResolvedValue([{ id: "a1" }]);
+    const user = makePlayer("user-1");
+
+    expect(await resolver.assemblies(user, encounter, {} as never)).toEqual([{ id: "a1" }]);
+    expect(
+      await resolver.assemblies(user, encounter, { where: { teamId: "t1" } } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(encounter.getAssemblies).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers isPlayerPlayed from the batched games and game players", async () => {
+    loader.games.mockResolvedValue([{ id: "g1" }, { id: "g2" }]);
+    loader.gamePlayers.mockImplementation(async (gameId: string) =>
+      gameId === "g2" ? [{ player: { id: "p1" }, membership: {} }] : []
+    );
+
+    expect(await resolver.isPlayerPlayed(encounter, "p1")).toBe(true);
+    expect(await resolver.isPlayerPlayed(encounter, "p2")).toBe(false);
+    expect(await resolver.isPlayerPlayed(encounter, undefined)).toBe(false);
+  });
+});
+
+describe("EncounterCompetitionResolver — latest change tiebreak and assemblies without a user (BAD-415)", () => {
+  let resolver: EncounterCompetitionResolver;
+  let loader: ReturnType<typeof makeEncounterLoaderMock>;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get(EncounterCompetitionResolver);
+    loader = module.get(EncounterListLoaderService);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("breaks ties on createdAt by id, like the batched loader", async () => {
+    const findOne = jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+
+    await (
+      resolver as unknown as { _getLatestEncounterChange(id: string): Promise<unknown> }
+    )._getLatestEncounterChange("enc-1");
+
+    expect(findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: [
+          ["createdAt", "DESC"],
+          ["id", "DESC"],
+        ],
+      })
+    );
+  });
+
+  it("returns no assemblies without a user and does not load them", async () => {
+    expect(
+      await resolver.assemblies(
+        makePlayer(undefined),
+        { id: "enc-1" } as EncounterCompetition,
+        {} as never
+      )
+    ).toEqual([]);
+    expect(loader.assemblies).not.toHaveBeenCalled();
   });
 });

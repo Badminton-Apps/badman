@@ -41,3 +41,29 @@ export function reindexByKey<K, V>(
   }
   return keys.map((k) => map.get(k) ?? null);
 }
+
+/**
+ * Group `rows` per key, lined up positionally with `keys`: output[i] holds every
+ * row whose key === keys[i], in the order the rows arrived, or an empty array.
+ * The one-to-many counterpart of {@link reindexByKey}, with the same contract.
+ */
+export function groupByKey<K, V>(
+  keys: readonly K[],
+  rows: readonly V[],
+  keyOf: (row: V) => K | null | undefined
+): V[][] {
+  const map = new Map<K, V[]>();
+  for (const row of rows) {
+    const k = keyOf(row);
+    if (k === null || k === undefined) {
+      continue;
+    }
+    const list = map.get(k);
+    if (list) {
+      list.push(row);
+    } else {
+      map.set(k, [row]);
+    }
+  }
+  return keys.map((k) => map.get(k) ?? []);
+}

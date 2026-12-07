@@ -61,7 +61,12 @@ import { Queue } from "bull";
 import { Sequelize } from "sequelize-typescript";
 import { QueryTypes, Op, literal } from "sequelize";
 import { ListArgs } from "../../../utils";
-import { DrawCompetitionLoaderService, TeamLoaderService } from "../../../loaders";
+import {
+  DrawCompetitionLoaderService,
+  EncounterListLoaderService,
+  PlayerLoaderService,
+  TeamLoaderService,
+} from "../../../loaders";
 
 @ObjectType()
 export class PagedEncounterCompetition {
@@ -100,7 +105,9 @@ export class EncounterCompetitionResolver {
     private readonly teamLoader: TeamLoaderService,
     private readonly drawLoader: DrawCompetitionLoaderService,
     private readonly notificationService: NotificationService,
-    private readonly encounterChangeService: EncounterChangeService
+    private readonly encounterChangeService: EncounterChangeService,
+    private readonly encounterLoader: EncounterListLoaderService,
+    private readonly playerLoader: PlayerLoaderService
   ) {}
 
   @Query(() => EncounterCompetition)
@@ -357,7 +364,7 @@ export class EncounterCompetitionResolver {
   @ResolveField(() => Location)
   async location(@Parent() encounter: EncounterCompetition): Promise<Location | null> {
     try {
-      return await encounter.getLocation();
+      return await this.encounterLoader.location(encounter.locationId);
     } catch (error) {
       this.logger.debug(
         "[location] Client disconnected or error occurred:",
@@ -402,6 +409,9 @@ export class EncounterCompetitionResolver {
     if (!user?.id) {
       return [];
     }
+    if (ListArgs.isEmpty(listArgs)) {
+      return this.encounterLoader.assemblies(encounter.id);
+    }
     return encounter.getAssemblies(ListArgs.toFindOptions(listArgs));
   }
 
@@ -409,7 +419,7 @@ export class EncounterCompetitionResolver {
   async encounterChange(
     @Parent() encounter: EncounterCompetition
   ): Promise<EncounterChange | null> {
-    return this._getLatestEncounterChange(encounter.id);
+    return this.encounterLoader.latestChange(encounter.id);
   }
 
   @ResolveField(() => [EncounterChange], { nullable: true })
@@ -483,21 +493,17 @@ export class EncounterCompetitionResolver {
       return false;
     }
 
-    const games = await encounter.getGames({
-      include: [
-        {
-          model: Player,
-          as: "players",
-        },
-      ],
-    });
-    return games.some((game) => game?.players?.some((player) => player.id === playerId));
+    const games = await this.encounterLoader.games(encounter.id);
+    const players = await Promise.all(
+      games.map((game) => this.encounterLoader.gamePlayers(game.id))
+    );
+    return players.some((list) => list.some(({ player }) => player.id === playerId));
   }
 
   @ResolveField(() => [Game])
   async games(@Parent() encounter: EncounterCompetition): Promise<Game[]> {
     try {
-      return await encounter.getGames();
+      return await this.encounterLoader.games(encounter.id);
     } catch (error) {
       this.logger.debug(
         "[games] Client disconnected or error occurred:",
@@ -510,7 +516,7 @@ export class EncounterCompetitionResolver {
   @ResolveField(() => Player)
   async gameLeader(@Parent() encounter: EncounterCompetition): Promise<Player | null> {
     try {
-      return await encounter.getGameLeader();
+      return await this.playerLoader.load(encounter.gameLeaderId);
     } catch (error) {
       this.logger.debug(
         "[gameLeader] Client disconnected or error occurred:",
@@ -522,12 +528,12 @@ export class EncounterCompetitionResolver {
 
   @ResolveField(() => Player)
   async tempHomeCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getTempHomeCaptain();
+    return this.playerLoader.load(encounter.tempHomeCaptainId) as Promise<Player>;
   }
 
   @ResolveField(() => Player)
   async tempAwayCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getTempAwayCaptain();
+    return this.playerLoader.load(encounter.tempAwayCaptainId) as Promise<Player>;
   }
 
   @ResolveField(() => Player)
@@ -964,7 +970,11 @@ export class EncounterCompetitionResolver {
     return EncounterChange.findOne({
       ...options,
       where: { encounterId },
-      order: [["createdAt", "DESC"]],
+      // id breaks ties on createdAt, so encounterChange and changeStatus agree.
+      order: [
+        ["createdAt", "DESC"],
+        ["id", "DESC"],
+      ],
     });
   }
 }
