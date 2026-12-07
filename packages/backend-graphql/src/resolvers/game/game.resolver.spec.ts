@@ -266,7 +266,7 @@ describe("GamesResolver — result rights", () => {
   });
 });
 
-describe("GamesResolver — rankingPoints (BAD-415, S2 B1)", () => {
+describe("GamesResolver — rankingPoints (BAD-415, S2 B1 and B4)", () => {
   it("batches ranking points without arguments and keeps the old query when the client filters", async () => {
     const encounterLoader = makeEncounterLoaderMock();
     encounterLoader.rankingPoints.mockResolvedValue([{ id: "r1" }]);
@@ -286,10 +286,28 @@ describe("GamesResolver — rankingPoints (BAD-415, S2 B1)", () => {
     } as unknown as Game;
 
     expect(await resolver.rankingPoints(game, {} as never)).toEqual([{ id: "r1" }]);
-    expect(encounterLoader.rankingPoints).toHaveBeenCalledWith("game-1");
+    expect(encounterLoader.rankingPoints).toHaveBeenCalledWith("game-1", {});
+    // A plain filter is batched too, keyed on the filter (BAD-415, B4).
     expect(await resolver.rankingPoints(game, { where: { systemId: "s1" } } as never)).toEqual([
+      { id: "r1" },
+    ]);
+    expect(encounterLoader.rankingPoints).toHaveBeenLastCalledWith("game-1", { systemId: "s1" });
+    // An operator, order or paging keep the per-game query.
+    expect(
+      await resolver.rankingPoints(game, { where: { systemId: "s1" }, take: 5 } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(await resolver.rankingPoints(game, { where: { points: { $gt: 0 } } } as never)).toEqual([
       { id: "filtered" },
     ]);
-    expect(game.getRankingPoints).toHaveBeenCalledTimes(1);
+    expect(
+      await resolver.rankingPoints(game, {
+        where: { systemId: "s1" },
+        order: [{ field: "points", direction: "DESC" }],
+      } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(
+      await resolver.rankingPoints(game, { where: { systemId: "s1" }, skip: 10 } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(game.getRankingPoints).toHaveBeenCalledTimes(4);
   });
 });

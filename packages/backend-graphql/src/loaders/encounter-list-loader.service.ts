@@ -12,7 +12,13 @@ import { GameLinkType } from "@badman/utils";
 import { Injectable, Scope } from "@nestjs/common";
 import DataLoader from "dataloader";
 import { Op } from "sequelize";
-import { groupByKey, reindexByKey } from "./dataloader-helpers";
+import {
+  batchByFilter,
+  filterKey,
+  groupByKey,
+  PlainFilter,
+  reindexByKey,
+} from "./dataloader-helpers";
 
 /** A game's player together with their membership row (team, position, levels). */
 export interface GamePlayer {
@@ -68,12 +74,15 @@ export class EncounterListLoaderService {
     );
   });
 
-  private readonly pointsByGame = new DataLoader<string, RankingPoint[]>(async (ids) =>
-    groupByKey(
-      ids,
-      await RankingPoint.findAll({ where: { gameId: { [Op.in]: [...ids] } } }),
-      (r) => r.gameId
-    )
+  // Keyed with filterKey(): one query per distinct plain filter.
+  private readonly pointsByGame = new DataLoader<string, RankingPoint[]>((keys) =>
+    batchByFilter(keys, async (where, gameIds) => {
+      const byGame = { gameId: { [Op.in]: gameIds } };
+      const rows = await RankingPoint.findAll({
+        where: Object.keys(where).length === 0 ? byGame : { [Op.and]: [where, byGame] },
+      });
+      return groupByKey(gameIds, rows, (r) => r.gameId);
+    })
   );
 
   private readonly latestChangeByEncounter = new DataLoader<string, EncounterChange | null>(
@@ -123,8 +132,9 @@ export class EncounterListLoaderService {
     return this.playersByGame.load(gameId);
   }
 
-  rankingPoints(gameId: string): Promise<RankingPoint[]> {
-    return this.pointsByGame.load(gameId);
+  /** The game's ranking points, optionally narrowed by a plain filter such as `{ systemId }`. */
+  rankingPoints(gameId: string, where: PlainFilter = {}): Promise<RankingPoint[]> {
+    return this.pointsByGame.load(filterKey(where, gameId));
   }
 
   /** The encounter's newest change request, or null. */
