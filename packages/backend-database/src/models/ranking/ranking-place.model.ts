@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -6,6 +7,7 @@ import {
   DestroyOptions,
   Op,
   SaveOptions,
+  Transaction,
   UpdateOptions,
 } from "sequelize";
 import {
@@ -290,6 +292,9 @@ export class RankingPlace extends Model {
     type: "create" | "update" | "destroy"
   ) {
     const rankingLastPlaces = instances.map((r) => r.asLastRankingPlace());
+    if (rankingLastPlaces.length === 0) {
+      return;
+    }
     const whereOr = rankingLastPlaces?.map((r) => {
       if (!r) {
         throw new Error(`RankingLastPlace is undefined`);
@@ -320,38 +325,58 @@ export class RankingPlace extends Model {
       transaction: options.transaction,
     });
 
-    // Filter out if the last ranking is not newer than the current one
-    const updateInstances =
-      type == "create"
-        ? rankingLastPlaces
-        : rankingLastPlaces.filter(
-            (l) =>
-              current.findIndex((c) => c.playerId === l.playerId && c.systemId === l.systemId) > -1
-          );
+    // One write for the whole batch instead of a findOrCreate and an update
+    // per player (BAD-417, E1). Places are applied in order, so a later place
+    // of the same player sees what an earlier one wrote, as before.
+    const key = (playerId?: string, systemId?: string) =>
+      `${playerId?.toLowerCase()}:${systemId?.toLowerCase()}`;
+    const stored = new Map(
+      current.map((c) => [
+        key(c.playerId, c.systemId),
+        c.get({ plain: true }) as Partial<RankingLastPlace>,
+      ])
+    );
+    // The last place as the batch leaves it, to apply the places in order and
+    // skip unchanged rows; and what to send: the whole place for a new last
+    // place, only the values the places set for an existing one.
+    const state = new Map<string, Partial<RankingLastPlace>>();
+    const writes = new Map<string, { values: Partial<RankingLastPlace>; isNew: boolean }>();
 
-    for (const instance of updateInstances || []) {
-      const [lastPlace, created] = await RankingLastPlace.findOrCreate({
-        where: {
-          playerId: instance.playerId,
-          systemId: instance.systemId,
-        },
-        defaults: instance,
-        transaction: options.transaction,
-      });
-
-      if (!created) {
-        if (
-          !lastPlace.rankingDate ||
-          !instance.rankingDate ||
-          new Date(instance.rankingDate) >= new Date(lastPlace.rankingDate)
-        ) {
-          const updateInstance = Object.fromEntries(
-            Object.entries(instance).filter(([_, value]) => value !== undefined && value !== null)
-          );
-          await lastPlace.update(updateInstance, { transaction: options.transaction });
+    for (const instance of rankingLastPlaces) {
+      const k = key(instance.playerId, instance.systemId);
+      const existing = state.get(k) ?? stored.get(k);
+      if (!existing) {
+        // Only a created place starts a last place; update and destroy only
+        // change existing ones.
+        if (type === "create") {
+          state.set(k, instance);
+          writes.set(k, { values: instance, isNew: true });
         }
+        continue;
+      }
+      if (
+        existing.rankingDate &&
+        instance.rankingDate &&
+        new Date(instance.rankingDate) < new Date(existing.rankingDate)
+      ) {
+        continue;
+      }
+      // Like the update before: empty values in the place keep the stored ones.
+      const values = Object.fromEntries(
+        Object.entries(instance).filter(([, value]) => value !== undefined && value !== null)
+      ) as Partial<RankingLastPlace>;
+      const merged = { ...existing, ...values };
+      const queued = writes.get(k);
+      if (queued || LAST_PLACE_FIELDS.some((f) => !sameValue(existing[f], merged[f]))) {
+        state.set(k, merged);
+        writes.set(k, {
+          values: { ...queued?.values, ...values },
+          isNew: queued?.isNew ?? false,
+        });
       }
     }
+
+    await upsertLastPlaces([...writes.values()], options.transaction ?? undefined);
   }
 
   static async updateGameRanking(instances: RankingPlace[], options: UpdateOptions) {
@@ -471,3 +496,99 @@ export class RankingPlaceNewInput extends PartialType(
   OmitType(RankingPlaceUpdateInput, ["id"] as const),
   InputType
 ) {}
+
+/** The last-place columns a ranking place can change (all but the keys and timestamps). */
+const LAST_PLACE_FIELDS = [
+  "rankingDate",
+  "gender",
+  "singlePoints",
+  "mixPoints",
+  "doublePoints",
+  "singlePointsDowngrade",
+  "mixPointsDowngrade",
+  "doublePointsDowngrade",
+  "singleRank",
+  "mixRank",
+  "doubleRank",
+  "totalSingleRanking",
+  "totalMixRanking",
+  "totalDoubleRanking",
+  "totalWithinSingleLevel",
+  "totalWithinMixLevel",
+  "totalWithinDoubleLevel",
+  "single",
+  "mix",
+  "double",
+  "singleInactive",
+  "mixInactive",
+  "doubleInactive",
+] as const satisfies readonly (keyof RankingLastPlace)[];
+
+/**
+ * Writes last places with one INSERT ... ON CONFLICT (BAD-417, E1). The
+ * conflict branch applies the same rules as the update before, in the
+ * database, so a row another writer added or changed since it was read is
+ * treated the same way: a place older than the stored one changes nothing,
+ * and an empty value keeps the stored one. Raw SQL because bulkCreate's
+ * updateOnDuplicate can neither keep stored values nor take a condition.
+ */
+async function upsertLastPlaces(
+  rows: { values: Partial<RankingLastPlace>; isNew: boolean }[],
+  transaction?: Transaction
+): Promise<void> {
+  const sequelize = RankingLastPlace.sequelize;
+  if (rows.length === 0 || !sequelize) {
+    return;
+  }
+  const generator = sequelize.getQueryInterface().queryGenerator as {
+    quoteTable(table: unknown): string;
+    quoteIdentifier(identifier: string): string;
+  };
+  const table = generator.quoteTable(RankingLastPlace.getTableName());
+  const column = (attribute: string) =>
+    generator.quoteIdentifier(
+      RankingLastPlace.getAttributes()[attribute as keyof RankingLastPlace]?.field ?? attribute
+    );
+  const columns = ["id", "playerId", "systemId", ...LAST_PLACE_FIELDS, "createdAt", "updatedAt"];
+  const now = new Date();
+
+  const values = rows.map(({ values: row, isNew }) => {
+    // A new last place gets the model defaults (id, inactive flags), as with
+    // create; for an existing one an empty value must stay empty, so that the
+    // stored value is kept.
+    const full = isNew
+      ? (RankingLastPlace.build({ ...row }).get({ plain: true }) as Record<string, unknown>)
+      : { ...row, id: randomUUID() };
+    const record: Record<string, unknown> = { ...full, createdAt: now, updatedAt: now };
+    return `(${columns.map((c) => sequelize.escape((record[c] ?? null) as string)).join(", ")})`;
+  });
+
+  const rankingDate = column("rankingDate");
+  const sql =
+    `INSERT INTO ${table} (${columns.map(column).join(", ")}) VALUES ${values.join(", ")} ` +
+    `ON CONFLICT (${column("playerId")}, ${column("systemId")}) DO UPDATE SET ` +
+    [
+      ...LAST_PLACE_FIELDS.map(
+        (f) => `${column(f)} = COALESCE(EXCLUDED.${column(f)}, ${table}.${column(f)})`
+      ),
+      `${column("updatedAt")} = EXCLUDED.${column("updatedAt")}`,
+    ].join(", ") +
+    ` WHERE ${table}.${rankingDate} IS NULL OR EXCLUDED.${rankingDate} IS NULL` +
+    ` OR EXCLUDED.${rankingDate} >= ${table}.${rankingDate}`;
+
+  await sequelize.query(sql, { transaction });
+}
+
+/** Whether a stored value equals a new one; numbers may come back as strings. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) {
+    return a == null && b == null;
+  }
+  if (a instanceof Date || b instanceof Date) {
+    return new Date(a as Date).getTime() === new Date(b as Date).getTime();
+  }
+  if (typeof a === "number" || typeof b === "number") {
+    return Number(a) === Number(b);
+  }
+  return a === b;
+}
