@@ -8,6 +8,7 @@ import {
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
 import {
+  AdminSetting,
   Club,
   EntryCompetitionPlayersInputType,
   EventEntry,
@@ -102,9 +103,60 @@ describe("TeamsResolver.createTeam", () => {
       ],
     }).compile();
     resolver = module.get<TeamsResolver>(TeamsResolver);
+    // Default: the enrollment is open
+    jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue({ enabled: true, startDate: null, endDate: null } as AdminSetting);
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  // One deadline for every enrollment path (C320 art. 21§1, 22§1; BAD-399).
+  describe("enrollment window", () => {
+    const clubEditor = () =>
+      ({
+        id: "user-uuid",
+        hasAnyPermission: jest.fn(async (asked: string[]) =>
+          asked.includes(`${CLUB_UUID}_edit:club`)
+        ),
+      }) as unknown as Player;
+
+    it("refuses a club when the enrollment is closed, before any write", async () => {
+      jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue({ enabled: false, startDate: null, endDate: null } as AdminSetting);
+      const txSpy = jest.spyOn(resolver["_sequelize"], "transaction");
+
+      await expect(resolver.createTeam(baseInput(), false, clubEditor())).rejects.toMatchObject({
+        extensions: { code: ErrorCode.ENROLLMENT_CLOSED },
+      });
+      expect(txSpy).not.toHaveBeenCalled();
+    });
+
+    it("lets Badminton Vlaanderen create a team when the enrollment is closed", async () => {
+      const findOne = jest
+        .spyOn(AdminSetting, "findOne")
+        .mockResolvedValue({ enabled: false, startDate: null, endDate: null } as AdminSetting);
+      const bv = {
+        id: "bv-uuid",
+        hasAnyPermission: jest.fn(async (asked: string[]) => asked.includes("change:enrollment")),
+      } as unknown as Player;
+      jest
+        .spyOn(
+          resolver as unknown as { _createTeamCore: () => Promise<unknown> },
+          "_createTeamCore"
+        )
+        .mockResolvedValue({
+          result: { teamId: "new-team-uuid", alreadyExisted: false },
+        });
+
+      await expect(resolver.createTeam(baseInput(), false, bv)).resolves.toEqual({
+        teamId: "new-team-uuid",
+        alreadyExisted: false,
+      });
+      expect(findOne).not.toHaveBeenCalled();
+    });
+  });
 
   it("throws BAD_USER_INPUT and logs warn when clubId is not a UUID", async () => {
     const user = userWithPermission(true);
@@ -378,6 +430,28 @@ describe("TeamsResolver.createTeams", () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it("refuses a club when the enrollment is closed, before any write (BAD-399)", async () => {
+    jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue({ enabled: true, startDate: null, endDate: "2020-05-22" } as AdminSetting);
+    const clubEditor = {
+      id: "user-uuid",
+      hasAnyPermission: jest.fn(async (asked: string[]) =>
+        asked.includes(`${CLUB_UUID}_edit:club`)
+      ),
+    } as unknown as Player;
+    const txSpy = jest.spyOn(resolver["_sequelize"], "transaction");
+
+    await expect(
+      resolver.createTeams(
+        [{ clubId: CLUB_UUID, season: 2026, type: SubEventTypeEnum.MX } as TeamNewInput],
+        false,
+        clubEditor
+      )
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENROLLMENT_CLOSED } });
+    expect(txSpy).not.toHaveBeenCalled();
+  });
 
   it("throws BAD_USER_INPUT and logs warn when any team's clubId is not a UUID", async () => {
     const warnSpy = jest.spyOn(Logger.prototype, "warn");

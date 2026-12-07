@@ -34,6 +34,7 @@ import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
+import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
 
 @Resolver(() => Team)
 export class TeamsResolver {
@@ -354,7 +355,7 @@ export class TeamsResolver {
 
   @Mutation(() => TeamResult, {
     description:
-      "Create a team for a club. Idempotent on (link, season): when an existing team is found for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, INTERNAL_ERROR).",
+      "Create a team for a club. Idempotent on (link, season): when an existing team is found for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, INTERNAL_ERROR). Only Badminton Vlaanderen can create teams outside the enrollment period.",
   })
   async createTeam(
     @Args("data") newTeamData: TeamNewInput,
@@ -371,6 +372,8 @@ export class TeamsResolver {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
     }
+
+    await assertEnrollmentOpen(user);
 
     const transaction = await this._sequelize.transaction();
     try {
@@ -409,7 +412,10 @@ export class TeamsResolver {
     }
   }
 
-  @Mutation(() => [TeamResult])
+  @Mutation(() => [TeamResult], {
+    description:
+      "Create several teams in one transaction, with the same rules as createTeam. Only Badminton Vlaanderen can create teams outside the enrollment period (ENROLLMENT_CLOSED).",
+  })
   async createTeams(
     @Args("data", {
       type: () => [TeamNewInput],
@@ -436,6 +442,8 @@ export class TeamsResolver {
         throw e;
       }
     }
+
+    await assertEnrollmentOpen(user);
 
     const transaction = await this._sequelize.transaction();
     try {
