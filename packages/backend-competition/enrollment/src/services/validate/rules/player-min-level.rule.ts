@@ -1,4 +1,4 @@
-import { SubEventTypeEnum } from "@badman/utils";
+import { competitionLevels, SubEventTypeEnum } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
 import { Rule, SubmitBehaviour } from "./_rule.base";
 
@@ -26,20 +26,19 @@ export class PlayerMinLevelRule extends Rule {
 
       if (team?.teamNumber != 1) {
         for (const player of basePlayers ?? []) {
-          if (
-            (player.single ?? system.amountOfLevels) < subEvent.maxLevel &&
-            !player.levelException
-          ) {
+          // Missing levels as everywhere else (BAD-408).
+          const levels = competitionLevels(player, system);
+          if (levels.single < subEvent.maxLevel && !player.levelException) {
             if (player?.levelExceptionRequested) {
               warnings.push({
                 message: "all.v1.entryTeamDrawer.validation.warnings.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.single,
+                  playerRanking: levels.single,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.single,
+                    ranking: levels.single,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "single",
@@ -50,11 +49,11 @@ export class PlayerMinLevelRule extends Rule {
                 message: "all.v1.entryTeamDrawer.validation.errors.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.single,
+                  playerRanking: levels.single,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.single,
+                    ranking: levels.single,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "single",
@@ -63,20 +62,17 @@ export class PlayerMinLevelRule extends Rule {
             }
           }
 
-          if (
-            (player.double ?? system.amountOfLevels) < subEvent.maxLevel &&
-            !player.levelException
-          ) {
+          if (levels.double < subEvent.maxLevel && !player.levelException) {
             if (player?.levelExceptionRequested) {
               warnings.push({
                 message: "all.v1.entryTeamDrawer.validation.warnings.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.double,
+                  playerRanking: levels.double,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.double,
+                    ranking: levels.double,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "double",
@@ -87,11 +83,11 @@ export class PlayerMinLevelRule extends Rule {
                 message: "all.v1.entryTeamDrawer.validation.errors.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.double,
+                  playerRanking: levels.double,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.double,
+                    ranking: levels.double,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "double",
@@ -102,7 +98,7 @@ export class PlayerMinLevelRule extends Rule {
 
           if (
             team?.type === SubEventTypeEnum.MX &&
-            (player.mix ?? system.amountOfLevels) < subEvent.maxLevel &&
+            levels.mix < subEvent.maxLevel &&
             !player.levelException
           ) {
             if (player?.levelExceptionRequested) {
@@ -110,11 +106,11 @@ export class PlayerMinLevelRule extends Rule {
                 message: "all.v1.entryTeamDrawer.validation.warnings.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.mix,
+                  playerRanking: levels.mix,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.mix,
+                    ranking: levels.mix,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "mix",
@@ -125,11 +121,11 @@ export class PlayerMinLevelRule extends Rule {
                 message: "all.v1.entryTeamDrawer.validation.errors.player-min-level",
                 params: {
                   playerFullName: player.player?.fullName,
-                  playerRanking: player.mix,
+                  playerRanking: levels.mix,
                   player: {
                     id: player?.id,
                     fullName: player.player?.fullName,
-                    ranking: player.mix,
+                    ranking: levels.mix,
                   },
                   minLevel: subEvent.maxLevel,
                   rankingType: "mix",
@@ -140,21 +136,20 @@ export class PlayerMinLevelRule extends Rule {
         }
 
         for (const player of teamPlayers ?? []) {
-          if (
-            (player.single ?? system.amountOfLevels) < subEvent.maxLevel &&
-            !player.levelException
-          ) {
+          // Missing levels as everywhere else (BAD-408).
+          const levels = competitionLevels(player, system);
+          if (levels.single < subEvent.maxLevel && !player.levelException) {
             warnings.push({
               message: player.levelExceptionRequested
                 ? "all.v1.teamFormation.errors.player-min-level"
                 : "all.v1.entryTeamDrawer.validation.errors.player-min-level",
               params: {
                 playerFullName: player.player?.fullName,
-                playerRanking: player.single,
+                playerRanking: levels.single,
                 player: {
                   id: player?.id,
                   fullName: player.player?.fullName,
-                  ranking: player.single,
+                  ranking: levels.single,
                 },
                 minLevel: subEvent.maxLevel,
                 rankingType: "single",
@@ -162,21 +157,18 @@ export class PlayerMinLevelRule extends Rule {
             });
           }
 
-          if (
-            (player.double ?? system.amountOfLevels) < subEvent.maxLevel &&
-            !player.levelException
-          ) {
+          if (levels.double < subEvent.maxLevel && !player.levelException) {
             warnings.push({
               message: player.levelExceptionRequested
                 ? "all.v1.teamFormation.errors.player-min-level"
                 : "all.v1.entryTeamDrawer.validation.errors.player-min-level",
               params: {
                 playerFullName: player.player?.fullName,
-                playerRanking: player.double,
+                playerRanking: levels.double,
                 player: {
                   id: player?.id,
                   fullName: player.player?.fullName,
-                  ranking: player.double,
+                  ranking: levels.double,
                 },
                 minLevel: subEvent.maxLevel,
                 rankingType: "double",
@@ -186,7 +178,7 @@ export class PlayerMinLevelRule extends Rule {
 
           if (
             team?.type === SubEventTypeEnum.MX &&
-            (player.mix ?? system.amountOfLevels) < subEvent.maxLevel &&
+            levels.mix < subEvent.maxLevel &&
             !player.levelException
           ) {
             warnings.push({
@@ -195,8 +187,8 @@ export class PlayerMinLevelRule extends Rule {
                 : "all.v1.entryTeamDrawer.validation.errors.player-min-level",
               params: {
                 playerFullName: player.player?.fullName,
-                playerRanking: player.mix,
-                player: { id: player?.id, fullName: player.player?.fullName, ranking: player.mix },
+                playerRanking: levels.mix,
+                player: { id: player?.id, fullName: player.player?.fullName, ranking: levels.mix },
                 minLevel: subEvent.maxLevel,
                 rankingType: "mix",
               },
