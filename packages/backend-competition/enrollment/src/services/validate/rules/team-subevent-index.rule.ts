@@ -14,13 +14,16 @@ export class TeamSubeventIndexRule extends Rule {
       if (!team?.id || !subEvent || !subEvent?.minBaseIndex || !subEvent?.maxBaseIndex) {
         continue;
       }
+      // No index without four base players (BAD-401); the base player rules
+      // flag that team.
+      if (baseIndex == null) {
+        results.push({ teamId: team.id, errors: [], warnings: [], valid: true });
+        continue;
+      }
 
       const errors = [] as EnrollmentValidationError[];
       const warnings = [] as EnrollmentValidationError[];
-      if (
-        (baseIndex ?? 0) < subEvent?.minBaseIndex &&
-        !previousSeasonTeam?.entry?.standing?.faller
-      ) {
+      if (baseIndex < subEvent?.minBaseIndex && !previousSeasonTeam?.entry?.standing?.faller) {
         errors.push({
           message: "all.v1.entryTeamDrawer.validation.errors.team-to-strong",
           params: {
@@ -30,10 +33,7 @@ export class TeamSubeventIndexRule extends Rule {
         });
       }
 
-      if (
-        (baseIndex ?? 0) > subEvent?.maxBaseIndex &&
-        !previousSeasonTeam?.entry?.standing?.riser
-      ) {
+      if (baseIndex > subEvent?.maxBaseIndex && !previousSeasonTeam?.entry?.standing?.riser) {
         errors.push({
           message: "all.v1.entryTeamDrawer.validation.errors.team-to-week",
           params: {

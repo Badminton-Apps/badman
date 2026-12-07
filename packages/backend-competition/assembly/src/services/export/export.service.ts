@@ -1,13 +1,13 @@
 import {
   Club,
-  findLatestRankingPlaces,
+  findEnrollmentRankingPlaces,
   Player,
   RankingLastPlace,
   RankingSystem,
   Team,
   TeamPlayerMembership,
 } from "@badman/backend-database";
-import { enrollmentRankingDate, TeamMembershipType } from "@badman/utils";
+import { enrollmentLevels, TeamMembershipType } from "@badman/utils";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { WorkBook, utils, write } from "xlsx";
 import { attachRankingPlaces } from "../ranking-places";
@@ -74,16 +74,21 @@ export class AssemblyExportService {
   }
 
   private _getPlayerRow(player: Player) {
-    const mayRanking = player.rankingPlaces?.[0];
-    const currentRanking = player.rankingPlaces?.[0];
+    // The enrollment ranking with the C700 fallback, like the team index
+    // (BAD-401), and the player's last place.
+    const mayRanking = enrollmentLevels(
+      player.rankingPlaces?.[0],
+      this.system?.amountOfLevels ?? 12
+    );
+    const currentRanking = player.rankingLastPlaces?.[0];
 
     return [
       player.gender,
       player.firstName,
       player.lastName,
-      mayRanking?.single ?? this.system?.amountOfLevels,
-      mayRanking?.double ?? this.system?.amountOfLevels,
-      mayRanking?.mix ?? this.system?.amountOfLevels,
+      mayRanking.single,
+      mayRanking.double,
+      mayRanking.mix,
       currentRanking?.single ?? this.system?.amountOfLevels,
       currentRanking?.double ?? this.system?.amountOfLevels,
       currentRanking?.mix ?? this.system?.amountOfLevels,
@@ -123,13 +128,13 @@ export class AssemblyExportService {
     const playerIds = players.map((p) => p.id);
     const uniquePlayers = players.filter((p, i) => playerIds.indexOf(p.id) === i);
 
-    // Enrollment ranking: newest update publication up to and including 10 June.
+    // Enrollment ranking: newest update publication up to and including
+    // 7 May (C320 art. 51§1, BAD-401).
     if (this.system?.id) {
-      const places = await findLatestRankingPlaces({
+      const places = await findEnrollmentRankingPlaces({
         playerIds: uniquePlayers.map((p) => p.id),
         systemId: this.system.id,
-        onOrBefore: enrollmentRankingDate(season),
-        updatePossibleOnly: true,
+        season,
       });
       attachRankingPlaces(uniquePlayers, places);
     }

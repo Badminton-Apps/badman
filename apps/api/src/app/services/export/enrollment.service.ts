@@ -125,7 +125,8 @@ export class EnrollmentService {
       player.firstName,
       player.memberId,
       player.gender === "M" ? "M" : "V",
-      `${team.name} (${teamIndex})`,
+      // No index until the team has four base players (BAD-401).
+      teamIndex != null ? `${team.name} (${teamIndex})` : team.name,
       single,
       double,
       mix,

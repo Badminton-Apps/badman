@@ -9,7 +9,8 @@ import { loadRootEnv } from "./root-env";
  * Shared fixture for the ranking-lookup integration tests (BAD-409).
  *
  * It creates two ranking systems, four players and one team with fixed
- * publications around the 10 June cutoff of a sentinel season, so each caller's
+ * publications around the 7 May enrollment cutoff (BAD-401) and in the May
+ * line-up window of a sentinel season, so each caller's
  * lookup rule can be checked against real Postgres behaviour. Each place has a
  * distinct `single` level, so a test can tell which row a lookup returned.
  *
@@ -25,11 +26,15 @@ const TAG_PREFIX = "bad409-";
 export type RankingLookupFixture = {
   systemA: RankingSystem;
   systemB: RankingSystem;
-  /** Places in system A around the cutoff, including one exactly on 10 June 00:00. */
+  /**
+   * Places in system A around the cutoff: an update publication exactly on
+   * 7 May 00:00 (single 6), a weekly one the day before (9), and update
+   * publications later in May (10, the newest in May) and in June.
+   */
   exact: Player;
-  /** A place in system A on 1 June and a newer one in system B on 5 June. */
+  /** A place in system A on 27 April and a newer one in system B on 6 May. */
   twoSystems: Player;
-  /** Only a place after the cutoff. */
+  /** Only a place after the cutoff, outside May. */
   noPlace: Player;
   /** Only a weekly (non-update) place before the cutoff. */
   weeklyOnly: Player;
@@ -76,7 +81,7 @@ export function connectRankingLookupDb(env = process.env): Sequelize | null {
 }
 
 /**
- * Midnight in Brussels of a day in the sentinel season, e.g. `stored("06-10")`:
+ * Midnight in Brussels of a day in the sentinel season, e.g. `stored("05-07")`:
  * production runs with TZ=Europe/Brussels, so the ranking sync stores
  * publication dates that way. All fixture dates fall in summer time (+02:00).
  */
@@ -159,16 +164,16 @@ export async function createRankingLookupFixture(): Promise<RankingLookupFixture
 
   await RankingPlace.bulkCreate(
     [
-      place(exact, systemA, "05-04", 10),
-      place(exact, systemA, "05-25", 9, false),
+      place(exact, systemA, "04-06", 11),
+      place(exact, systemA, "05-06", 9, false),
+      place(exact, systemA, "05-07", 6),
+      place(exact, systemA, "05-25", 10),
       place(exact, systemA, "06-01", 8),
-      place(exact, systemA, "06-08", 7, false),
-      place(exact, systemA, "06-10", 6),
       place(exact, systemA, "06-15", 5),
-      place(twoSystems, systemA, "06-01", 8),
-      place(twoSystems, systemB, "06-05", 3),
+      place(twoSystems, systemA, "04-27", 8),
+      place(twoSystems, systemB, "05-06", 3),
       place(noPlace, systemA, "06-15", 5),
-      place(weeklyOnly, systemA, "06-08", 7, false),
+      place(weeklyOnly, systemA, "05-04", 7, false),
     ],
     { hooks: false }
   );

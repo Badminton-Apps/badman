@@ -7,7 +7,6 @@ import {
   Location,
   Player,
   PlayerWithTeamMembershipType,
-  RankingSystem,
   Team,
   TeamNewInput,
   TeamPlayerMembership,
@@ -20,7 +19,13 @@ import {
   IndexCalculationSuccess,
   isFailure,
 } from "@badman/backend-enrollment";
-import { IsUUID, SubEventTypeEnum, TeamMembershipType, getIndexFromPlayers } from "@badman/utils";
+import {
+  correctedLevelSources,
+  IsUUID,
+  mergeBaseLevels,
+  SubEventTypeEnum,
+  TeamMembershipType,
+} from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -83,6 +88,7 @@ export class TeamsResolver {
         single: rp.single,
         double: rp.double,
         mix: rp.mix,
+        levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
         levelException: orig?.levelException,
         levelExceptionReason: orig?.levelExceptionReason,
         levelExceptionRequested: orig?.levelExceptionRequested,
@@ -90,7 +96,7 @@ export class TeamsResolver {
     });
     entry.meta = {
       ...entry.meta,
-      competition: { teamIndex: result.index, players: competitionPlayers },
+      competition: { teamIndex: result.index ?? undefined, players: competitionPlayers },
     };
     await entry.save({ transaction, hooks: false } as Parameters<typeof entry.save>[0]);
   }
@@ -821,10 +827,13 @@ export class TeamsResolver {
         throw new BadRequestException("Player not part of base?");
       }
 
-      // update the current player with the new values
-      const updatedPlayer = {
+      // Update the current player with the new values. A level changed here
+      // is a correction: it stays when the team changes later (BAD-401,
+      // S2-V18). Levels saved unchanged keep their source.
+      const updatedPlayer: EntryCompetitionPlayer = {
         ...currentPlayer,
         ...playerCompetition,
+        levelSource: correctedLevelSources(currentPlayer, playerCompetition),
       };
 
       // update the player in the meta
@@ -836,31 +845,42 @@ export class TeamsResolver {
         throw new BadRequestException(`Team ${teamId} has no type set`);
       }
 
-      // recalculate teamIndex from the manually-set player values
-      // (bypass the @BeforeUpdate hook which would overwrite with RankingPlace data)
-      const rankingSystem = await RankingSystem.findOne({ where: { primary: true }, transaction });
-      const amountOfLevels = rankingSystem?.amountOfLevels ?? 12;
-
-      entry.meta.competition.teamIndex = getIndexFromPlayers(
+      // Fill a -1 from the enrollment ranking and recalculate the team index,
+      // keeping the corrections (BAD-401). When the lookup fails (for example
+      // a base player that no longer exists) the stored levels stay and the
+      // index is calculated from them, so the correction still saves.
+      const players = entry.meta.competition.players;
+      const lookup = await this.indexCalculationService.calculateOne(
+        {
+          key: entry.id as string,
+          type: team.type,
+          subEventCompetitionId: subEventId,
+          players: players.flatMap((p) => (p.id ? [{ id: p.id }] : [])),
+        },
+        { transaction, caller: "TeamsResolver.updatePlayerMetaForSubEvent" }
+      );
+      if (isFailure(lookup)) {
+        this.logger.warn(
+          `updatePlayerMetaForSubEvent: no enrollment levels for entry ${entry.id} (${lookup.error.code}); keeping the stored levels`
+        );
+      }
+      const merged = mergeBaseLevels(
         team.type as SubEventTypeEnum,
-        entry.meta.competition.players.map((p) => ({
-          id: p.id,
-          single: p.single,
-          double: p.double,
-          mix: p.mix,
-          gender: p.gender,
-        })),
-        amountOfLevels
+        players,
+        isFailure(lookup) ? new Map() : new Map(lookup.resolvedPlayers.map((p) => [p.id, p]))
       );
 
-      entry.meta = { ...entry.meta };
+      entry.meta = {
+        ...entry.meta,
+        competition: { players: merged.players, teamIndex: merged.teamIndex ?? undefined },
+      };
       entry.changed("meta", true);
 
       this.logger.debug(
-        `updatePlayerMetaForSubEvent: saving entry ${entry.id} with player ${playerCompetition.id} → single=${updatedPlayer.single} double=${updatedPlayer.double} mix=${updatedPlayer.mix} teamIndex=${entry.meta.competition?.teamIndex}`
+        `updatePlayerMetaForSubEvent: saving entry ${entry.id} with player ${playerCompetition.id} → single=${updatedPlayer.single} double=${updatedPlayer.double} mix=${updatedPlayer.mix} teamIndex=${merged.teamIndex}`
       );
 
-      // hooks: false prevents the @BeforeUpdate hook from overwriting manually-set rankings with RankingPlace data
+      // hooks: false — the levels and the index are calculated above.
       await entry.save({ transaction, hooks: false });
 
       await transaction.commit();

@@ -44,6 +44,19 @@ In Badman ([`player-club.rule.ts`](../packages/backend-competition/enrollment/sr
 - The transfer upload creates the new membership from 1 July 00:00 Brussels time, or confirms the one the club entered and moves its start there. It ends the confirmed memberships at other clubs that started before, on 30 June 23:59:59.999 Brussels time (`membershipWindow(season - 1).end`).
 - The loan upload keeps one loan per player per season, the loans that start between 1 July and 30 June: it confirms the loan to the club on the list or moves another one there, gives it the dates of the season in Brussels time, and removes the other loans of that season.
 
+## Team index
+
+The team index of a team is the sum of the sum indexes of its four base players (C320 art. 51§3–§4): single and double for a men's or women's team, single, double and mixed doubles for a mixed team (two men and two women, art. 50§2). Badman calculates it in one place, `baseTeamIndex` in `@badman/utils`, used by enrollment, the entries and the sync of entries; the line-up export shows the same enrollment levels (BAD-401).
+
+- The levels come from the enrollment ranking (C320 art. 51§1): the newest update publication of the primary ranking system up to and including 7 May of the season (`findEnrollmentLevels`, see [season dates](season-dates.md)).
+- A player without a ranking counts at the lowest level, 12 (C700 art. 707.3). A missing discipline gets the player's best level plus two, never weaker than 12 (C700 art. 712).
+- No index without four base players. There is no penalty for a missing player: Badminton Vlaanderen requires four base players and only calculates and shows the index once they are given (BAD-401, 2026-11-27). Rules a and b below block such a team; the index rules skip it.
+- Each base player on an entry records per discipline where its level comes from (`levelSource`, not in GraphQL). A level from the enrollment ranking (`ranking`) is refreshed from it whenever the entry is recalculated, so levels stored before the May evaluation was synced still move to it. A level Badminton Vlaanderen changes with `updatePlayerMetaForSubEvent` becomes a `correction` and stays when the team changes later or the club submits again (question S2-V18); saving a level unchanged does not make it one. Levels stored before BAD-401 (no source) stay as well. A missing level, -1 (the placeholder that forces a recalculation) or a level beyond 12 comes from the enrollment ranking (`keepStoredLevels`, `mergeBaseLevels`).
+- When `updatePlayerMetaForSubEvent` cannot look up the enrollment levels (for example a base player that no longer exists), the correction still saves: the stored levels stay and the team index is calculated from them.
+- The sync of entries follows the same rule for the base players Visual has, and recalculates the team index from them.
+- The `enrollmentValidation` query calculates the index from the enrollment ranking only: a correction on an existing entry does not show there.
+- Exports show the team index after the team name, or only the name when the team has none.
+
 ## Rules on submit
 
 `submitEnrollment` runs the enrollment rules on the submitted teams before it writes anything (BAD-398). Badminton Vlaanderen decided per rule whether a failure blocks the submit or only warns (question S1-V4). Each rule declares this in `onSubmit` ([`rules/`](../packages/backend-competition/enrollment/src/services/validate/rules/)):

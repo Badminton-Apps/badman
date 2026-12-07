@@ -484,6 +484,34 @@ describe("CpDataCollector", () => {
       expect(payload.teams[0].preferredLocationRefId).toBeNull();
     });
 
+    it("leaves the index out of the team name when the team has none (BAD-401)", async () => {
+      const club = mockClub({
+        getLocations: jest.fn().mockResolvedValue([]),
+        getComments: jest.fn().mockResolvedValue([]),
+      });
+      const team = mockTeam({ getClub: jest.fn().mockResolvedValue(club) });
+      const entry = mockEntry({
+        meta: { competition: { players: [] } },
+        getTeam: jest.fn().mockResolvedValue(team),
+      });
+      const subEvent = mockSubEvent({
+        getEventEntries: jest.fn().mockResolvedValue([entry]),
+      });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({
+        teams: [],
+      } as any);
+
+      const payload = await collector.collect("event-1");
+
+      expect(payload.teams[0].name).toBe(team.name);
+    });
+
     it("should include memos with validation errors and comments", async () => {
       const club = mockClub({
         getLocations: jest.fn().mockResolvedValue([]),

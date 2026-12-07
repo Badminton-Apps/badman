@@ -10,9 +10,10 @@ import { CompetitionSyncEntryProcessor } from "../entry";
 
 /**
  * Integration test (BAD-409): pins which ranking place the sync worker stores
- * as enrollment levels, against the dev Postgres. Rule: the newest place at or
- * before 10 June of the team's season, any publication, in the primary ranking
- * system (the system filter was added in BAD-392).
+ * as enrollment levels, against the dev Postgres. Rule: the enrollment ranking
+ * of the team's season, the newest update publication at or before 7 May
+ * (BAD-401), in the primary ranking system (the system filter was added in
+ * BAD-392).
  *
  * The fixture's systems are not primary, so the dev database's real primary
  * system stays untouched; the test makes fixture system A the primary one by
@@ -73,7 +74,7 @@ describeOrSkip("CompetitionSyncEntryProcessor ranking lookup (integration)", () 
     await sequelize?.close();
   });
 
-  it("includes a place dated exactly on 10 June 00:00", () => {
+  it("includes an update publication dated exactly on 7 May 00:00", () => {
     expect(stored.get(fixture.exact.id)?.single).toBe(6);
   });
 
@@ -81,8 +82,8 @@ describeOrSkip("CompetitionSyncEntryProcessor ranking lookup (integration)", () 
     expect(stored.get(fixture.twoSystems.id)?.single).toBe(8);
   });
 
-  it("counts weekly (non-update) publications", () => {
-    expect(stored.get(fixture.weeklyOnly.id)?.single).toBe(7);
+  it("ignores weekly (non-update) publications and falls back to 12", () => {
+    expect(stored.get(fixture.weeklyOnly.id)).toMatchObject({ single: 12, double: 12, mix: 12 });
   });
 
   it("falls back to 12 when the player has no place before the cutoff", () => {
