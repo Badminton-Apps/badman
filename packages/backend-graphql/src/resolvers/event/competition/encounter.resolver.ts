@@ -30,7 +30,11 @@ import { EncounterGamesGenerationService } from "@badman/backend-encounter-games
 import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
 import { GraphQLError } from "graphql";
-import { assertGameLeaderWindowOpen, assertResultEditWindowOpen } from "./result-edit-window";
+import {
+  assertEncounterNotFinished,
+  assertGameLeaderWindowOpen,
+  assertResultEditWindowOpen,
+} from "./result-edit-window";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
@@ -57,6 +61,7 @@ import { Queue } from "bull";
 import { Sequelize } from "sequelize-typescript";
 import { QueryTypes, Op } from "sequelize";
 import { ListArgs } from "../../../utils";
+import { ErrorCode } from "../../../utils/error-codes";
 import { DrawCompetitionLoaderService, TeamLoaderService } from "../../../loaders";
 
 @ObjectType()
@@ -865,17 +870,27 @@ export class EncounterCompetitionResolver {
    * Encounter admins may always change the result. The game leader and the home club may
    * within the result edit window; the away club has no entry right (BV).
    */
-  private async _assertCanEditResult(user: Player, encounter: EncounterCompetition) {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return;
+  /**
+   * Encounter admins may always edit the result; the game leader and the home club's result
+   * enterers within the result edit window. Returns whether the caller edits only as the game
+   * leader, whose rights end when the encounter is marked finished.
+   */
+  private async _assertCanEditResult(
+    user: Player,
+    encounter: EncounterCompetition
+  ): Promise<{ onlyAsGameLeader: boolean }> {
+    if (await user.hasAnyPermission(["change-any:encounter"])) return { onlyAsGameLeader: false };
 
-    const entersResult =
-      (user?.id != null && encounter.gameLeaderId === user.id) ||
-      (await user.hasAnyPermission([`${encounter.home?.clubId}_enter:results`]));
-    if (!entersResult) {
+    const isGameLeader = user?.id != null && encounter.gameLeaderId === user.id;
+    const isClubResultEnterer = await user.hasAnyPermission([
+      `${encounter.home?.clubId}_enter:results`,
+    ]);
+    if (!isGameLeader && !isClubResultEnterer) {
       throw new UnauthorizedException(`You do not have permission to edit this encounter`);
     }
 
     assertResultEditWindowOpen(encounter);
+    return { onlyAsGameLeader: !isClubResultEnterer };
   }
 
   @Mutation(() => EncounterCompetition)
@@ -901,7 +916,17 @@ export class EncounterCompetitionResolver {
         throw new NotFoundException(`${EncounterCompetition.name}: ${encounterId}`);
       }
 
-      await this._assertCanEditResult(user, encounter);
+      const { onlyAsGameLeader } = await this._assertCanEditResult(user, encounter);
+      if (onlyAsGameLeader && updateEncounterCompetitionData.finished === false) {
+        try {
+          assertEncounterNotFinished(encounter, "it");
+        } catch (error) {
+          this.logger.warn(
+            `Game leader ${user.id} refused to reopen encounter ${encounter.id}: ${ErrorCode.ENCOUNTER_FINISHED}`
+          );
+          throw error;
+        }
+      }
       await this._assertCanManageSides(
         user,
         encounter,

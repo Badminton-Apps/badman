@@ -49,14 +49,26 @@ The full result of a push is `games` plus `alreadyPresent`. Code: `apps/worker/s
 
 | Mutation | Always | Until `date + 36h` | Otherwise |
 | --- | --- | --- | --- |
-| `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`) | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
-| `createGame`, `updateGame` | `change-any:encounter` | game leader | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED` |
-| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
-| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until `date + 36h` | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`); the game leader may not set `finished` back to `false` once the encounter is finished | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader reopening a finished encounter gets `ENCOUNTER_FINISHED` |
+| `createGame`, `updateGame` | `change-any:encounter` | game leader; once the encounter is finished only scores and winner, not the players | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader changing players of a finished encounter gets `ENCOUNTER_FINISHED` |
+| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
 
 Existing rights are evaluated first; the period only applies to a game leader who has no other right on that team. For an encounter without a date the period never opens: the game leader is refused with `ENCOUNTER_NOT_STARTED` (`startsAt: null`).
 
-`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader within `date` to `date + 36h`.
+### After the encounter is finished
+
+Badminton Vlaanderen does not allow the game leader to change who played after the encounter: errors are corrected by the federation, and changing names afterwards would open the door to fraud (Jeroen Casier, December 2026). Once the encounter is marked `finished`, the game leader can no longer:
+
+- save a line-up or set a temporary captain (`createAssembly`, `updateTempTeamCaptain`, temporary captains in `updateEncounterCompetition`);
+- change the players of a game (`updateGame` with a different set of players, side or slot; `createGame` with players);
+- set `finished` back to `false` (`updateEncounterCompetition`).
+
+All three fail with `ENCOUNTER_FINISHED`. Until the 36-hour deadline the game leader can still correct scores and winners. Corrections of players after the finish are made by an encounter admin (`change-any:encounter`, no time limit). The home club's result enterers (`{homeClubId}_enter:results`) can reopen the encounter within 36 hours; they cannot edit games themselves.
+
+The checks use the stored `finished` value, so the `updateEncounterCompetition` call that marks the encounter finished is still accepted, including temporary captains sent with it.
+
+`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader from `date` until the encounter is finished (at most `date + 36h`).
 
 Code:
 
@@ -77,3 +89,4 @@ Clients should tell the user to contact the sports commission.
 | Code | When | `extensions` |
 | --- | --- | --- |
 | `ENCOUNTER_NOT_STARTED` | A game leader saves an assembly or sets a temporary captain before the planned start, or the encounter has no date | `{ code, encounterId: string, startsAt: string (ISO 8601) or null }` |
+| `ENCOUNTER_FINISHED` | After the encounter was marked finished, a game leader saves an assembly, sets a temporary captain, changes the players of a game, or sets `finished` back to `false` | `{ code, encounterId: string }` |
