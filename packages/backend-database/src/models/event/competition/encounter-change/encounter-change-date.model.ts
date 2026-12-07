@@ -27,6 +27,8 @@ import { EncounterChange } from "./encounter-change.model";
 @Table({
   timestamps: true,
   schema: "event",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [{ name: "encounter_change_dates_change_idx", fields: ["encounterChangeId"] }],
 })
 @ObjectType({ description: "A EncounterChangeDate" })
 export class EncounterChangeDate extends Model {
