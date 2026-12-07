@@ -87,10 +87,11 @@ export class CompetitionSyncPointProcessor extends StepProcessor {
           });
 
           await runParallel(
-            games?.map((game) =>
-              this.pointService.createRankingPointforGame(rankingSystem, game, {
-                transaction: this.transaction,
-              })
+            games?.map(
+              (game) => () =>
+                this.pointService.createRankingPointforGame(rankingSystem, game, {
+                  transaction: this.transaction,
+                })
             ) ?? []
           );
 

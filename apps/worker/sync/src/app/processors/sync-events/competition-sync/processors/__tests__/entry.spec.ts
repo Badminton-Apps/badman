@@ -79,7 +79,8 @@ jest.mock("@badman/backend-visual", () => ({
 }));
 
 jest.mock("@badman/utils", () => ({
-  runParallel: (tasks: Array<Promise<unknown>>, _n: number) => Promise.all(tasks),
+  runParallel: (tasks: Array<() => Promise<unknown>>, _n: number) =>
+    Promise.all(tasks.map((task) => task())),
   LevelType: {},
   SubEventTypeEnum: {},
   teamValues: jest.fn().mockReturnValue({}),

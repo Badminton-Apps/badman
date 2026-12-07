@@ -72,7 +72,7 @@ export class CompetitionSyncGameProcessor extends StepProcessor {
 
     const promisses = this.encounters?.map((e) => {
       const filtered = games.filter((g) => g.linkId === e.encounter.id);
-      return this._processEncounter(e.encounter, e.internalId, filtered);
+      return () => this._processEncounter(e.encounter, e.internalId, filtered);
     });
 
     if (!promisses) {

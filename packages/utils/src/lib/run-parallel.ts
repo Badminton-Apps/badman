@@ -1,24 +1,46 @@
-export async function runParallel<T>(promises: Promise<T>[], parallelism = 10): Promise<T[]> {
-  const results: T[] = [];
-  let runningPromises = 0;
-  let currentIndex = 0;
+/**
+ * Runs `tasks` with at most `parallelism` of them at the same time and returns
+ * their results in the order of `tasks`.
+ *
+ * Pass functions, not promises: a promise is already running when it is
+ * created, so a list of promises cannot be limited (BAD-416, D1).
+ *
+ * The limit applies per call: a task that calls runParallel itself starts its
+ * own workers. A limit below 1 or NaN counts as 1.
+ *
+ * When a task fails, no new tasks start; the run waits for the tasks still
+ * running and then rejects with the first error. That way nothing keeps using
+ * a transaction after the caller has seen the error and rolled it back.
+ */
+export async function runParallel<T>(
+  tasks: ReadonlyArray<() => Promise<T>>,
+  parallelism = 10
+): Promise<T[]> {
+  const results = new Array<T>(tasks.length);
+  // NaN would start no workers at all and silently skip every task.
+  const limit = Number.isNaN(parallelism) ? 1 : Math.max(1, Math.floor(parallelism));
+  let next = 0;
+  let failed = false;
+  let firstError: unknown;
 
-  while (currentIndex < promises.length) {
-    if (runningPromises < parallelism) {
-      const promise = promises[currentIndex];
-      currentIndex++;
-      runningPromises++;
-
-      const result = await promise;
-      results.push(result);
-      runningPromises--;
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      // Adjust the delay time (e.g., 100 milliseconds) to balance performance and responsiveness
+  const worker = async () => {
+    while (!failed && next < tasks.length) {
+      const index = next++;
+      try {
+        results[index] = await tasks[index]();
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
     }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+
+  if (failed) {
+    throw firstError;
   }
-
-  await Promise.all(promises); // Wait for all promises to complete
-
   return results;
 }
