@@ -63,6 +63,12 @@ export class PlayerLevelsInput {
   mix?: number;
 }
 
+/** The order of a player's places when the client sends none: newest first. */
+const newestRankingPlacesOrder = (): [string, string][] => [
+  ["rankingDate", "DESC"],
+  ["id", "DESC"],
+];
+
 @Resolver(() => Player)
 export class PlayersResolver {
   protected readonly logger = new Logger(PlayersResolver.name);
@@ -201,10 +207,14 @@ export class PlayersResolver {
     @Parent() player: Player,
     @Args() listArgs: ListArgs
   ): Promise<RankingPlace[]> {
-    const places = await player.getRankingPlaces({
-      order: [["rankingDate", "DESC"]],
-      ...ListArgs.toFindOptions(listArgs),
-    });
+    // toFindOptions always returns an order (`[]` when the client sends none),
+    // which used to override this default and made take: 1 return an arbitrary
+    // place (BAD-415, T024a). Without a client order: newest first.
+    const options = ListArgs.toFindOptions(listArgs);
+    if (!listArgs?.order?.length) {
+      options.order = newestRankingPlacesOrder();
+    }
+    const places = await player.getRankingPlaces(options);
 
     const findSystem = await this.loadSystemsByIds(places.map((place) => place.systemId));
 
