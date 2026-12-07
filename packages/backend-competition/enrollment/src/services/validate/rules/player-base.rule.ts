@@ -1,11 +1,17 @@
 import { sortTeams } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks if a player is in the basePlayers array of 2 teams of the same type
  */
 export class PlayerBaseRule extends Rule {
+  /**
+   * A player is a base player of one team per kind of competition (C320 art.
+   * 50§3): blocks (BAD-398, S1-V4 f).
+   */
+  readonly onSubmit: SubmitBehaviour = "block";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
     const sortedTeamsByTeamNumberAndType = enrollment.teams.sort((a, b) =>

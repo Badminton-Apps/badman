@@ -1,7 +1,12 @@
 import { EnrollmentValidationData, RuleResult, EnrollmentValidationError } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 export class TeamSubeventIndexRule extends Rule {
+  /**
+   * Division limits are session 2 (BAD-402); until then they warn.
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 

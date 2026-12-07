@@ -4,12 +4,18 @@ import {
   EnrollmentValidationTeam,
   RuleResult,
 } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks if a player is part of the base of team A and plays in team B as team or backup player
  */
 export class PlayerSubEventRule extends Rule {
+  /**
+   * Only warnings: a base player of one team listed in another team of the
+   * same sub-event.
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 

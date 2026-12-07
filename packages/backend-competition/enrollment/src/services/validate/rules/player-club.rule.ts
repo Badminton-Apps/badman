@@ -1,13 +1,19 @@
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
 import { ClubMembershipType, membershipCheckInstant } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks that every player may play for the club in the season (C320 art. 44,
  * C925, C950). See `clubsThePlayerMayPlayFor` for which memberships count.
  */
 export class PlayerClubRule extends Rule {
+  /**
+   * Badminton Vlaanderen blocks this once memberships come from Twizzit.
+   * Badman does not sync them yet, so it warns (BAD-398, S1-V4 e).
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData): Promise<RuleResult[]> {
     const results = [] as RuleResult[];
     // get all players from the teams
