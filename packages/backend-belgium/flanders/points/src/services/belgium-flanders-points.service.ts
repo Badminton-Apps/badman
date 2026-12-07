@@ -21,6 +21,20 @@ const sameLevel = (stored: unknown, calculated: unknown): boolean => {
   return Number(stored) === Number(calculated);
 };
 
+/**
+ * The RankingPoint attributes to load for `existingPoints` of
+ * createRankingPointforGame (BAD-416, D3). Load them with this list: without
+ * `playerId` every point looks missing and is written again on each sync.
+ */
+export const EXISTING_POINT_ATTRIBUTES = [
+  "id",
+  "gameId",
+  "systemId",
+  "playerId",
+  "points",
+  "differenceInLevel",
+] as const;
+
 @Injectable()
 export class BelgiumFlandersPointsService {
   public async createRankingPointforGame(
@@ -28,6 +42,12 @@ export class BelgiumFlandersPointsService {
     game: Game,
     options?: {
       transaction?: Transaction;
+      /**
+       * The game's stored points for this system, loaded with
+       * EXISTING_POINT_ATTRIBUTES. When given, they are not read again
+       * (BAD-416, D3); leave it out when they were not loaded.
+       */
+      existingPoints?: RankingPoint[];
     }
   ): Promise<RankingPoint[]> {
     const transaction = options?.transaction;
@@ -127,13 +147,15 @@ export class BelgiumFlandersPointsService {
 
     if (rankings.length > 0) {
       // get existing ranking points
-      const points = await RankingPoint.findAll({
-        where: {
-          gameId: game.id,
-          systemId: system.id,
-        },
-        transaction,
-      });
+      const points =
+        options?.existingPoints ??
+        (await RankingPoint.findAll({
+          where: {
+            gameId: game.id,
+            systemId: system.id,
+          },
+          transaction,
+        }));
 
       for (const ranking of rankings) {
         // find if there is already a ranking point for this player

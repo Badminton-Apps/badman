@@ -13,7 +13,10 @@ import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Sequelize } from "sequelize-typescript";
 
-import { BelgiumFlandersPointsService } from "./belgium-flanders-points.service";
+import {
+  EXISTING_POINT_ATTRIBUTES,
+  BelgiumFlandersPointsService,
+} from "./belgium-flanders-points.service";
 
 describe("BelgiumFlandersPointsService", () => {
   let service: BelgiumFlandersPointsService;
@@ -674,6 +677,50 @@ describe("BelgiumFlandersPointsService", () => {
       await service.createRankingPointforGame(system, game);
 
       expect(save).not.toHaveBeenCalled();
+    });
+
+    it("uses the existing points it is given instead of reading them (BAD-416, D3)", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      const existingPoints = await RankingPoint.findAll({ where: { gameId: game.id } });
+
+      const findAll = jest.spyOn(RankingPoint, "findAll");
+      const save = jest.spyOn(RankingPoint.prototype, "save");
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      expect(findAll).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("creates the points missing from the existing points it is given", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      const existingPoints = await RankingPoint.findAll({ where: { playerId: winnerId } });
+      await RankingPoint.destroy({ where: { playerId: loserId } });
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      const points = await RankingPoint.findAll({ where: { gameId: game.id } });
+      expect(points.map((p) => p.playerId).sort()).toEqual([winnerId, loserId].sort());
+    });
+
+    it("updates a changed point it is given with the sync's attribute list instead of adding one", async () => {
+      const game = await buildGame();
+      await service.createRankingPointforGame(system, game);
+      await RankingPoint.update({ differenceInLevel: -1 }, { where: { playerId: loserId } });
+      // The attributes the competition point step loads (gamePoints.ts)
+      const existingPoints = await RankingPoint.findAll({
+        attributes: [...EXISTING_POINT_ATTRIBUTES],
+        where: { gameId: game.id, systemId: system.id },
+      });
+
+      await service.createRankingPointforGame(system, game, { existingPoints });
+
+      const points = await RankingPoint.findAll({ where: { gameId: game.id } });
+      expect(points).toHaveLength(2);
+      const loser = points.find((p) => p.playerId === loserId);
+      expect(Number(loser?.differenceInLevel)).toBe(-2);
     });
 
     it("saves points whose difference in level changed", async () => {
