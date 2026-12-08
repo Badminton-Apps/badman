@@ -57,7 +57,7 @@ Known claim names as of 2026-11-18 (unused claims were removed in BAD-393):
 | `change:transfer`                 | global | Accept/reject player transfers                          |
 | `edit:claims`                     | global | Assign claims to players (full admin in practice)       |
 | `edit:faq`                        | global | Edit FAQ content                                        |
-| `edit:ranking`                    | global | Edit ranking systems and players' rankings              |
+| `edit:ranking`                    | global | Edit ranking systems, rankings; ranking upload          |
 | `edit:system-settings`            | global | Edit system settings                                    |
 | `export-exceptions:competition`   | global | Export competition exceptions                           |
 | `export-locations:competition`    | global | Export competition locations                            |
@@ -233,7 +233,7 @@ npm run seed:admin
 
 ### How it works end-to-end
 
-1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS and loads the `Player` row. Does **not** block requests without a token — access control is entirely deferred to resolvers.
+1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS and loads the `Player` row. Does **not** block requests without a token — access control is left to the resolvers, and to guards on the REST upload endpoints (`ChangeTransferGuard`, `EditRankingGuard`).
 2. The `@User()` decorator extracts `request.user`. If the DB lookup failed, returns a stub with `hasAnyPermission: () => false`.
 3. Resolver calls `await user.hasAnyPermission([...])` — a simple `Array.includes` over a flat string array.
 4. That array is built by `getPermissions()` on the Player model:
