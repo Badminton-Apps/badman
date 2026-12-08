@@ -45,8 +45,6 @@ import {
   TeamClubBaseRuleParams,
   TeamSubeventIndexRule,
   TeamSubeventIndexRuleParams,
-  TeamSubsIndexRule,
-  TeamSubsIndexRuleParams,
 } from "./rules";
 
 describe("AssemblyValidationService", () => {
@@ -92,7 +90,6 @@ describe("AssemblyValidationService", () => {
 
     event = await EventCompetitionBuilder.Create(LevelType.PROV)
       .WithYear(2020)
-      .WithUsedRanking({ amount: 4, unit: "months" })
       .WithName("Test Event")
       .WithSubEvent(subEventBuilder.WithDraw(drawBuilder.WithEnouncter(encounterBuilder)))
       .Build();
@@ -460,39 +457,6 @@ describe("AssemblyValidationService", () => {
           expect(error?.params?.["teamIndex"]).toBe(50);
           expect(error?.params?.["minIndex"]).toBe(53);
           expect(error?.params?.["maxIndex"]).toBe(70);
-        });
-      });
-    });
-
-    describe("Rule [TeamSubsIndexRule]", () => {
-      beforeEach(async () => {
-        await service.clearRules();
-        await service.registerRule(TeamSubsIndexRule, {
-          activated: true,
-        });
-      });
-
-      describe("warning", () => {
-        it.skip("should give warning if the sub is better than one of the players", async () => {
-          const validation = await service.validate({
-            systemId: system.id,
-            teamId: team?.id,
-            encounterId: encounter.id,
-            single1: player666.id,
-            single2: player777.id,
-            single3: player888.id,
-            single4: player999.id,
-            subtitudes: [player888.id],
-          });
-
-          expect(validation).toBeDefined();
-
-          const warning = validation.warnings?.find(
-            (e) => e.message === "all.competition.team-assembly.warnings.subtitute-team-index"
-          ) as AssemblyValidationError<TeamSubsIndexRuleParams>;
-
-          expect(warning).toBeDefined();
-          expect(warning?.params?.["subtitute"]).toBe(player888.id);
         });
       });
     });
