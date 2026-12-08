@@ -5,6 +5,7 @@ import { FastifyReply } from "fastify";
 import moment from "moment";
 import { Worker } from "worker_threads";
 import * as XLSX from "xlsx";
+import { EditRankingGuard } from "../guards";
 import { MembersRolePerGroupData, UpdateRankingService } from "../services";
 import workerThreadFilePath from "../worker/config";
 import { ConfigService } from "@nestjs/config";
@@ -19,7 +20,7 @@ export class UploadRankingController {
   ) {}
 
   @Post("preview")
-  @UseGuards(UploadGuard)
+  @UseGuards(EditRankingGuard, UploadGuard)
   async preview(@File() file: MultipartFile) {
     const mappedData = await this._readFile(file, 10);
 
@@ -33,7 +34,7 @@ export class UploadRankingController {
   }
 
   @Post("process")
-  @UseGuards(UploadGuard)
+  @UseGuards(EditRankingGuard, UploadGuard)
   async process(@File() file: MultipartFile, @Res() res: FastifyReply) {
     this._readFile(file).then((mappedData) => {
       const updateCompStatus =
