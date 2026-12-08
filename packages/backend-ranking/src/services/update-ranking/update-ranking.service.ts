@@ -412,11 +412,13 @@ export class UpdateRankingService {
               }
             }
 
-            // end other club membership(s)
+            // end other club membership(s) on the day before the start;
+            // clone, because moment's subtract changes the date it is called on
+            const dayBeforeStart = inputStartDate.clone().subtract(1, "day").toDate();
             for (const otherClub of playerClubs.filter(
               (c) => c.id !== club.id && c.ClubPlayerMembership.end == null
             )) {
-              otherClub.ClubPlayerMembership.end = inputStartDate.subtract(1, "day").toDate();
+              otherClub.ClubPlayerMembership.end = dayBeforeStart;
               otherClub.ClubPlayerMembership.confirmed = true;
               await otherClub.ClubPlayerMembership.save({ transaction });
             }
