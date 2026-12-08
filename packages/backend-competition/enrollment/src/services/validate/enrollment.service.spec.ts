@@ -56,7 +56,6 @@ describe("EnrollmentValidationService", () => {
 
     //   await EventCompetitionBuilder.Create()
     //     .WithYear(2020)
-    //     .WithUsedRanking({ amount: 4, unit: 'months' })
     //     .WithName('Test Event')
     //     .WithSubEvent(
     //       subEventBuilder.WithDraw(drawBuilder.WithEnouncter(encounterBuilder))

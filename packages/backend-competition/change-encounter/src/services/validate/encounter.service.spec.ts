@@ -54,7 +54,6 @@ describe("EncounterValidationService", () => {
 
     event = await EventCompetitionBuilder.Create(LevelType.PROV)
       .WithYear(2020)
-      .WithUsedRanking({ amount: 4, unit: "months" })
       .WithName("Test Event")
       .WithSubEvent(subEventBuilder.WithDraw(drawBuilder.WithEnouncter(encounterBuilder)))
       .Build();

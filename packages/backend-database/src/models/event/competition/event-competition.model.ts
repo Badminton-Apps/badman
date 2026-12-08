@@ -1,4 +1,4 @@
-import { LevelType, UsedRankingTiming } from "@badman/utils";
+import { LevelType } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -174,28 +174,6 @@ export class EventCompetition extends Model<
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   teamMatcher?: string;
-
-  @Field(() => Int)
-  @Column(DataType.NUMBER)
-  usedRankingAmount?: number;
-
-  @Field(() => String)
-  @Column(DataType.ENUM("months", "weeks", "days"))
-  usedRankingUnit?: "months" | "weeks" | "days";
-
-  get usedRanking(): UsedRankingTiming {
-    if (!this.usedRankingAmount || !this.usedRankingUnit) {
-      return {
-        amount: 0,
-        unit: "days",
-      };
-    }
-
-    return {
-      amount: this.usedRankingAmount,
-      unit: this.usedRankingUnit,
-    };
-  }
 
   @Field(() => Boolean)
   @Column({

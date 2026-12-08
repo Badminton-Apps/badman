@@ -151,10 +151,7 @@ function addEncounters(season: number) {
     .WithIndex(53, 70)
     .WitnMaxLevel(6);
 
-  const event = EventCompetitionBuilder.Create(LevelType.PROV, true, season, {
-    amount: 4,
-    unit: "months",
-  }).WithName("Test Event");
+  const event = EventCompetitionBuilder.Create(LevelType.PROV, true, season).WithName("Test Event");
 
   event.WithSubEvent(subEventMX);
   event.WithSubEvent(subEventM);

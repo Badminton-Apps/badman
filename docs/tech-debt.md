@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.13 — 2026-12-08 — "Event: `usedRankingUnit` / `usedRankingAmount`": the
+  fields are gone from the model and the API; only the columns remain (BAD-449, BAD-450).
 - v1.12 — 2026-12-07 — Add "Event: `usedRankingUnit` / `usedRankingAmount`
   no longer read" (BAD-407).
 - v1.11 — 2026-12-07 — "Season module: database instants assume
@@ -63,7 +65,7 @@ Versions (newest first):
 | [Enrollment validation: cross-request caching deferred](#enrollment-validation-cross-request-caching-deferred)                   | Backend  | `packages/backend-competition/enrollment/src/services/cache/enrollment-validation-cache.service.ts`                                            | ~1–2 days                        | First complaint that repeated `enrollmentValidation(validate: true)` calls are slow across separate GraphQL requests         | open   |
 | [Season module: database instants assume midnight-in-Brussels storage](#season-module-database-instants-assume-midnight-in-brussels-storage) | Backend | `packages/utils/src/lib/season/calendar.ts`, `packages/utils/src/lib/season/season.ts` | M | a service runs without `TZ=Europe/Brussels`, or a feature needs exact membership dates for 2022–2023 data | open |
 | [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
-| [Event: `usedRankingUnit` / `usedRankingAmount` no longer read](#event-usedrankingunit--usedrankingamount-no-longer-read) | Backend | `packages/backend-database/src/models/event/competition/event-competition.model.ts` | ~half day (BE) + FE query | the next change to the event settings screen, or a client asks why changing them has no effect | open |
+| [Event: `usedRankingUnit` / `usedRankingAmount` columns still in the database](#event-usedrankingunit--usedrankingamount-columns-still-in-the-database) | Backend | `event."EventCompetitions"`, `event."EventTournaments"` | ~1 hour (BAD-450) | the release after BAD-449 is in production | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -179,12 +181,12 @@ Versions (newest first):
 - **Fix**: run the integration specs in CI against a Postgres service container, or run the unit specs that load `DatabaseModule` on Postgres.
 - **Status**: open. **Owner**: unowned.
 
-### Event: `usedRankingUnit` / `usedRankingAmount` no longer read
+### Event: `usedRankingUnit` / `usedRankingAmount` columns still in the database
 
-- **Where**: the `EventCompetition` model and GraphQL type; the frontend still requests them in `GetClubTeams`.
-- **What**: since BAD-407 the line-up check uses the enrollment ranking (7 May) for who may play and the ranking on the playing date for the order (Badminton Vlaanderen, A4). The event's line-up setting, which picked a month (May on every event), is no longer read anywhere in the backend, but the fields stay in the database and the API.
-- **Why we shipped it**: removing them needs a migration, an API change and a frontend change, outside the scope of a rules session.
-- **Fix**: drop the fields from the frontend queries and the settings screen, then mark them deprecated in GraphQL and remove the columns with a migration.
+- **Where**: the columns on `event."EventCompetitions"` and `event."EventTournaments"`. Linear: BAD-450.
+- **What**: since BAD-407 nothing reads the events' line-up ranking setting, and since BAD-449 no model or GraphQL type maps it. The columns and their enum types are still in the database; every event has the default (months, 4).
+- **Why we shipped it**: migrations run before the new code is deployed, so dropping the columns in the release that stops mapping them would break the old API and workers during the deploy.
+- **Fix**: in a release after BAD-449, a migration drops both columns and their enum types; `down` restores them with the default.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend
