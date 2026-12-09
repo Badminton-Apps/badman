@@ -81,6 +81,38 @@ export const WINNER_STATUS = {
  */
 export const VALID_WINNER_VALUES = Object.values(WINNER_STATUS);
 
+const WINS_FOR_HOME: number[] = [
+  WINNER_STATUS.HOME_TEAM_WIN,
+  WINNER_STATUS.AWAY_TEAM_FORFEIT,
+  WINNER_STATUS.AWAY_TEAM_DISQUALIFIED,
+  WINNER_STATUS.AWAY_TEAM_PLAYER_ABSENT,
+];
+const WINS_FOR_AWAY: number[] = [
+  WINNER_STATUS.AWAY_TEAM_WIN,
+  WINNER_STATUS.HOME_TEAM_FORFEIT,
+  WINNER_STATUS.HOME_TEAM_DISQUALIFIED,
+  WINNER_STATUS.HOME_TEAM_PLAYER_ABSENT,
+];
+
+/**
+ * The team a match counts for, in the encounter score and the standings
+ * (BAD-70). A forfeit, an absent player or a disqualification counts for the
+ * other team. Not played, no players present and a stopped match count for
+ * nobody.
+ */
+export const winningTeam = (winner?: number | null): "home" | "away" | undefined => {
+  if (winner == null) {
+    return undefined;
+  }
+  if (WINS_FOR_HOME.includes(winner)) {
+    return "home";
+  }
+  if (WINS_FOR_AWAY.includes(winner)) {
+    return "away";
+  }
+  return undefined;
+};
+
 @Table({
   timestamps: true,
   schema: "event",
@@ -300,25 +332,10 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
     });
     const scores = games.reduce(
       (acc, game) => {
-        const winsForHome: number[] = [
-          WINNER_STATUS.HOME_TEAM_WIN,
-          WINNER_STATUS.AWAY_TEAM_FORFEIT,
-          WINNER_STATUS.AWAY_TEAM_DISQUALIFIED,
-          WINNER_STATUS.AWAY_TEAM_PLAYER_ABSENT,
-        ];
-        const winsForAway: number[] = [
-          WINNER_STATUS.AWAY_TEAM_WIN,
-          WINNER_STATUS.HOME_TEAM_FORFEIT,
-          WINNER_STATUS.HOME_TEAM_DISQUALIFIED,
-          WINNER_STATUS.HOME_TEAM_PLAYER_ABSENT,
-        ];
-
-        // We don't count WINNER_STATUS.NO_PLAYERS_PRESENT, WINNER_STATUS.GAME_STOPPED
-        // In that case, the sum of the scores will be less than 8
-        const winnerStatus = game.winner;
-        if (winnerStatus) {
-          acc.home += winsForHome.includes(winnerStatus) ? 1 : 0;
-          acc.away += winsForAway.includes(winnerStatus) ? 1 : 0;
+        // A match without a winner counts for nobody, so the sum can be less than 8
+        const team = winningTeam(game.winner);
+        if (team) {
+          acc[team]++;
         }
         return acc;
       },

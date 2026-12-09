@@ -4,6 +4,7 @@ import {
   EventEntry,
   Standing,
   Team,
+  winningTeam,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
 import { runParallel, sortStanding } from "@badman/utils";
@@ -124,10 +125,13 @@ export class DrawStandingCompetitionProcessor {
 
       const encounterGames = await encounter.getGames();
       for (const game of encounterGames ?? []) {
-        if (game.winner == 1) {
+        // A forfeit, absence or disqualification counts for the other team,
+        // a match without a winner for nobody (BAD-70)
+        const team = winningTeam(game.winner);
+        if (team === "home") {
           homeStanding.gamesWon++;
           awayStanding.gamesLost++;
-        } else {
+        } else if (team === "away") {
           awayStanding.gamesWon++;
           homeStanding.gamesLost++;
         }

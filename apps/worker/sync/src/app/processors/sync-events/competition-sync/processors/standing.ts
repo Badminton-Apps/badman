@@ -5,6 +5,7 @@ import {
   Game,
   Standing,
   Team,
+  winningTeam,
 } from "@badman/backend-database";
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { DrawStepData } from "./draw";
@@ -113,10 +114,13 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
       const encoutnerGames = this.games?.filter((g) => g.linkId === encounter.id) ?? [];
 
       for (const game of encoutnerGames ?? []) {
-        if (game.winner == 1) {
+        // A forfeit, absence or disqualification counts for the other team,
+        // a match without a winner for nobody (BAD-70)
+        const team = winningTeam(game.winner);
+        if (team === "home") {
           homeStanding.gamesWon++;
           awayStanding.gamesLost++;
-        } else {
+        } else if (team === "away") {
           awayStanding.gamesWon++;
           homeStanding.gamesLost++;
         }
