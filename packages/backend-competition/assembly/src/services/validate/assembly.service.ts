@@ -26,6 +26,7 @@ import { Logger, OnModuleDestroy } from "@nestjs/common";
 import { attachRankingPlaces } from "../ranking-places";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../models";
 import {
+  bindsBasePlayers,
   PlayerCompStatusRule,
   PlayerGenderRule,
   PlayerMaxGamesRule,
@@ -444,10 +445,15 @@ export class AssemblyValidationService
     );
 
     // Filter memberships
-    const filteredMemberships = memberships.filter((m) => {
-      const t = clubTeams.find((t) => t.id === m.teamId);
-      return (t?.teamNumber ?? 0) <= (team.teamNumber ?? 0) || m.subEventId == subEvent.id;
-    });
+    const filteredMemberships = memberships.filter((m) =>
+      bindsBasePlayers(
+        { teamNumber: team.teamNumber, subEventId: subEvent.id },
+        {
+          teamNumber: clubTeams.find((t) => t.id === m.teamId)?.teamNumber,
+          subEventId: m.subEventId,
+        }
+      )
+    );
 
     // Process meta data
     let meta = filteredMemberships.find((m) => m.teamId == args.teamId)?.meta;
