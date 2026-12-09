@@ -1,4 +1,7 @@
 import {
+  Assembly,
+  Club,
+  ClubPlayerMembership,
   DrawCompetition,
   EncounterCompetition,
   EntryCompetitionPlayer,
@@ -26,11 +29,14 @@ import { Logger, OnModuleDestroy } from "@nestjs/common";
 import { attachRankingPlaces } from "../ranking-places";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../models";
 import {
+  bindsBasePlayers,
+  PlayerClubRule,
   PlayerCompStatusRule,
   PlayerGenderRule,
   PlayerMaxGamesRule,
   PlayerMinLevelRule,
   PlayerOrderRule,
+  SamePairsRule,
   TeamBaseIndexRule,
   TeamClubBaseRule,
   TeamSubeventIndexRule,
@@ -86,6 +92,8 @@ export class AssemblyValidationService
     await this.registerRule(PlayerMinLevelRule);
     await this.registerRule(PlayerMaxGamesRule);
     await this.registerRule(PlayerGenderRule);
+    await this.registerRule(PlayerClubRule);
+    await this.registerRule(SamePairsRule);
 
     this._logger.log("Rules initialized");
   }
@@ -444,10 +452,15 @@ export class AssemblyValidationService
     );
 
     // Filter memberships
-    const filteredMemberships = memberships.filter((m) => {
-      const t = clubTeams.find((t) => t.id === m.teamId);
-      return (t?.teamNumber ?? 0) <= (team.teamNumber ?? 0) || m.subEventId == subEvent.id;
-    });
+    const filteredMemberships = memberships.filter((m) =>
+      bindsBasePlayers(
+        { teamNumber: team.teamNumber, subEventId: subEvent.id },
+        {
+          teamNumber: clubTeams.find((t) => t.id === m.teamId)?.teamNumber,
+          subEventId: m.subEventId,
+        }
+      )
+    );
 
     // Process meta data
     let meta = filteredMemberships.find((m) => m.teamId == args.teamId)?.meta;
@@ -472,21 +485,57 @@ export class AssemblyValidationService
     const orderRankingDate = lineUpOrderRankingDate(encounter?.date);
 
     // Parallelize player data fetching
-    const [players, subs, orderPlaces] = await Promise.all([
-      idPlayers.length > 0
-        ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
-        : Promise.resolve([]),
-      idSubs && idSubs.length > 0
-        ? this.fetchSubstitutePlayers(idSubs, system, event.season)
-        : Promise.resolve([]),
-      idPlayers.length + idSubs.length > 0
-        ? findLatestRankingPlaces({
-            playerIds: [...idPlayers, ...idSubs],
-            systemId: system.id,
-            onOrBefore: orderRankingDate,
-          })
-        : Promise.resolve(new Map()),
-    ]);
+    const lineUpIds = [...idPlayers, ...idSubs];
+    // The opponent's saved line-up, for pairs that would meet twice (BAD-461)
+    const opponentTeamId =
+      encounter?.homeTeamId === team.id
+        ? encounter?.awayTeamId
+        : encounter?.awayTeamId === team.id
+          ? encounter?.homeTeamId
+          : undefined;
+
+    const [players, subs, orderPlaces, club, clubMemberships, opponentAssembly] = await Promise.all(
+      [
+        idPlayers.length > 0
+          ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
+          : Promise.resolve([]),
+        idSubs && idSubs.length > 0
+          ? this.fetchSubstitutePlayers(idSubs, system, event.season)
+          : Promise.resolve([]),
+        lineUpIds.length > 0
+          ? findLatestRankingPlaces({
+              playerIds: lineUpIds,
+              systemId: system.id,
+              onOrBefore: orderRankingDate,
+            })
+          : Promise.resolve(new Map()),
+        // Club membership on the day of the encounter (BAD-460); without a
+        // date there is nothing to check.
+        encounter?.date ? Club.findByPk(team.clubId, { attributes: ["id", "name"] }) : null,
+        encounter?.date && lineUpIds.length > 0
+          ? ClubPlayerMembership.findAll({
+              where: { playerId: lineUpIds },
+              include: [{ model: Club, attributes: ["id", "name"] }],
+              // The newest membership names the player's club in the warning.
+              order: [["start", "DESC"]],
+            })
+          : Promise.resolve([] as ClubPlayerMembership[]),
+        encounter && opponentTeamId
+          ? Assembly.findOne({
+              where: { encounterId: encounter.id, teamId: opponentTeamId },
+              attributes: ["id", "assembly"],
+              // Older encounters can have several rows per team: the newest wins.
+              order: [["updatedAt", "DESC"]],
+            })
+          : null,
+      ]
+    );
+    const opponentLineUp = opponentAssembly?.assembly;
+    const membershipsByPlayer = new Map<string, ClubPlayerMembership[]>();
+    for (const m of clubMemberships) {
+      if (!m.playerId) continue;
+      membershipsByPlayer.set(m.playerId, [...(membershipsByPlayer.get(m.playerId) ?? []), m]);
+    }
     const orderLevels = new Map<string, DisciplineLevels>(
       [...players, ...subs].map((p) => [p.id, competitionLevels(orderPlaces.get(p.id), system)])
     );
@@ -524,6 +573,16 @@ export class AssemblyValidationService
       system,
       orderLevels,
       orderRankingDate,
+      club: club ?? undefined,
+      memberships: membershipsByPlayer,
+      opponentDoubles: opponentLineUp
+        ? [
+            opponentLineUp.double1,
+            opponentLineUp.double2,
+            opponentLineUp.double3,
+            opponentLineUp.double4,
+          ]
+        : undefined,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),
       single3: players.find((p) => p.id === args.single3),

@@ -312,6 +312,9 @@
       "team-index-ignored": "Ploegindex basisspelers mag onderschreden worden bij de 1e ploeg.",
       "title": "Ploegopstelling",
       "warnings": {
+        "player-club": "<strong>{player.fullName}</strong> is op de dag van de ontmoeting geen lid van {club.name} (club: {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> heeft op de dag van de ontmoeting geen club",
+        "same-pairs": "Dezelfde paren van beide ploegen spelen tegen elkaar in <strong>{game1}</strong> en <strong>{game2}</strong>. De wedstrijdleider wisselt de paren van de bezoekers om bij het startuur.",
         "subtitute-team-index": "s"
       }
     },

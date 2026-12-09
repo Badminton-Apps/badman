@@ -5,6 +5,9 @@ jest.mock("@badman/backend-database", () => ({
 }));
 
 import {
+  Assembly,
+  Club,
+  ClubPlayerMembership,
   EncounterCompetition,
   LatestRankingPlace,
   Player,
@@ -92,6 +95,9 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
       jest.spyOn(internals, "getSeasonSubEventsWithCache").mockResolvedValue([]);
       jest.spyOn(internals, "getClubTeamsWithCache").mockResolvedValue([]);
       jest.spyOn(internals, "getMembershipsWithCache").mockResolvedValue([]);
+      jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+      jest.spyOn(ClubPlayerMembership, "findAll").mockResolvedValue([]);
+      jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
       const fetch = jest
         .spyOn(internals, "batchFetchPlayersWithCache")
         .mockImplementation(async (ids) =>

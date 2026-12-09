@@ -3,7 +3,8 @@ import { LoggingAction } from "@badman/utils";
 import { Transaction } from "sequelize";
 import { Logging } from "../system/logging.model";
 import { GamePlayerMembership } from "./game-player.model";
-import { Game } from "./game.model";
+import { EncounterCompetition } from "./competition/encounter-competition.model";
+import { Game, WINNER_STATUS } from "./game.model";
 
 const transaction = { id: "tx" } as unknown as Transaction;
 
@@ -123,5 +124,74 @@ describe("Game delete log", () => {
 
     expect(findAllSpy).not.toHaveBeenCalled();
     expect(bulkCreateSpy).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * An encounter has 8 matches; the team that wins the most matches wins it,
+ * and 4-4 is a draw (C320 art. 29, 75§4). A match lost by forfeit or by an
+ * absent player (art. 56§1-2, 63§2) or by disqualification (art. 54§11, C800
+ * 16.7.2) counts for the other team. A match without players on either side
+ * counts for nobody (art. 56§3). A stopped match is left out: whether it
+ * counts is still open with Badminton Vlaanderen (S4-V15).
+ */
+describe("Encounter score (C320 art. 29)", () => {
+  const encounterWith = (winners: (number | null)[], current = { home: 0, away: 0 }) =>
+    ({
+      id: "enc-1",
+      homeScore: current.home,
+      awayScore: current.away,
+      getGames: jest.fn().mockResolvedValue(winners.map((winner) => ({ winner }))),
+      update: jest.fn().mockResolvedValue(undefined),
+    }) as unknown as EncounterCompetition & { update: jest.Mock };
+
+  beforeEach(() => jest.spyOn(console, "log").mockImplementation(() => undefined));
+  afterEach(() => jest.restoreAllMocks());
+
+  it("counts wins, forfeits, absent players and disqualifications for the right team", async () => {
+    const encounter = encounterWith([
+      WINNER_STATUS.HOME_TEAM_WIN,
+      WINNER_STATUS.HOME_TEAM_WIN,
+      WINNER_STATUS.AWAY_TEAM_FORFEIT,
+      WINNER_STATUS.AWAY_TEAM_PLAYER_ABSENT,
+      WINNER_STATUS.AWAY_TEAM_DISQUALIFIED,
+      WINNER_STATUS.AWAY_TEAM_WIN,
+      WINNER_STATUS.HOME_TEAM_FORFEIT,
+      WINNER_STATUS.HOME_TEAM_PLAYER_ABSENT,
+    ]);
+
+    await Game.updateEncounterScore(encounter, { transaction });
+
+    expect(encounter.update).toHaveBeenCalledWith({ homeScore: 5, awayScore: 3 }, { transaction });
+  });
+
+  it("records 4-4", async () => {
+    const encounter = encounterWith([1, 1, 1, 1, 2, 2, 2, WINNER_STATUS.HOME_TEAM_DISQUALIFIED]);
+
+    await Game.updateEncounterScore(encounter, { transaction });
+
+    expect(encounter.update).toHaveBeenCalledWith({ homeScore: 4, awayScore: 4 }, { transaction });
+  });
+
+  it("counts unplayed matches and matches without players for nobody", async () => {
+    const encounter = encounterWith([
+      1,
+      2,
+      WINNER_STATUS.NOT_YET_PLAYED,
+      null,
+      WINNER_STATUS.NO_PLAYERS_PRESENT,
+    ]);
+
+    await Game.updateEncounterScore(encounter, { transaction });
+
+    expect(encounter.update).toHaveBeenCalledWith({ homeScore: 1, awayScore: 1 }, { transaction });
+  });
+
+  it("leaves an unchanged score alone", async () => {
+    const encounter = encounterWith([1, 2], { home: 1, away: 1 });
+
+    await Game.updateEncounterScore(encounter, { transaction });
+
+    expect(encounter.update).not.toHaveBeenCalled();
   });
 });

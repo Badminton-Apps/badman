@@ -53,3 +53,64 @@ describe("PlayerMinLevelRule (line-up, BAD-407)", () => {
     expect((await new PlayerMinLevelRule().validate(lineUp(undefined))).valid).toBe(true);
   });
 });
+
+/**
+ * Except in team 1, nobody may play whose enrollment level is stronger than
+ * the maximum of the division, in a discipline that counts for the encounter
+ * (C320 art. 51§6, 25§6, 55§2): single and double, plus mixed in a mixed
+ * encounter. A granted exception lifts this.
+ *
+ * Example: team 2 in 2e provinciale heren, maximum level 4.
+ */
+describe("PlayerMinLevelRule (C320 art. 51§6, 55§2)", () => {
+  type Place = { single: number; double: number; mix: number };
+  const divisionLineUp = (
+    may: Place,
+    options: { teamNumber?: number; type?: SubEventTypeEnum; levelException?: boolean } = {}
+  ) =>
+    ({
+      type: options.type ?? SubEventTypeEnum.M,
+      system: { amountOfLevels: 12, maxDiffLevels: 2 },
+      team: { teamNumber: options.teamNumber ?? 2 },
+      subEvent: { maxLevel: 4 },
+      meta: {
+        competition: { players: [{ id: "p1", levelException: options.levelException }] },
+      },
+      single1: { id: "p1", fullName: "p1", rankingPlaces: [may] } as unknown as Player,
+    }) as unknown as AssemblyValidationData;
+  const validate = (data: AssemblyValidationData) => new PlayerMinLevelRule().validate(data);
+
+  it("lets a player at the maximum level play", async () => {
+    expect((await validate(divisionLineUp({ single: 4, double: 5, mix: 5 }))).valid).toBe(true);
+  });
+
+  it("reports a player stronger than the maximum level", async () => {
+    const result = await validate(divisionLineUp({ single: 3, double: 5, mix: 5 }));
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        message: "all.competition.team-assembly.errors.player-min-level",
+        params: expect.objectContaining({ minLevel: 4, rankingType: "single" }),
+      }),
+    ]);
+  });
+
+  it("lets a player with an exception play", async () => {
+    const data = divisionLineUp({ single: 3, double: 5, mix: 5 }, { levelException: true });
+    expect((await validate(data)).valid).toBe(true);
+  });
+
+  it("lets anyone play in team 1", async () => {
+    const data = divisionLineUp({ single: 1, double: 1, mix: 1 }, { teamNumber: 1 });
+    expect((await validate(data)).valid).toBe(true);
+  });
+
+  it("checks the mixed level only in a mixed encounter", async () => {
+    const strongMix = { single: 5, double: 5, mix: 3 };
+    expect((await validate(divisionLineUp(strongMix))).valid).toBe(true);
+
+    const result = await validate(divisionLineUp(strongMix, { type: SubEventTypeEnum.MX }));
+    expect(result.valid).toBe(false);
+    expect(result.errors?.[0]?.params).toMatchObject({ rankingType: "mix" });
+  });
+});

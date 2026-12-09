@@ -107,6 +107,22 @@ export class ClubPlayerMembership extends Model<
   declare setPlayer: BelongsToSetAssociationMixin<Player, string>;
 }
 
+/**
+ * The memberships a player may play competition for at `at` (C925, C950):
+ * only memberships Badminton Vlaanderen confirmed count, the transfers and
+ * loans on its own list (BAD-400). A loaned player plays for the borrowing
+ * club only (C950 art. 2; S1-V7), so a confirmed loan replaces the other
+ * memberships. Used by the enrollment and line-up checks (BAD-460).
+ */
+export function membershipsToPlayFor<T extends ClubPlayerMembership>(
+  memberships: T[],
+  at: Date
+): T[] {
+  const active = memberships.filter((m) => m.isActiveFrom(at));
+  const loans = active.filter((m) => m.membershipType === ClubMembershipType.LOAN);
+  return loans.length > 0 ? loans : active;
+}
+
 @InputType()
 export class ClubPlayerMembershipUpdateInput extends PartialType(
   OmitType(ClubPlayerMembership, ["createdAt", "updatedAt"] as const),
