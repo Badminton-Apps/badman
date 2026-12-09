@@ -318,6 +318,6 @@ Long-form internal docs live under [`docs/`](docs/). Skim the relevant ones befo
 
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-[specs/039-s3-season-ranking-groundwork/plan.md](specs/039-s3-season-ranking-groundwork/plan.md)
+[specs/041-s4-authorization-hygiene/plan.md](specs/041-s4-authorization-hygiene/plan.md)
 
 <!-- SPECKIT END -->
