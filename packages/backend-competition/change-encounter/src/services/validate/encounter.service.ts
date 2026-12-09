@@ -132,7 +132,7 @@ export class EncounterValidationService extends ValidationService<
       locationIds.push(encounter.locationId);
     }
     if (args.suggestedDates) {
-      locationIds.push(...args.suggestedDates.map((r) => r.locationId));
+      locationIds.push(...args.suggestedDates.map((r) => r.locationId).filter(Boolean));
     }
 
     const locations = await Location.findAll({
