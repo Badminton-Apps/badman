@@ -126,6 +126,7 @@
         "location-no-timeslot": "Aucun créneau horaire n'a été trouvé pour le lieu",
         "location-not-free": "Aucun champ suffisant n'est libre",
         "not-accepted": "La proposition n'a pas encore été acceptée",
+        "past-date": "La date proposée {date} est dans le passé. Choisissez une date future.",
         "same-club": "La rencontre contre son propre club devrait être jouée en premier",
         "same-semester": "La rencontre à domicile et à l'extérieur se déroule dans la même moitié du match.",
         "same-semester-date": "Cette date garantit que le match à domicile et le match à l'extérieur se déroulent au cours du même semestre ; n'oubliez pas de reprogrammer l'autre match également.",

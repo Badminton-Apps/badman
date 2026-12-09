@@ -20,8 +20,9 @@ import { EncounterChangeService } from "./encounter-change.service";
  * Halves and the competition window use the Brussels calendar date (spec 039,
  * FR-010a), so the boundary tests are written in Brussels time.
  *
- * The checks run before the transaction, so a transaction that throws
- * CHECKS_PASSED means every season and deadline check let the request through.
+ * The checks run before the transaction and before the rule validation, so a
+ * transaction or validate call that throws CHECKS_PASSED means every season
+ * and deadline check let the request through.
  * Tests run with TZ=Europe/Brussels, as production does (jest.global-setup.js).
  */
 const CHECKS_PASSED = "CHECKS_PASSED";
@@ -394,6 +395,179 @@ describe("EncounterChangeService season and deadline checks (characterization)",
       now("2026-11-15T12:00:00.000Z");
       await passes(finalize(at("2026-12-15T19:00:00.000Z"), event2026()));
       expect(validate).toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * The change-encounter rules (hall, blocked dates, halves, past dates) run at
+ * every step: when a date is proposed, accepted by the away team, and
+ * confirmed by the home team (BAD-466). Only the away team rejects dates.
+ */
+describe("EncounterChangeService date checks at every step (BAD-466)", () => {
+  let service: EncounterChangeService;
+  let validate: jest.Mock;
+  let transaction: jest.Mock;
+
+  const proposed = at("2027-02-20T19:00:00.000Z");
+  const failed = {
+    valid: false,
+    errors: [{ message: "all.competition.change-encounter.errors.past-date" }],
+  };
+
+  const userWith = (clubs: string[]) =>
+    ({
+      id: "user-1",
+      hasAnyPermission: jest.fn(async (perms: string[]) =>
+        perms.some((p) => clubs.some((club) => p === `${club}_change:encounter`))
+      ),
+    }) as unknown as Player;
+
+  const encounter = {
+    id: "encounter-1",
+    date: at("2027-02-13T19:00:00.000Z"),
+    locationId: "location-1",
+    getHome: jest.fn().mockResolvedValue({ clubId: "club-home" }),
+    getAway: jest.fn().mockResolvedValue({ clubId: "club-away" }),
+    getDrawCompetition: jest.fn().mockResolvedValue(null),
+  };
+
+  const changeDates = [
+    { id: "date-1", date: at("2027-02-27T19:00:00.000Z"), locationId: "location-2" },
+    { id: "date-2", date: at("2027-03-06T19:00:00.000Z"), locationId: null },
+  ];
+
+  const encounterChange = () =>
+    ({
+      id: "change-1",
+      encounterId: "encounter-1",
+      encounter,
+      getDates: jest.fn().mockResolvedValue(changeDates),
+    }) as unknown as EncounterChange;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at("2027-01-15T12:00:00.000Z"));
+    transaction = jest.fn().mockRejectedValue(new Error(CHECKS_PASSED));
+    validate = jest.fn().mockResolvedValue({ valid: true, errors: [] });
+    service = new EncounterChangeService(
+      { transaction } as never,
+      {} as never,
+      {} as never,
+      { validate } as never
+    );
+    jest
+      .spyOn(EncounterCompetition, "findByPk")
+      .mockResolvedValue(encounter as unknown as EncounterCompetition);
+    jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(null);
+    jest.spyOn(EncounterChange, "findByPk").mockResolvedValue(encounterChange());
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const suggestedDates = () => validate.mock.calls[0][0].suggestedDates;
+
+  describe("propose", () => {
+    const propose = () =>
+      service.propose(userWith(["club-home"]), {
+        encounterId: "encounter-1",
+        dates: [{ date: proposed }, { date: proposed, locationId: "location-2" }],
+      } as never);
+
+    it("checks the proposed dates, with the encounter's hall when a date has none", async () => {
+      await expect(propose()).rejects.toThrow(CHECKS_PASSED);
+      expect(suggestedDates()).toEqual([
+        { date: proposed, locationId: "location-1" },
+        { date: proposed, locationId: "location-2" },
+      ]);
+    });
+
+    it("refuses a date that fails a check, before anything is saved", async () => {
+      validate.mockResolvedValue(failed);
+      await expect(propose()).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: failed.errors },
+      });
+      expect(transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("triage", () => {
+    const triage = (input: object, clubs = ["club-away"]) =>
+      service.triage(userWith(clubs), { encounterChangeId: "change-1", ...input } as never);
+
+    it("checks the dates the away team accepts and its counter-dates together", async () => {
+      await expect(
+        triage({ endorseIds: ["date-2"], newDates: [{ date: proposed }] })
+      ).rejects.toThrow(CHECKS_PASSED);
+      expect(suggestedDates()).toEqual([
+        { date: changeDates[1].date, locationId: "location-1" },
+        { date: proposed, locationId: "location-1" },
+      ]);
+    });
+
+    it("refuses accepting a date that fails a check, before anything is saved", async () => {
+      validate.mockResolvedValue(failed);
+      await expect(triage({ endorseIds: ["date-1"] })).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED },
+      });
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it("refuses a counter-date that fails a check", async () => {
+      validate.mockResolvedValue(failed);
+      await expect(triage({ newDates: [{ date: proposed }] })).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED },
+      });
+      expect(suggestedDates()).toEqual([{ date: proposed, locationId: "location-1" }]);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it("does not check anything when the away team only rejects dates", async () => {
+      await expect(triage({ rejectIds: ["date-1"] })).rejects.toThrow(CHECKS_PASSED);
+      expect(validate).not.toHaveBeenCalled();
+    });
+
+    it("does not let the home team reject or accept dates", async () => {
+      await expect(triage({ rejectIds: ["date-1"] }, ["club-home"])).rejects.toMatchObject({
+        extensions: { code: ErrorCode.PERMISSION_DENIED },
+      });
+      expect(transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("finalize", () => {
+    const finalize = (date: Date | null = changeDates[0].date) => {
+      jest.spyOn(EncounterChangeDate, "findByPk").mockResolvedValue({
+        ...changeDates[0],
+        date,
+        status: ChangeEncounterDateStatus.TENTATIVELY_ACCEPTED,
+        proposedBy: ChangeEncounterParty.HOME,
+        encounterChange: encounterChange(),
+      } as unknown as EncounterChangeDate);
+      return service.finalize(userWith(["club-home"]), { encounterChangeDateId: "date-1" });
+    };
+
+    it("checks the confirmed date with its own hall", async () => {
+      await expect(finalize()).rejects.toThrow(CHECKS_PASSED);
+      expect(suggestedDates()).toEqual([{ date: changeDates[0].date, locationId: "location-2" }]);
+    });
+
+    it("refuses a proposal without a date", async () => {
+      await expect(finalize(null)).rejects.toMatchObject({
+        extensions: { code: ErrorCode.INVALID_STATE },
+      });
+      expect(validate).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it("refuses confirming a date that fails a check, such as a date in the past", async () => {
+      validate.mockResolvedValue(failed);
+      await expect(finalize()).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: failed.errors },
+      });
+      expect(transaction).not.toHaveBeenCalled();
     });
   });
 });

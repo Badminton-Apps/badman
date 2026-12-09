@@ -103,6 +103,8 @@ export class EncounterChangeService {
       }
     }
 
+    await this._assertDatesPassValidation(encounter, input.dates, "propose");
+
     const transaction = await this._sequelize.transaction();
     let encounterChange: EncounterChange | null = null;
 
@@ -240,6 +242,21 @@ export class EncounterChangeService {
         );
       }
     }
+
+    // Dates the away team accepts get the same checks as new dates (BAD-466).
+    const endorseIds = input.endorseIds ?? [];
+    const endorsed =
+      endorseIds.length > 0
+        ? (await encounterChange.getDates()).filter((d) => endorseIds.includes(d.id))
+        : [];
+    await this._assertDatesPassValidation(
+      encounter,
+      [
+        ...endorsed.flatMap((d) => (d.date ? [{ date: d.date, locationId: d.locationId }] : [])),
+        ...(input.newDates ?? []),
+      ],
+      "triage"
+    );
 
     const transaction = await this._sequelize.transaction();
 
@@ -393,24 +410,17 @@ export class EncounterChangeService {
     const event = await this._loadEvent(encounter);
     this._assertDeadlineNotPassed(encounter, event, "finalize");
 
-    this.logger.debug(`[finalize] running validation for encounterId=${encounter.id}`);
-    const validationResult = await this.encounterValidationService.validate({
-      encounterId: encounter.id,
-      suggestedDates: changeDate.date
-        ? [{ date: changeDate.date, locationId: changeDate.locationId ?? encounter.locationId! }]
-        : [],
-    });
-
-    if (!validationResult.valid) {
-      this.logger.warn(
-        `[finalize] validation failed encounterId=${encounter.id}`,
-        validationResult.errors
-      );
-      const firstError = validationResult.errors?.[0];
-      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
-        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
+    if (!changeDate.date) {
+      throw new GraphQLError("This proposal has no date and cannot be finalized", {
+        extensions: { code: ErrorCode.INVALID_STATE },
       });
     }
+
+    await this._assertDatesPassValidation(
+      encounter,
+      [{ date: changeDate.date, locationId: changeDate.locationId }],
+      "finalize"
+    );
 
     const transaction = await this._sequelize.transaction();
 
@@ -553,6 +563,44 @@ export class EncounterChangeService {
       include: [{ model: SubEventCompetition, attributes: ["id", "eventId"] }],
     });
     return EventCompetition.findByPk(draw?.subEventCompetition?.eventId);
+  }
+
+  /**
+   * Runs the change-encounter rules on the given dates. Errors (a date in the
+   * past, a blocked date, no time slot in the hall) refuse the whole call;
+   * warnings (halves, a full hall) do not. They run when a date is proposed,
+   * accepted by the away team and confirmed by the home team, so a date that
+   * cannot work is refused at the first step (BAD-466). A date without a hall
+   * uses the encounter's.
+   */
+  private async _assertDatesPassValidation(
+    encounter: EncounterCompetition,
+    dates: { date: Date; locationId?: string | null }[],
+    context: string
+  ): Promise<void> {
+    // Nothing to check, e.g. a triage that only rejects dates
+    if (dates.length === 0) {
+      return;
+    }
+    this.logger.debug(`[${context}] running validation for encounterId=${encounter.id}`);
+    const validationResult = await this.encounterValidationService.validate({
+      encounterId: encounter.id,
+      suggestedDates: dates.map((d) => ({
+        date: new Date(d.date),
+        locationId: (d.locationId ?? encounter.locationId)!,
+      })),
+    });
+
+    if (!validationResult.valid) {
+      this.logger.warn(
+        `[${context}] validation failed encounterId=${encounter.id}`,
+        validationResult.errors
+      );
+      const firstError = validationResult.errors?.[0];
+      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
+      });
+    }
   }
 
   private _assertDeadlineNotPassed(

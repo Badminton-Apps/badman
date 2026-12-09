@@ -242,7 +242,7 @@ describe("change-encounter season handling (characterization)", () => {
       expect(result.errors).toHaveLength(0);
     });
 
-    it("warns for a suggested date on the same day, in the past, or outside the window", async () => {
+    it("warns for a suggested date on the same day or outside the window, and refuses one in the past (BAD-466)", async () => {
       const result = await rule.validate(
         data(at("2026-10-01T19:00:00.000Z"), 2026, [
           at("2026-10-01T10:00:00.000Z"),
@@ -254,9 +254,48 @@ describe("change-encounter season handling (characterization)", () => {
 
       expect(result.warnings.map((w) => w.message)).toEqual([
         "all.competition.change-encounter.errors.same-date",
-        "all.competition.change-encounter.errors.past-date",
         "all.competition.change-encounter.errors.date-out-of-period",
       ]);
+      expect(result.errors.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.past-date",
+      ]);
+    });
+
+    it("uses the Brussels calendar date to decide what is in the past (BAD-466)", async () => {
+      // Now is 15 August 2026 14:00 in Brussels.
+      const result = await rule.validate(
+        data(at("2026-10-01T19:00:00.000Z"), 2026, [
+          at("2026-08-14T21:30:00.000Z"), // 14 August 23:30 in Brussels: past
+          at("2026-08-14T22:30:00.000Z"), // 15 August 00:30 in Brussels: today
+        ])
+      );
+      expect(result.errors.map((e) => e.params?.date)).toEqual([at("2026-08-14T21:30:00.000Z")]);
+    });
+
+    it("refuses a past date even on the same day as the encounter's current date (BAD-466)", async () => {
+      const result = await rule.validate(
+        data(at("2026-08-10T19:00:00.000Z"), 2026, [at("2026-08-10T10:00:00.000Z")])
+      );
+      expect(result.errors.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.past-date",
+      ]);
+    });
+
+    it("only checks the suggested dates, not a current date outside the period (BAD-466)", async () => {
+      // A May encounter (force majeure) moved back to April.
+      const result = await rule.validate(
+        data(at("2027-05-20T19:00:00.000Z"), 2026, [at("2027-04-24T19:00:00.000Z")])
+      );
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it("does not refuse a suggested date earlier today: the check is per day (BAD-466)", async () => {
+      // Now is 15 August 2026 14:00 in Brussels; 10:00 the same day is not in the past.
+      const result = await rule.validate(
+        data(at("2026-10-01T19:00:00.000Z"), 2026, [at("2026-08-15T08:00:00.000Z")])
+      );
+      expect(result.errors).toEqual([]);
     });
   });
 

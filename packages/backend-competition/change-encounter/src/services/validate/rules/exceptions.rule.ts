@@ -29,18 +29,17 @@ export class ExceptionRule extends Rule {
     const { suggestedDates, encounter, draw } = changeEncounter;
     const infoEvents = draw?.subEventCompetition?.eventCompetition?.infoEvents ?? [];
 
-    if (!encounter?.date) {
-      throw new Error("No date provided");
-    }
-
-    // Current encounter date on a blocked day → warning only (the encounter is being moved away from it)
-    const currentDateIssues = this.findEncountersOnExceptionDays(
-      encounter.date,
-      encounter.id,
-      infoEvents
-    );
-    if (currentDateIssues.length) {
-      warnings.push(...currentDateIssues);
+    // Current encounter date on a blocked day → warning only (the encounter is being moved away from it).
+    // An encounter without a date skips this; its suggested dates are still checked (BAD-466).
+    if (encounter?.date) {
+      const currentDateIssues = this.findEncountersOnExceptionDays(
+        encounter.date,
+        encounter.id,
+        infoEvents
+      );
+      if (currentDateIssues.length) {
+        warnings.push(...currentDateIssues);
+      }
     }
 
     // Proposed dates on a blocked day → error (prevents scheduling to a blocked day)

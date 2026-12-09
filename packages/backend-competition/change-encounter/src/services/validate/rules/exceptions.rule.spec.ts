@@ -179,4 +179,17 @@ describe("ExceptionRule", () => {
       expect(result).toHaveLength(0);
     });
   });
+
+  describe("encounter without a date (BAD-466)", () => {
+    it("still checks the suggested dates instead of throwing", async () => {
+      const encounter = { id: "enc-1" } as unknown as EncounterCompetition;
+      const result = await rule.validate(
+        makeData(encounter, [YONEXBI], [{ date: SEP_12, locationId: "loc-1" }])
+      );
+      expect(result.warnings).toEqual([]);
+      expect(result.errors.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.exception-day",
+      ]);
+    });
+  });
 });

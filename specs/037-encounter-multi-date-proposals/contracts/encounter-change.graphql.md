@@ -162,27 +162,31 @@ Frontend must drop reads of `accepted`/`selected` and adopt `status`/`lastAction
 1. Resolve actor party — HOME if `user.hasAnyPermission([homeClubId + '_change:encounter'])`, else AWAY
 2. Reject if `event.changeCloseRequestDatePeriodN` has passed → `DEADLINE_PASSED`
 3. Reject any date outside Sep 1 – Apr 30 of the competition season → `DATE_OUT_OF_SEASON`
-4. Reject dates already present in a non-REJECTED status → `DUPLICATE_DATE`
-5. INSERT `EncounterChangeDate` rows: `status=PENDING`, `proposedBy=<party>`
-6. UPDATE `EncounterChange.lastActionBy/lastActionAt`
-7. Notify opposing team captain (single notification)
+4. Run `EncounterValidationService.validate()` on the proposed dates → `VALIDATION_FAILED` (BAD-466). Only rule errors refuse: a date in the past, a blocked date, no time slot in the hall (or a hall closure). Halves and a full hall are warnings. One failing date refuses the whole call. A date without a `locationId` is checked against the encounter's hall.
+5. Reject dates already present in a non-REJECTED status → `DUPLICATE_DATE`
+6. INSERT `EncounterChangeDate` rows: `status=PENDING`, `proposedBy=<party>`
+7. UPDATE `EncounterChange.lastActionBy/lastActionAt`
+8. Notify opposing team captain (single notification)
 
 ## `triageEncounterChange` Behavior
 
 1. Verify actor is AWAY party — else `PERMISSION_DENIED`
 2. Load `EncounterChange` + dates
-3. In transaction:
+3. Run `EncounterValidationService.validate()` on the dates in `endorseIds` and `newDates` together, with the same refusals as propose → `VALIDATION_FAILED` (BAD-466). A triage that only rejects dates runs no checks. The checks run before the status checks, so endorsing a date that fails a check returns `VALIDATION_FAILED` even when it is no longer `PENDING`.
+4. In transaction:
    - `endorseIds` → `TENTATIVELY_ACCEPTED` (source must be `PENDING`)
    - `rejectIds` → `REJECTED` (source must be `PENDING` or `TENTATIVELY_ACCEPTED`)
    - `newDates` → INSERT with `status=PENDING`, `proposedBy=AWAY`
    - UPDATE `lastActionBy=AWAY`, `lastActionAt=NOW()`
-4. Single notification to home team captain
+5. Single notification to home team captain
+
+**Who may reject or withdraw (decided in BAD-466):** only the away team rejects dates, through this mutation. The home team cannot reject the away team's counter-dates or withdraw its own proposal: it confirms one date with `finalizeEncounterChange`, or proposes new dates.
 
 ## `finalizeEncounterChange` Behavior
 
 1. Verify actor is HOME party — else `PERMISSION_DENIED`
 2. Load date — must be `TENTATIVELY_ACCEPTED` or `proposedBy=AWAY` — else `DATE_NOT_ENDORSED`
-3. Run `EncounterValidationService.validate()` — LocationRule active (Option A: original slot still occupied)
+3. Run `EncounterValidationService.validate()` on the chosen date, with the same refusals as propose → `VALIDATION_FAILED`. A date row without a date → `INVALID_STATE`. The same checks already ran when the date was proposed and accepted (BAD-466); they run again because the hall or blocked dates can change in between.
 4. In transaction:
    - Selected date → `ACCEPTED`
    - All sibling `PENDING`/`TENTATIVELY_ACCEPTED` → `RESOLVED`; `REJECTED` siblings unchanged
@@ -221,9 +225,9 @@ All errors use `GraphQLError` with `extensions.code` from `packages/backend-grap
 | `DEADLINE_PASSED`    | propose          | Change request window has closed                                 |
 | `DATE_OUT_OF_SEASON` | propose, triage  | Date outside Sep 1 – Apr 30                                      |
 | `DUPLICATE_DATE`     | propose          | Date already exists in non-REJECTED status                       |
-| `INVALID_STATE`      | triage           | Endorsing/rejecting a date not in a valid source status          |
+| `INVALID_STATE`      | triage, finalize | Endorsing/rejecting a date not in a valid source status; finalizing a date row without a date |
 | `DATE_NOT_ENDORSED`  | finalize         | Date is `PENDING` — not yet endorsed by away team                |
-| `VALIDATION_FAILED`  | finalize         | Location conflict, capacity, or other rule violation             |
+| `VALIDATION_FAILED`  | all              | A rule error on a date: in the past (`all.competition.change-encounter.errors.past-date`), a blocked date (`exception-day`), no time slot in the hall (`location-no-timeslot`). `extensions.errors` lists the failed rules (`message`, `params`); the message is the first one |
 | `INTERNAL_ERROR`     | all              | Unexpected error; internal details must not leak                 |
 
 ---
