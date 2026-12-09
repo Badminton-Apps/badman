@@ -1,0 +1,83 @@
+# Contract: GraphQL and REST Changes Visible to Clients
+
+**Audience**: the frontend (separate repository) and anyone calling the API.
+**Spec**: US1 to US8 | **Data model**: [data-model.md](../data-model.md)
+
+Changes land per ticket on `feat/refactor`, so each one comes with a frontend ticket where it needs one. Error codes come from `packages/backend-graphql/src/utils/error-codes.ts`.
+
+## Errors (all operations)
+
+| Code | When | `extensions` |
+| --- | --- | --- |
+| `UNAUTHENTICATED` | No valid login, or the login isn't linked to a player (except `claimAccount`) | — |
+| `PERMISSION_DENIED` | Logged in, but not allowed | `{ policy?: string }` (name of the first failing policy, for debugging; never claim values) |
+| `NOT_FOUND` (new) | The record doesn't exist or is soft deleted | `{ entity: string, id: string }` |
+| `BAD_USER_INPUT` | Input refused, including scope fields a caller may not change and filters on protected fields | `{ field?: string }` |
+| `INTERNAL_ERROR` | Unexpected failure | `{ requestId: string }` |
+
+**Frontend:** today `UNAUTHENTICATED` sometimes means "not allowed". After US4 it always means "log in again", and `PERMISSION_DENIED` means "not allowed". The workaround in `lib/apollo/auth-error.ts` can go.
+
+## Protected player fields
+
+- **Which fields:** `email`, `phone`, `birthDate`, `setting` (including push subscriptions), `claims`, `roles`, `permissions`.
+- **Who sees them:** the player themselves and the roles that need them. On every type that carries player data (`Player`, team roster, club members, game players, line-up validation), the field returns `null` for anyone else.
+- **`sub`:** removed from the schema.
+
+The frontend must handle `null` for these fields wherever it shows other players.
+
+## List arguments
+
+- **Filters:** `where` and `order` may not use protected fields. A filter that does returns `BAD_USER_INPUT` with the field name.
+- **Size:** `take` is capped at 500 (configurable). A larger value is clamped, not refused.
+
+## Notifications
+
+`notifications` and `notification(id)` only return the caller's notifications. Another user's id returns `NOT_FOUND`.
+
+## Profile claim (`claimAccount`)
+
+| Situation | Result |
+| --- | --- |
+| Verified email matches the player's email | Profile linked; returns `{ status: LINKED, player }` |
+| No match, or email not verified | `ProfileClaimRequest` created; returns `{ status: PENDING, requestId }` |
+| The login already has a profile | `BAD_USER_INPUT` (`field: "playerId"`) |
+| The profile is already linked to another login | `BAD_USER_INPUT` |
+| A pending request already exists for this login | returns `{ status: PENDING, requestId }` (idempotent, constitution principle III) |
+
+New operations:
+
+- `profileClaimRequests(status)`: the requests the caller may decide on (global admins: all; club admins: requests for players with an active membership in their club).
+- `decideProfileClaimRequest(id, approve: Boolean!)`: approves (links the profile) or rejects the request. Audited.
+
+## Updates that change scope
+
+- **Fields no longer accepted:** update inputs drop the fields that move a record to another scope. Sending them returns a schema validation error.
+- **Club, captain and links:** dedicated operations with their own policy:
+  - `moveTeamToClub(teamId, clubId)`: global only;
+  - `setTeamCaptain(teamId, playerId)`: club admin of the team's club, and the player must be a member;
+  - `confirmClubPlayerMembership(id)`: requires `change:transfer`;
+  - `relinkRole(roleId, linkId)`: requires `edit:claims`.
+- **Exact field lists per input:** in each ticket's PR.
+
+## Soft delete and restore
+
+- **`remove*` mutations** (club, player, team, location, competition event, tournament event): they mark the record as deleted. They keep their names and return types. Normal queries no longer return deleted records.
+- **New, global only:** `restoreClub(id)`, `restorePlayer(id)`, `restoreTeam(id)`, `restoreLocation(id)`, `restoreEventCompetition(id)`, `restoreEventTournament(id)`, and `deletedRecords(entity, take, skip)` to list deleted records.
+- **Linked records stay:** encounters, games and results that point to a deleted record are kept.
+
+## Provinces
+
+- New type `Province { id, code, name, delegatedToBv }` and query `provinces`.
+- `EventCompetition.province`, with `provinceId` in the update input (global only).
+- Roles accept `linkType: province` with `linkId` = the province id. Role queries and mutations treat them like club roles.
+
+Which claims a provincial role can hold follows Badminton Vlaanderen's answers.
+
+## Queues (admin)
+
+The queue admin queries list every queue, including points and places. Failed jobs carry `failedReason`, `attemptsMade` and `requestId`.
+
+## Production behaviour
+
+- **Introspection:** off in production. Code generation uses a local or staging API.
+- **CORS:** allowed origins come from configuration.
