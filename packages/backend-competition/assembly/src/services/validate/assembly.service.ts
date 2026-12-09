@@ -1,4 +1,6 @@
 import {
+  Club,
+  ClubPlayerMembership,
   DrawCompetition,
   EncounterCompetition,
   EntryCompetitionPlayer,
@@ -27,6 +29,7 @@ import { attachRankingPlaces } from "../ranking-places";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../models";
 import {
   bindsBasePlayers,
+  PlayerClubRule,
   PlayerCompStatusRule,
   PlayerGenderRule,
   PlayerMaxGamesRule,
@@ -87,6 +90,7 @@ export class AssemblyValidationService
     await this.registerRule(PlayerMinLevelRule);
     await this.registerRule(PlayerMaxGamesRule);
     await this.registerRule(PlayerGenderRule);
+    await this.registerRule(PlayerClubRule);
 
     this._logger.log("Rules initialized");
   }
@@ -478,21 +482,38 @@ export class AssemblyValidationService
     const orderRankingDate = lineUpOrderRankingDate(encounter?.date);
 
     // Parallelize player data fetching
-    const [players, subs, orderPlaces] = await Promise.all([
+    const lineUpIds = [...idPlayers, ...idSubs];
+    const [players, subs, orderPlaces, club, clubMemberships] = await Promise.all([
       idPlayers.length > 0
         ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
         : Promise.resolve([]),
       idSubs && idSubs.length > 0
         ? this.fetchSubstitutePlayers(idSubs, system, event.season)
         : Promise.resolve([]),
-      idPlayers.length + idSubs.length > 0
+      lineUpIds.length > 0
         ? findLatestRankingPlaces({
-            playerIds: [...idPlayers, ...idSubs],
+            playerIds: lineUpIds,
             systemId: system.id,
             onOrBefore: orderRankingDate,
           })
         : Promise.resolve(new Map()),
+      // Club membership on the day of the encounter (BAD-460); without a
+      // date there is nothing to check.
+      encounter?.date ? Club.findByPk(team.clubId, { attributes: ["id", "name"] }) : null,
+      encounter?.date && lineUpIds.length > 0
+        ? ClubPlayerMembership.findAll({
+            where: { playerId: lineUpIds },
+            include: [{ model: Club, attributes: ["id", "name"] }],
+            // The newest membership names the player's club in the warning.
+            order: [["start", "DESC"]],
+          })
+        : Promise.resolve([] as ClubPlayerMembership[]),
     ]);
+    const membershipsByPlayer = new Map<string, ClubPlayerMembership[]>();
+    for (const m of clubMemberships) {
+      if (!m.playerId) continue;
+      membershipsByPlayer.set(m.playerId, [...(membershipsByPlayer.get(m.playerId) ?? []), m]);
+    }
     const orderLevels = new Map<string, DisciplineLevels>(
       [...players, ...subs].map((p) => [p.id, competitionLevels(orderPlaces.get(p.id), system)])
     );
@@ -530,6 +551,8 @@ export class AssemblyValidationService
       system,
       orderLevels,
       orderRankingDate,
+      club: club ?? undefined,
+      memberships: membershipsByPlayer,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),
       single3: players.find((p) => p.id === args.single3),

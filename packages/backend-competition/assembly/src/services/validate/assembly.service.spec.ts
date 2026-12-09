@@ -1,5 +1,6 @@
 import {
   ClubBuilder,
+  ClubPlayerMembership,
   DatabaseModule,
   DrawCompetition,
   DrawCompetitionBuilder,
@@ -27,6 +28,7 @@ import { LevelType, RankingSystems, SubEventTypeEnum, TeamMembershipType } from 
 import { AssemblyValidationError } from "../../models";
 import { AssemblyValidationService } from "./assembly.service";
 import {
+  PlayerClubRule,
   PlayerCompStatusRule,
   PlayerCompStatusRuleParams,
   PlayerGenderRule,
@@ -239,6 +241,60 @@ describe("AssemblyValidationService", () => {
 
       expect(validation).toBeDefined();
       expect(validation.valid).toBeTruthy();
+    });
+
+    describe("Rule [PlayerClubRule] (BAD-460)", () => {
+      beforeEach(async () => {
+        await service.clearRules();
+        await service.registerRule(PlayerClubRule, {
+          activated: true,
+        });
+      });
+
+      it("warns for players who are no member of the club on the day of the encounter", async () => {
+        await encounter.update({ date: new Date("2020-11-14T17:00:00.000+01:00") });
+        const otherClub = await ClubBuilder.Create().WithName("club 2").Build();
+        const since2020 = new Date("2020-07-01T00:00:00.000+02:00");
+        await ClubPlayerMembership.create({
+          playerId: player666.id,
+          clubId: team.clubId,
+          start: since2020,
+          confirmed: true,
+        } as ClubPlayerMembership);
+        await ClubPlayerMembership.create({
+          playerId: player555.id,
+          clubId: otherClub.id,
+          start: since2020,
+          confirmed: true,
+        } as ClubPlayerMembership);
+
+        const validation = await service.validate({
+          systemId: system.id,
+          teamId: team?.id,
+          encounterId: encounter.id,
+          single1: player666.id,
+          single2: player777.id,
+          subtitudes: [player555.id],
+        });
+
+        expect(validation.valid).toBe(true);
+        expect(validation.warnings).toEqual(
+          expect.arrayContaining([
+            {
+              message: "all.competition.team-assembly.warnings.player-club-none",
+              params: { player: { id: player777.id, fullName: player777.fullName } },
+            },
+            expect.objectContaining({
+              message: "all.competition.team-assembly.warnings.player-club",
+              params: expect.objectContaining({
+                player: { id: player555.id, fullName: player555.fullName },
+                activeClub: { id: otherClub.id, name: "club 2" },
+              }),
+            }),
+          ])
+        );
+        expect(validation.warnings).toHaveLength(2);
+      });
     });
 
     describe("Rule [PlayerOrderRule]", () => {

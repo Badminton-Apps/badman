@@ -312,6 +312,8 @@
       "team-index-ignored": "L'indice d'équipe des joueurs de base peut être inférieur à celui de la première équipe.",
       "title": "Composition de l'équipe",
       "warnings": {
+        "player-club": "<strong>{player.fullName}</strong> n'est pas membre de {club.name} le jour de la rencontre (club : {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> n'a aucun club le jour de la rencontre",
         "subtitute-team-index": "s"
       }
     },

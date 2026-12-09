@@ -1,5 +1,5 @@
-import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
-import { ClubMembershipType, membershipCheckInstant } from "@badman/utils";
+import { Club, ClubPlayerMembership, membershipsToPlayFor, Player } from "@badman/backend-database";
+import { membershipCheckInstant } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
 import { Rule, SubmitBehaviour } from "./_rule.base";
 
@@ -155,20 +155,17 @@ export class PlayerClubRule extends Rule {
 /**
  * The clubs a player may play for in a season, checked at `checkMoment`
  * (midday on 1 July, when transfers and loans have taken effect; C925, C950,
- * `membershipCheckInstant`).
- *
- * Only memberships Badminton Vlaanderen confirmed count: the transfers and
- * loans on its own list (BAD-400). A loaned player plays for the borrowing
- * club only (C950 art. 2), so a confirmed loan replaces the other memberships
- * for that season.
+ * `membershipCheckInstant`). Which memberships count is `membershipsToPlayFor`.
  */
 function clubsThePlayerMayPlayFor<T extends { ClubPlayerMembership: ClubPlayerMembership }>(
   clubs: T[],
   checkMoment: Date
 ): T[] {
-  const active = clubs.filter((c) => c.ClubPlayerMembership.isActiveFrom(checkMoment));
-  const loans = active.filter(
-    (c) => c.ClubPlayerMembership.membershipType === ClubMembershipType.LOAN
+  const allowed = new Set(
+    membershipsToPlayFor(
+      clubs.map((c) => c.ClubPlayerMembership),
+      checkMoment
+    )
   );
-  return loans.length > 0 ? loans : active;
+  return clubs.filter((c) => allowed.has(c.ClubPlayerMembership));
 }

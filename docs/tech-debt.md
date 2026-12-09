@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.14 — 2026-12-09 — Add "Club membership checks warn instead of block"
+  (BAD-398, BAD-460).
 - v1.13 — 2026-12-08 — "Event: `usedRankingUnit` / `usedRankingAmount`": the
   fields are gone from the model and the API; only the columns remain (BAD-449, BAD-450).
 - v1.12 — 2026-12-07 — Add "Event: `usedRankingUnit` / `usedRankingAmount`
@@ -171,6 +173,14 @@ Versions (newest first):
 - **Mitigated for the membership check** (BAD-400): `membershipCheckInstant` is midday on 1 July in Brussels, so a membership that starts on 1 July or ends on 30 June gives the same result in both conventions. The transfer and loan uploads also move the memberships they confirm to midnight in Brussels.
 - **Why we shipped it**: spec 039 keeps today's production values, and the midnight-UTC rows give the same results as today (the lookups and checks compare against midnight in Brussels both before and after). Normalizing stored data needs a migration and was out of scope. `storedInstant` names the assumption in one place.
 - **Fix**: normalize the midnight-UTC rows to midnight in Brussels with a migration (or store membership and publication dates as `DATE` columns and compare calendar dates), and keep `TZ=Europe/Brussels` on every service until then.
+- **Status**: open. **Owner**: unowned.
+
+### Club membership checks warn instead of block
+
+- **Where**: the enrollment rule `PlayerClubRule` ([packages/backend-competition/enrollment/src/services/validate/rules/player-club.rule.ts](../packages/backend-competition/enrollment/src/services/validate/rules/player-club.rule.ts), `onSubmit: "warn"`) and the line-up rule `PlayerClubRule` ([packages/backend-competition/assembly/src/services/validate/rules/player-club.rule.ts](../packages/backend-competition/assembly/src/services/validate/rules/player-club.rule.ts)).
+- **What**: C320 art. 44§1 and 52§4 only allow members of the club, or players transferred or loaned to it. Both checks warn instead of blocking.
+- **Why we shipped it**: Badman does not get memberships from Twizzit yet. On the production copy, about 3% of the players who played in 2025-2026 had no confirmed membership at their club on the day of the encounter, mostly because it was entered after their first encounter (BAD-460). An error would mark those line-ups and enrollments as invalid.
+- **Fix**: make both checks errors once memberships come from Twizzit (S1-V4 e).
 - **Status**: open. **Owner**: unowned.
 
 ### Ranking lookup: Postgres SQL only runs in opt-in integration specs

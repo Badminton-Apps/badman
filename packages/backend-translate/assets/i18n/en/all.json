@@ -317,6 +317,8 @@
       "team-index-ignored": "Teamindex baseplayers can be ignored for 1st team.",
       "title": "Team assembly",
       "warnings": {
+        "player-club": "<strong>{player.fullName}</strong> is not a member of {club.name} on the day of the encounter (club: {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> has no club on the day of the encounter",
         "subtitute-team-index": "s"
       }
     },

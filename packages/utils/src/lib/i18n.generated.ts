@@ -324,6 +324,8 @@ export type I18nTranslations = {
                 "team-index-ignored": string;
                 "title": string;
                 "warnings": {
+                    "player-club": string;
+                    "player-club-none": string;
                     "subtitute-team-index": string;
                 };
             };
