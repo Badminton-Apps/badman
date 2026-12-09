@@ -126,6 +126,7 @@
         "location-no-timeslot": "Geen tijdslot gevonden voor locatie",
         "location-not-free": "Er zijn geen voldoende velden vrij",
         "not-accepted": "Het voorstel is nog niet geaccepteerd",
+        "past-date": "De voorgestelde datum {date} ligt in het verleden. Kies een datum in de toekomst.",
         "same-club": "De ontmoeting tegen eigen club moeten als eerste gespeeld worden",
         "same-semester": "De thuis en uit ontmoeting ligt in dezelfde speelhelft",
         "same-semester-date": "Deze datum zorgt er voor dat de thuis en uit wedstrijd in het zelfde semester vallen, vergeet niet de andere wedstrijd ook te verleggen",
