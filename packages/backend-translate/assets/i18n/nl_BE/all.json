@@ -312,6 +312,8 @@
       "team-index-ignored": "Ploegindex basisspelers mag onderschreden worden bij de 1e ploeg.",
       "title": "Ploegopstelling",
       "warnings": {
+        "player-club": "<strong>{player.fullName}</strong> is op de dag van de ontmoeting geen lid van {club.name} (club: {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> heeft op de dag van de ontmoeting geen club",
         "subtitute-team-index": "s"
       }
     },
