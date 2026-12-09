@@ -46,12 +46,13 @@ FROM security."Claims"
 ORDER BY type, name;
 ```
 
-Known claim names as of 2026-11-18 (unused claims were removed in BAD-393):
+Known claim names as of 2026-12-09 (unused claims were removed in BAD-393, the club-scoped `add:player` in BAD-370):
 
 | Name                              | Type   | Purpose                                                 |
 | --------------------------------- | ------ | ------------------------------------------------------- |
 | `add:faq`                         | global | Add FAQ entries                                         |
 | `add:club`                        | global | Add a new club                                          |
+| `add:player`                      | global | Create a player by hand (`createPlayer`)                |
 | `change:enrollment`               | global | Open/close enrollment settings                          |
 | `change:job`                      | global | Run/edit cron jobs, inspect queues                      |
 | `change:transfer`                 | global | Accept/reject player transfers                          |
