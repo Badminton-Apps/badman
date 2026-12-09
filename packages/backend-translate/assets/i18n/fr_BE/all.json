@@ -314,6 +314,7 @@
       "warnings": {
         "player-club": "<strong>{player.fullName}</strong> n'est pas membre de {club.name} le jour de la rencontre (club : {activeClub.name})",
         "player-club-none": "<strong>{player.fullName}</strong> n'a aucun club le jour de la rencontre",
+        "same-pairs": "Les mêmes paires des deux équipes se rencontrent dans <strong>{game1}</strong> et <strong>{game2}</strong>. Le juge-arbitre inverse les paires des visiteurs à l'heure de début.",
         "subtitute-team-index": "s"
       }
     },

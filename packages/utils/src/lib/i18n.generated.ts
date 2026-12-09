@@ -326,6 +326,7 @@ export type I18nTranslations = {
                 "warnings": {
                     "player-club": string;
                     "player-club-none": string;
+                    "same-pairs": string;
                     "subtitute-team-index": string;
                 };
             };

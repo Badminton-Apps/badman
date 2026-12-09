@@ -136,4 +136,10 @@ export class AssemblyValidationData {
    * memberships with the club's id and name (BAD-460).
    */
   memberships?: Map<string, ClubPlayerMembership[]>;
+
+  /**
+   * The doubles of the opponent's saved line-up for this encounter, double 1
+   * to 4 as player ids; undefined while the opponent saved none (BAD-461).
+   */
+  opponentDoubles?: (string[] | undefined)[];
 }
