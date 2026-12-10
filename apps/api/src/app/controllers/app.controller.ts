@@ -1,4 +1,4 @@
-import { AllowAnonymous, User } from "@badman/backend-authorization";
+import { AllowAnonymous, Public, User } from "@badman/backend-authorization";
 
 import { Player } from "@badman/backend-database";
 import { PlannerService } from "@badman/backend-generator";
@@ -139,6 +139,7 @@ export class AppController {
    * pipeline to assert the live server actually serves the freshly-released
    * artifact (guards against a stale build cache silently shipping old code).
    */
+  @Public()
   @Get("version")
   @AllowAnonymous()
   getVersion() {

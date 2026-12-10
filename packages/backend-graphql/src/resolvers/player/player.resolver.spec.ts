@@ -1,5 +1,6 @@
 import { enrollmentSeason } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { NotFoundException } from "@nestjs/common";
 import {
   Player,
@@ -518,5 +519,70 @@ describe("PlayersResolver — rankingPlaces (BAD-415, S2 T024a)", () => {
     expect(player.getRankingPlaces).toHaveBeenCalledWith(
       expect.objectContaining({ order: [["rankingDate", "ASC"]], limit: 1 })
     );
+  });
+});
+
+describe("PlayersResolver — declared authorization (BAD-468)", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("updateSetting: only the player themselves or an edit-any:player holder", async () => {
+    const args = { settings: { playerId: "player-1" } };
+
+    await expect(authorizationOutcome(PlayersResolver, "updateSetting", { args })).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(PlayersResolver, "updateSetting", {
+        args,
+        user: testPlayer([], "someone-else"),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(PlayersResolver, "updateSetting", {
+        args,
+        user: testPlayer([], "player-1"),
+      })
+    ).resolves.toBe("allowed");
+    await expect(
+      authorizationOutcome(PlayersResolver, "updateSetting", {
+        args,
+        user: testPlayer(["edit-any:player"], "admin"),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it("updateSetting writes the player's own setting, whatever id the input carries", async () => {
+    const commit = jest.fn();
+    const transaction = { commit, rollback: jest.fn() };
+    const resolver = new PlayersResolver(
+      { transaction: jest.fn().mockResolvedValue(transaction) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    const setting = { id: "own-setting", update: jest.fn() };
+    jest.spyOn(Player, "findByPk").mockResolvedValue({
+      id: "player-1",
+      getSetting: jest.fn().mockResolvedValue(setting),
+    } as unknown as Player);
+
+    await resolver.updateSetting({
+      id: "someone-elses-setting",
+      playerId: "player-1",
+      language: "en",
+    } as never);
+
+    expect(setting.update).toHaveBeenCalledWith({ language: "en" }, { transaction });
+    expect(commit).toHaveBeenCalled();
+  });
+
+  it("addPushSubScription: any logged-in player, for their own settings", async () => {
+    await expect(authorizationOutcome(PlayersResolver, "addPushSubScription", {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(PlayersResolver, "addPushSubScription", { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 });

@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { LoggedIn, User } from "@badman/backend-authorization";
 import {
   Club,
   EncounterCompetition,
@@ -72,6 +72,7 @@ export class NotificationResolver {
     return notification.getClub();
   }
 
+  @LoggedIn()
   @Mutation(() => Int)
   async markAllNotificationsAsRead(@User() user: Player): Promise<number> {
     if (!user?.id) {

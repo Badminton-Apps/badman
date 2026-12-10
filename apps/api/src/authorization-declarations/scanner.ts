@@ -9,14 +9,15 @@ import ts from "typescript";
  *
  * Decorators are resolved through the file's imports, so aliases count and a
  * look-alike `@Public` from another module does not. An operation is marked
- * when the method, or else its class, carries `@Authorize`, `@Public` or
- * `@LoggedIn` from `@badman/backend-authorization` (contracts/authorization.md).
+ * when the method, or else its class, carries `@Authorize`, `@Public`,
+ * `@LoggedIn` or `@Authenticated` from `@badman/backend-authorization`
+ * (contracts/authorization.md).
  *
  * Not seen: routes added through composite decorators (`applyDecorators`) or
  * inherited from a base class. None exist today; the runtime check in BAD-474
  * covers them.
  */
-export type Marker = "Authorize" | "Public" | "LoggedIn";
+export type Marker = "Authorize" | "Public" | "LoggedIn" | "Authenticated";
 
 export interface Operation {
   /** `<path from repo root>#<Class>.<method>` */
@@ -30,7 +31,7 @@ export interface Operation {
 }
 
 const AUTHORIZATION_MODULE = "@badman/backend-authorization";
-const MARKERS = new Set<string>(["Authorize", "Public", "LoggedIn"]);
+const MARKERS = new Set<string>(["Authorize", "Public", "LoggedIn", "Authenticated"]);
 const ALLOW_ANONYMOUS = new Set(["AllowAnonymous"]);
 const CONTROLLER = new Set(["Controller"]);
 const MUTATION = new Set(["Mutation"]);

@@ -38,16 +38,21 @@ The frontend must handle `null` for these fields wherever it shows other players
 
 | Situation | Result |
 | --- | --- |
-| Verified email matches the player's email | Profile linked; returns `{ status: LINKED, player }` |
-| No match, or email not verified | `ProfileClaimRequest` created; returns `{ status: PENDING, requestId }` |
+| Verified email matches the player's email (trimmed, case-insensitive) | Profile linked; returns `{ status: LINKED, player }` |
+| No match, email not verified, or Auth0 does not answer | `ProfileClaimRequest` created; returns `{ status: PENDING, requestId }` |
 | The login already has a profile | `BAD_USER_INPUT` (`field: "playerId"`) |
 | The profile is already linked to another login | `BAD_USER_INPUT` |
-| A pending request already exists for this login | returns `{ status: PENDING, requestId }` (idempotent, constitution principle III) |
+| A pending request already exists for this login and profile | returns `{ status: PENDING, requestId }` of that request (idempotent, constitution principle III) |
+| A pending request already exists for this login and another profile | `BAD_USER_INPUT` (`field: "playerId"`) |
+| The profile doesn't exist | `NOT_FOUND` (`entity: "Player"`) |
+
+`claimAccount(playerId: String!)` now returns `ProfileClaimResult { status: ProfileClaimStatus!, player: Player, requestId: ID }` instead of `Player`. It needs a valid login but no linked player. Linking a profile closes the pending requests that can no longer be approved: the login's other requests and other logins' requests for that profile.
 
 New operations:
 
-- `profileClaimRequests(status)`: the requests the caller may decide on (global admins: all; club admins: requests for players with an active membership in their club).
-- `decideProfileClaimRequest(id, approve: Boolean!)`: approves (links the profile) or rejects the request. Audited.
+- `profileClaimRequests(status)`: the requests the caller may decide on (global admins: all; club admins: requests for players with a confirmed membership in their club that runs today).
+- `decideProfileClaimRequest(id, approve: Boolean!)`: approves (links the profile) or rejects the request; same callers as the list. The request keeps who decided and when; BAD-473 adds the audit entry. A request that was already decided, whose profile no longer exists, or whose login got a profile in the meantime returns `BAD_USER_INPUT`.
+- `ProfileClaimRequest { id, player, playerId, email, emailVerified, status, decidedById, decidedAt, createdAt, updatedAt }`: `email` is the one Auth0 reported and `emailVerified` whether Auth0 verified it, for the approver.
 
 ## Updates that change scope
 

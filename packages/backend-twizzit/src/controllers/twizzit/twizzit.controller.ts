@@ -1,8 +1,11 @@
+import { Public } from "@badman/backend-authorization";
 import { BadRequestException, Controller, Get, Logger, Query, Res } from "@nestjs/common";
 import { GameExportService } from "../../services";
 import * as XLSX from "xlsx";
 import { FastifyReply } from "fastify";
 
+// Published game results.
+@Public()
 @Controller("twizzit")
 export class TwizzitController {
   private readonly logger = new Logger(TwizzitController.name);

@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, teamClaim, User } from "@badman/backend-authorization";
 import {
   Club,
   EntryCompetitionPlayer,
@@ -919,6 +919,10 @@ export class TeamsResolver {
     return team;
   }
 
+  @Authorize(
+    teamClaim("edit:team", (args: { teamId: string }) => args.teamId),
+    globalClaim("edit-any:club")
+  )
   @Mutation(() => PlayerWithTeamMembershipType)
   async updateTeamPlayerMembership(
     @Args("teamId", { type: () => ID }) teamId: string,

@@ -1,6 +1,13 @@
 import "reflect-metadata";
 import { globalClaim } from "../policies";
-import { Authorize, LoggedIn, POLICY_META_KEY, PolicyMeta, Public } from "./authorize.decorator";
+import {
+  Authenticated,
+  Authorize,
+  LoggedIn,
+  POLICY_META_KEY,
+  PolicyMeta,
+  Public,
+} from "./authorize.decorator";
 
 function metaOf(target: object): PolicyMeta | undefined {
   return Reflect.getMetadata(POLICY_META_KEY, target);
@@ -19,7 +26,7 @@ describe("authorization markers", () => {
     expect(metaOf(Resolver.prototype.update)).toEqual({ kind: "authorize", policies: [policy] });
   });
 
-  it("@Public and @LoggedIn store their kind", () => {
+  it("@Public, @LoggedIn and @Authenticated store their kind", () => {
     class Resolver {
       @Public()
       calendar() {
@@ -30,10 +37,16 @@ describe("authorization markers", () => {
       markRead() {
         return true;
       }
+
+      @Authenticated()
+      claim() {
+        return true;
+      }
     }
 
     expect(metaOf(Resolver.prototype.calendar)).toEqual({ kind: "public" });
     expect(metaOf(Resolver.prototype.markRead)).toEqual({ kind: "loggedIn" });
+    expect(metaOf(Resolver.prototype.claim)).toEqual({ kind: "authenticated" });
   });
 
   it("can mark a whole class", () => {

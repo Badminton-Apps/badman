@@ -1,3 +1,4 @@
+import { Public } from "@badman/backend-authorization";
 import { EncounterCompetition, Location, Team } from "@badman/backend-database";
 import { Controller, Get, Query, Res } from "@nestjs/common";
 import { FastifyReply } from "fastify";
@@ -5,6 +6,8 @@ import { ICalCalendar } from "ical-generator";
 import moment from "moment";
 import { Op } from "sequelize";
 
+// A team's schedule is public (C320).
+@Public()
 @Controller("calendar")
 export class CalendarController {
   @Get("team")

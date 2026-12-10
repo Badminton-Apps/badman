@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -357,6 +358,36 @@ describe("CpController", () => {
       expect(result).toEqual({ ok: true });
     });
 
+    it("links the email to the frontend download page", async () => {
+      const user = mockUser();
+      mockFetch
+        .mockResolvedValueOnce({
+          status: 201,
+          json: jest.fn().mockResolvedValue({ id: "gist-abc" }),
+        })
+        .mockResolvedValueOnce({ status: 204 }) // dispatch
+        .mockResolvedValueOnce({ status: 204 }); // _deleteGist on webhook
+      await controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" });
+
+      jest.spyOn(Player, "findByPk").mockResolvedValue({
+        email: "user@test.be",
+        fullName: "Test User",
+      } as any);
+      const mailingService = (controller as any).mailingService;
+      const send = jest.spyOn(mailingService, "sendCpExportReadyMail");
+
+      await controller.webhook("test-secret", {
+        run_id: "gh-run-link",
+        user_id: "user-1",
+        status: "completed",
+      });
+
+      expect(send).toHaveBeenCalledWith(
+        expect.anything(),
+        "https://badman.app/cp/download/gh-run-link"
+      );
+    });
+
     // T017
     it("should return { ok: true } for duplicate run_id without re-sending email", async () => {
       const user = mockUser();
@@ -513,5 +544,28 @@ describe("CpController", () => {
       expect(mockRes.type).toHaveBeenCalledWith("application/zip");
       expect(mockRes.send).toHaveBeenCalled();
     });
+  });
+});
+
+describe("CpController — declared authorization (BAD-468)", () => {
+  it("download needs edit:competition, like generate", async () => {
+    await expect(authorizationOutcome(CpController, "download", { http: true })).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(CpController, "download", { http: true, user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(CpController, "download", {
+        http: true,
+        user: testPlayer(["edit:competition"]),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it("the webhook is public; its shared secret is checked inside", async () => {
+    await expect(authorizationOutcome(CpController, "webhook", { http: true })).resolves.toBe(
+      "allowed"
+    );
   });
 });

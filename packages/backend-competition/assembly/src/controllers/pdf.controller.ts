@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { LoggedIn, User } from "@badman/backend-authorization";
 import { CompileService } from "@badman/backend-compile";
 import { Logging, Player, RankingLastPlace, Team } from "@badman/backend-database";
 import { I18nTranslations, LoggingAction, gameLabel } from "@badman/utils";
@@ -51,6 +51,8 @@ export class AssemblyController {
     private readonly i18nService: I18nService<I18nTranslations>
   ) {}
 
+  // Renders the line-up the caller sends; logged with the caller's id (BAD-468).
+  @LoggedIn()
   @Post("team")
   async teamAssembly(
     @Req() req: FastifyRequest,
