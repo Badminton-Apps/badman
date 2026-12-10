@@ -1,6 +1,6 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { Authorize, LoggedIn, Public } from "../decorators/authorize.decorator";
+import { Authenticated, Authorize, LoggedIn, Public } from "../decorators/authorize.decorator";
 import { clubClaim, globalClaim, Policy, PolicyContext } from "../policies";
 import { PolicyGuard, POLICY_CACHE_KEY } from "./policy.guard";
 
@@ -52,6 +52,11 @@ class Resolver {
     return true;
   }
 
+  @Authenticated()
+  claim() {
+    return true;
+  }
+
   @Authorize(
     globalClaim("edit-any:club"),
     clubClaim("edit:club", (args: { clubId: string }) => args.clubId)
@@ -87,6 +92,16 @@ describe("PolicyGuard", () => {
 
   it("lets a linked player call a logged-in operation", async () => {
     await expect(run("own", player([]))).resolves.toBe(true);
+  });
+
+  it("refuses an anonymous caller on an authenticated operation", async () => {
+    await expect(run("claim", undefined)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(run("claim", {})).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("lets a login without a player call an authenticated operation", async () => {
+    await expect(run("claim", { sub: "auth0|new" })).resolves.toBe(true);
+    await expect(run("claim", player([]))).resolves.toBe(true);
   });
 
   it("refuses an anonymous caller on an authorized operation", async () => {

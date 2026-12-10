@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, User } from "@badman/backend-authorization";
 import {
   Comment,
   CommentNewInput,
@@ -19,6 +19,7 @@ import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { PlayerLoaderService } from "../../loaders";
 import { ListArgs } from "../../utils";
+import { commentAuthor } from "./comment.policies";
 
 @Resolver(() => Comment)
 export class CommentResolver {
@@ -50,6 +51,7 @@ export class CommentResolver {
     return this.playerLoader.load(comment.playerId);
   }
 
+  @Authorize(commentAuthor)
   @Mutation(() => Comment)
   async addComment(
     @Args("data") newCommentData: CommentNewInput,
@@ -72,8 +74,8 @@ export class CommentResolver {
         throw new NotFoundException(`${newCommentData.linkType}: ${newCommentData.linkId}`);
       }
 
-      // const recipe = await this.recipesService.create(newCommentData);
       const [comment] = await Comment.findOrCreate({
+        transaction,
         where: {
           playerId: user.id,
           linkId: newCommentData.linkId,

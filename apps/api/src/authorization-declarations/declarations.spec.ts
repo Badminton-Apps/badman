@@ -4,7 +4,7 @@ import { scanRepository } from "./scanner";
 
 /**
  * Every GraphQL mutation and REST handler declares who may call it with
- * `@Authorize`, `@Public` or `@LoggedIn` (specs/041-s4-authorization-hygiene,
+ * `@Authorize`, `@Public`, `@LoggedIn` or `@Authenticated` (specs/041-s4-authorization-hygiene,
  * FR-001/FR-002). Operations from before BAD-467 are on the allow-list until
  * they are converted.
  */
@@ -31,10 +31,10 @@ describe("authorization declarations", () => {
     expect(stale).toEqual([]);
   });
 
-  it("never combines @AllowAnonymous with a marker that needs a player", () => {
+  it("never combines @AllowAnonymous with a marker that needs a login", () => {
     // @AllowAnonymous skips token validation, so the caller is always anonymous.
     const conflicting = operations
-      .filter((o) => o.allowAnonymous && (o.marker === "LoggedIn" || o.marker === "Authorize"))
+      .filter((o) => o.allowAnonymous && o.marker !== undefined && o.marker !== "Public")
       .map((o) => o.key);
 
     expect(conflicting).toEqual([]);

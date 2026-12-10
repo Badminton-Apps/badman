@@ -1,7 +1,9 @@
+import { authorizationOutcome } from "@badman/backend-authorization";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { HealthModule } from "../health.module";
+import { HealthController } from "./health.controller";
 
 describe("HealthController", () => {
   let app: NestFastifyApplication;
@@ -48,5 +50,13 @@ describe("HealthController", () => {
         if (err) return done(err);
         return done();
       });
+  });
+});
+
+describe("HealthController — declared authorization (BAD-468)", () => {
+  it.each(["check", "ping"] as const)("%s is public", async (method) => {
+    await expect(authorizationOutcome(HealthController, method, { http: true })).resolves.toBe(
+      "allowed"
+    );
   });
 });
