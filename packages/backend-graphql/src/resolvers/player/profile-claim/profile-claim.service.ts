@@ -10,7 +10,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Op, Transaction, UniqueConstraintError } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode } from "../../../utils";
+import { activeMembershipWhere, ErrorCode } from "../../../utils";
 import { ProfileClaimResult, ProfileClaimStatus } from "./profile-claim.types";
 
 /** How many requests the approval list returns. */
@@ -40,30 +40,6 @@ function normalisedEmail(email?: string | null) {
 
 /** A profile counts as free when no login is set (older rows hold an empty string). */
 const FREE_PROFILE = { [Op.or]: [{ sub: { [Op.is]: null } }, { sub: "" }] };
-
-/**
- * Confirmed memberships that run today: started, and not ended. Unconfirmed
- * memberships do not count, the same rule as the player's current clubs.
- */
-function activeMembershipWhere(now: Date) {
-  return {
-    confirmed: true,
-    start: { [Op.lte]: now },
-    [Op.or]: [{ end: null }, { end: { [Op.gt]: now } }],
-  };
-}
-
-/**
- * Clubs where the player has a membership that runs today. A club admin of one
- * of these clubs may decide on a claim for the player.
- */
-export async function activeClubIdsOf(playerId: string) {
-  const memberships = await ClubPlayerMembership.findAll({
-    attributes: ["clubId"],
-    where: { playerId, ...activeMembershipWhere(new Date()) },
-  });
-  return [...new Set(memberships.map((m) => m.clubId).filter((id): id is string => !!id))];
-}
 
 /** Clubs in which the caller holds the approver claim through a club role. */
 async function clubsApprovedBy(user: Player) {

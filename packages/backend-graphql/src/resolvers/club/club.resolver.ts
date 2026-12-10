@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, clubClaim, globalClaim, User } from "@badman/backend-authorization";
 import {
   Club,
   ClubNewInput,
@@ -36,6 +36,7 @@ import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
 import { ClubMembershipService } from "./club-membership.service";
+import { clubOfMembership } from "./club.policies";
 
 @ObjectType()
 export class PagedClub {
@@ -368,33 +369,29 @@ export class ClubsResolver {
       throw error;
     }
   }
+  @Authorize(clubClaim("edit:club", clubOfMembership), globalClaim("edit-any:club"))
   @Mutation(() => Boolean)
   async updateClubPlayerMembership(
     @User() user: Player,
     @Args("data")
     updateClubPlayerMembershipData: ClubPlayerMembershipUpdateInput
   ) {
-    const membership = await ClubPlayerMembership.findByPk(updateClubPlayerMembershipData.id);
+    const membershipId = updateClubPlayerMembershipData.id;
+    const membership =
+      membershipId && IsUUID(membershipId)
+        ? await ClubPlayerMembership.findByPk(membershipId)
+        : null;
 
     if (!membership) {
-      throw new GraphQLError("Membership not found", {
-        extensions: {
-          code: ErrorCode.MEMBERSHIP_NOT_FOUND,
-          membershipId: updateClubPlayerMembershipData.id,
-        },
-      });
+      throw membershipNotFound(membershipId);
     }
 
-    if (!(await user.hasAnyPermission([`${membership.clubId}_edit:club`, "edit-any:club"]))) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
-      });
-    }
+    const changes = await this.membershipChanges(user, membership, updateClubPlayerMembershipData);
 
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
-      await membership.update(updateClubPlayerMembershipData, {
+      await membership.update(changes, {
         transaction,
       });
 
@@ -407,6 +404,85 @@ export class ClubsResolver {
       await transaction.rollback();
       throw error;
     }
+  }
+
+  /**
+   * Confirms a membership, for example after a transfer (BAD-469). A club
+   * admin cannot confirm through `updateClubPlayerMembership`.
+   */
+  @Authorize(globalClaim("change:transfer"))
+  @Mutation(() => Boolean)
+  async confirmClubPlayerMembership(@Args("id", { type: () => ID }) id: string) {
+    const membership = IsUUID(id) ? await ClubPlayerMembership.findByPk(id) : null;
+    if (!membership) {
+      throw membershipNotFound(id);
+    }
+    if (membership.confirmed) {
+      return true;
+    }
+
+    const transaction = await this._sequelize.transaction();
+    try {
+      await membership.update({ confirmed: true }, { transaction });
+      await transaction.commit();
+      return true;
+    } catch (error) {
+      this.logger.error(error);
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
+  /**
+   * The columns an update writes. The player never changes. Moving to another
+   * club needs a global club admin and drops the confirmation unless the caller
+   * may confirm. Changing the confirmation needs `change:transfer`, and so does
+   * keeping it while the membership is made to run longer (an earlier start, a
+   * later or removed end). Values equal to the stored ones are not a change, so
+   * a form that sends everything back keeps working.
+   */
+  private async membershipChanges(
+    user: Player,
+    membership: ClubPlayerMembership,
+    data: ClubPlayerMembershipUpdateInput
+  ) {
+    const changes: Partial<
+      Pick<ClubPlayerMembership, "start" | "end" | "membershipType" | "clubId" | "confirmed">
+    > = {};
+    if (data.start != null) changes.start = data.start;
+    if (data.end !== undefined) changes.end = data.end;
+    if (data.membershipType != null) changes.membershipType = data.membershipType;
+
+    const mayConfirm = await user.hasAnyPermission(["change:transfer"]);
+
+    if (data.clubId !== undefined && data.clubId !== membership.clubId) {
+      if (!data.clubId || !IsUUID(data.clubId)) {
+        throw badUserInput("clubId must be a club id", "clubId");
+      }
+      if (!(await user.hasAnyPermission(["edit-any:club"]))) {
+        throw badUserInput("Moving a membership to another club needs edit-any:club", "clubId");
+      }
+      if (!(await Club.findByPk(data.clubId, { attributes: ["id"] }))) {
+        throw new GraphQLError("Club not found", {
+          extensions: { code: ErrorCode.CLUB_NOT_FOUND, clubId: data.clubId },
+        });
+      }
+      changes.clubId = data.clubId;
+      if (!mayConfirm) changes.confirmed = false;
+    }
+
+    if (data.confirmed != null && data.confirmed !== !!membership.confirmed) {
+      if (!mayConfirm) {
+        throw badUserInput("Changing the confirmation needs change:transfer", "confirmed");
+      }
+      changes.confirmed = data.confirmed;
+    }
+
+    if (!mayConfirm && membership.confirmed && runsLonger(membership, changes)) {
+      changes.confirmed = false;
+    }
+
+    return changes;
   }
 
   @Mutation(() => Boolean)
@@ -451,4 +527,30 @@ export class ClubPlayerResolver extends ClubsResolver {
   ): Promise<ClubPlayerMembership> {
     return club.ClubPlayerMembership;
   }
+}
+
+function membershipNotFound(membershipId?: string) {
+  return new GraphQLError("Membership not found", {
+    extensions: { code: ErrorCode.MEMBERSHIP_NOT_FOUND, membershipId },
+  });
+}
+
+function badUserInput(message: string, field: string) {
+  return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
+}
+
+/** Whether the new dates make the membership start earlier or end later. */
+function runsLonger(
+  membership: Pick<ClubPlayerMembership, "start" | "end">,
+  changes: { start?: Date; end?: Date | null }
+) {
+  const startsEarlier =
+    changes.start != null &&
+    membership.start != null &&
+    new Date(changes.start).getTime() < new Date(membership.start).getTime();
+  const endsLater =
+    changes.end !== undefined &&
+    membership.end != null &&
+    (changes.end === null || new Date(changes.end).getTime() > new Date(membership.end).getTime());
+  return startsEarlier || endsLater;
 }

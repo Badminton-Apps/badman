@@ -70,6 +70,8 @@ REST gets an equivalent exception filter that maps to HTTP 401/403/404/400/500 w
 
 **Rationale**: a new model column no longer becomes writable by accident.
 
+**Refinement (BAD-469)**: fields the frontend sends back with every save (`clubId`, `confirmed`, `captainId`, preferred locations, `locked`, a player's `sub`) stay in the input and are checked only when the value changes, so the forms keep working without a coordinated frontend release. Fields nobody sends are removed. The details are in contracts/graphql-changes.md.
+
 ## R7. Personal data on every player type (FR-009 to FR-013)
 
 **Decision**:

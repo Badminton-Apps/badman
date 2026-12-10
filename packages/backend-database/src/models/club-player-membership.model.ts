@@ -1,5 +1,5 @@
 import { ClubMembershipType } from "@badman/utils";
-import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import { Field, ID, InputType, ObjectType, OmitType, PartialType, PickType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
@@ -123,14 +123,31 @@ export function membershipsToPlayFor<T extends ClubPlayerMembership>(
   return loans.length > 0 ? loans : active;
 }
 
+/**
+ * The fields an update may send (BAD-469). The player is fixed. A changed
+ * `clubId` or `confirmed` is checked separately: moving needs a global club
+ * admin, confirming needs `change:transfer`.
+ */
 @InputType()
 export class ClubPlayerMembershipUpdateInput extends PartialType(
-  OmitType(ClubPlayerMembership, ["createdAt", "updatedAt"] as const),
+  PickType(ClubPlayerMembership, [
+    "id",
+    "start",
+    "end",
+    "membershipType",
+    "clubId",
+    "confirmed",
+  ] as const),
   InputType
-) {}
+) {
+  // The model's `start` has a default value; an update must not fill in a start
+  // date the client did not send.
+  @Field(() => Date, { nullable: true })
+  override start?: Date;
+}
 
 @InputType()
 export class ClubPlayerMembershipNewInput extends PartialType(
-  OmitType(ClubPlayerMembershipUpdateInput, ["id"] as const),
+  OmitType(ClubPlayerMembership, ["createdAt", "updatedAt", "id"] as const),
   InputType
 ) {}

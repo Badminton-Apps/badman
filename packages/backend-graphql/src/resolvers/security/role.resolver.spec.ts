@@ -1,7 +1,8 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
-import { Player, Role } from "@badman/backend-database";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { Club, Player, Role } from "@badman/backend-database";
 import { RoleResolver } from "./role.resolver";
 
 describe("RoleResolver", () => {
@@ -102,6 +103,137 @@ describe("RoleResolver", () => {
         resolver.updateRole(buildUser(true), { id: "role-uuid", claims: [] } as any)
       ).rejects.toThrow("db fail");
       expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+  });
+
+  describe("updateRole scope fields (BAD-469)", () => {
+    const freshRole = (overrides: Partial<Role> = {}) =>
+      ({
+        id: "role-uuid",
+        linkId: "club-uuid",
+        linkType: "club",
+        locked: false,
+        update: jest.fn().mockResolvedValue(undefined),
+        setClaims: jest.fn().mockResolvedValue(undefined),
+        ...overrides,
+      }) as unknown as Role & { update: jest.Mock; setClaims: jest.Mock };
+    const clubRoleAdmin = () => testPlayer(["club-uuid_edit:role"]) as unknown as Player;
+
+    it("refuses locking a role without edit:claims", async () => {
+      const role = freshRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(
+        resolver.updateRole(clubRoleAdmin(), { id: "role-uuid", locked: true, claims: [] })
+      ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "locked" } });
+      expect(role.update).not.toHaveBeenCalled();
+    });
+
+    it("lets an edit:claims holder lock a role", async () => {
+      const role = freshRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await resolver.updateRole(
+        testPlayer(["club-uuid_edit:role", "edit:claims"]) as unknown as Player,
+        {
+          id: "role-uuid",
+          locked: true,
+          claims: [],
+        }
+      );
+      expect(role.update).toHaveBeenCalledWith({ locked: true }, expect.anything());
+    });
+
+    it("accepts the stored lock sent back unchanged", async () => {
+      const role = freshRole({ locked: true });
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await resolver.updateRole(clubRoleAdmin(), {
+        id: "role-uuid",
+        name: "Board",
+        locked: true,
+        claims: [],
+      });
+      expect(role.update).toHaveBeenCalledWith({ name: "Board" }, expect.anything());
+    });
+
+    it("never writes what the role is linked to", async () => {
+      const role = freshRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await resolver.updateRole(clubRoleAdmin(), {
+        id: "role-uuid",
+        name: "Board",
+        linkId: "other-club",
+        linkType: "team",
+        claims: [],
+      } as never);
+      expect(role.update).toHaveBeenCalledWith({ name: "Board" }, expect.anything());
+    });
+
+    it("keeps the claims when none are sent", async () => {
+      const role = freshRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await resolver.updateRole(clubRoleAdmin(), { id: "role-uuid", name: "Board" });
+      expect(role.setClaims).not.toHaveBeenCalled();
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+  });
+
+  describe("relinkRole (BAD-469)", () => {
+    const ROLE = "11111111-2222-4333-8444-555555555555";
+    const CLUB = "22222222-3333-4444-8555-666666666666";
+
+    it("needs edit:claims", async () => {
+      const args = { roleId: ROLE, linkId: CLUB };
+      await expect(
+        authorizationOutcome(RoleResolver, "relinkRole", {
+          args,
+          user: testPlayer(["edit-any:club", `${CLUB}_edit:role`]),
+        })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(RoleResolver, "relinkRole", {
+          args,
+          user: testPlayer(["edit:claims"]),
+        })
+      ).resolves.toBe("allowed");
+    });
+
+    it("links the role to another club", async () => {
+      const role = { id: ROLE, linkType: "club", update: jest.fn() } as unknown as Role;
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB } as Club);
+
+      await expect(resolver.relinkRole(ROLE, CLUB)).resolves.toBe(role);
+      expect(role.update).toHaveBeenCalledWith({ linkId: CLUB }, expect.anything());
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    it("refuses an id that is not of the role's link type", async () => {
+      const role = { id: ROLE, linkType: "club", update: jest.fn() } as unknown as Role;
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+
+      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field: "linkId" },
+      });
+      expect(role.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses a global role", async () => {
+      const role = { id: ROLE, linkType: "global", update: jest.fn() } as unknown as Role;
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field: "roleId" },
+      });
+    });
+
+    it("throws NotFoundException for an unknown role", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(null);
+      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toThrow(NotFoundException);
     });
   });
 

@@ -20,7 +20,7 @@ import {
 } from "sequelize-typescript";
 import { EncounterCompetition } from "./event";
 import { Club } from "./club.model";
-import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import { Field, ID, InputType, ObjectType, OmitType, PartialType, PickType } from "@nestjs/graphql";
 import { Relation } from "../wrapper";
 
 @Table({
@@ -98,14 +98,15 @@ export class Comment extends Model {
   setPlayer!: BelongsToSetAssociationMixin<Player, string>;
 }
 
+/** Only the text of a comment can change; what it is attached to is fixed (BAD-469). */
 @InputType()
 export class CommentUpdateInput extends PartialType(
-  OmitType(Comment, ["createdAt", "updatedAt", "club", "competition", "encounter"] as const),
+  PickType(Comment, ["id", "message"] as const),
   InputType
 ) {}
 
 @InputType()
 export class CommentNewInput extends PartialType(
-  OmitType(CommentUpdateInput, ["id"] as const),
+  OmitType(Comment, ["createdAt", "updatedAt", "club", "competition", "encounter", "id"] as const),
   InputType
 ) {}

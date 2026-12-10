@@ -47,10 +47,10 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 4: Scope-safe update inputs (BAD-469, slice 3, US2)
 
-- [ ] T026 [P] [US2] Per affected update mutation: test that a scope field is refused; then `PickType` input with the editable fields only
-- [ ] T027 [US2] Tests, then `moveTeamToClub`, `setTeamCaptain`, `confirmClubPlayerMembership`, `relinkRole` with their policies (contracts/graphql-changes.md)
-- [ ] T028 [US2] Location links only accept a location of the same club (test first)
-- [ ] T029 [US2] Frontend ticket for the removed input fields and the new operations
+- [x] T026 [P] [US2] Per affected update mutation: test that a scope field is refused; then `PickType` input with the editable fields only
+- [x] T027 [US2] Tests, then `moveTeamToClub`, `setTeamCaptain`, `confirmClubPlayerMembership`, `relinkRole` with their policies (contracts/graphql-changes.md)
+- [x] T028 [US2] Location links only accept a location of the same club (test first)
+- [x] T029 [US2] Frontend ticket for the removed input fields and the new operations (BAD-481)
 
 ## Phase 5: Personal data (BAD-470, slice 4, US3)
 
