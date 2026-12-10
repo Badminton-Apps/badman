@@ -5,7 +5,7 @@
 
 ## Markers
 
-Every GraphQL mutation and every REST write (`@Post`, `@Put`, `@Patch`, `@Delete`) carries exactly one of these. So does every REST `@Get` outside the public controllers.
+Every GraphQL mutation and every REST route carries one of these, on the method or on its class. A method marker replaces the class marker; two markers on the same method or class fail when the module loads. `@AllowAnonymous()` skips token validation, so it never goes with `@LoggedIn` or `@Authorize` (the declaration test checks this); `@Public` routes still reject an invalid token.
 
 | Marker | Meaning |
 | --- | --- |
@@ -19,8 +19,8 @@ A query without a marker stays public, as today. A query that returns non-public
 
 ```ts
 @Authorize(
-  global(Permission.EditAnyClub),
-  club(Permission.EditClub, (args) => args.data.clubId),
+  globalClaim(Permission.EditAnyClub),
+  clubClaim(Permission.EditClub, (args) => args.data.id), // the club being updated
 )
 @Mutation(() => Club)
 async updateClub(@User() user: Player, @Args("data") data: ClubUpdateInput) { … }
@@ -28,16 +28,18 @@ async updateClub(@User() user: Player, @Args("data") data: ClubUpdateInput) { �
 
 | Helper | Grants when the user holds |
 | --- | --- |
-| `global(p)` | `p` |
-| `club(p, scopeOf)` | `p`, or `<clubId>_p` for the club `scopeOf` returns |
-| `team(p, scopeOf)` | `<clubId>_p` for the team's club (team claims sit in club roles) |
-| `competition(p, scopeOf)` | `p`, `<eventId>_p` or `<provinceId>_p` for the competition the entity belongs to; a competition without a province only accepts `p` |
-| `province(p, scopeOf)` | `p` or `<provinceId>_p` |
-| `self(scopeOf)` | the caller is the player `scopeOf` returns |
+| `globalClaim(p)` | `p` |
+| `clubClaim(p, scopeOf)` | `<clubId>_p` for the club `scopeOf` returns. The bare `p` does not count: a club claim held directly is not a right on every club. Add `globalClaim(...)` when a global claim should pass too. |
+| `teamClaim(p, scopeOf)` | `<clubId>_p` for the team's club (team claims sit in club roles) |
+| `competitionClaim(p, scopeOf)` (slice 13) | `p`, `<eventId>_p` or `<provinceId>_p` for the competition the entity belongs to; a competition without a province only accepts `p` |
+| `provinceClaim(p, scopeOf)` (slice 13) | `p` or `<provinceId>_p` |
+| `selfPlayer(scopeOf)` | the caller is the player `scopeOf` returns |
 | named policies | rules beyond a claim, e.g. `encounterTeamCaptain`, `gameLeaderInWindow`, `clubAdminOfPlayer` |
 
-- **Scope loaders:** `scopeOf(args, ctx)` may return an id or a promise. Loaders that read an entity put it in the request cache (`ctx.loaded`), so the resolver can reuse it.
-- **Constants only:** `Permission` constants come from `@badman/backend-authorization/permissions`. String literals are not accepted by the helpers, and the type system enforces this.
+- **Scope comes from the target:** `scopeOf` derives the scope from the entity the operation changes: its id, or a lookup of that entity (a team's club, an encounter's competition). It never trusts a scope field the client sends next to it, such as a `clubId` in an update input; a different scope is a separate operation with its own policy (slice 3). Policies see the raw GraphQL args, before pipes run.
+- **Scope loaders:** `scopeOf(args, ctx)` may return an id or a promise. Loaders that read an entity put it in `ctx.loaded`, a cache per operation field: each root field of a GraphQL document gets its own, so a second mutation is never checked against an entity the first one loaded. Use cached entities for checks only, not for writes inside the resolver's transaction.
+- **Uploads:** guards run before interceptors, so on multipart routes the body is still empty when policies run. Scope those routes by params or query.
+- **Constants only (from slice 6, BAD-474):** `Permission` constants come from `@badman/backend-authorization`. Until then the helpers take the claim name as a string.
 - **Location:** named policies live next to the domain they protect, for example `packages/backend-graphql/src/resolvers/event/competition/policies/`. They must be pure functions of user, args and loaded entities, with unit tests.
 
 ## Outcomes
@@ -46,7 +48,7 @@ async updateClub(@User() user: Player, @Args("data") data: ClubUpdateInput) { �
 | --- | --- | --- |
 | No token, or an invalid one | — | `UNAUTHENTICATED` (GraphQL) / 401 (REST) |
 | Valid token, not linked to a player, operation not `@Public` | — | `UNAUTHENTICATED`, except `claimAccount` |
-| Linked player | none passes | `PERMISSION_DENIED` / 403 |
+| Linked player | none passes | `PERMISSION_DENIED` (`extensions.policies` names the refused policies) / 403 |
 | Linked player | one passes | resolver runs |
 | Anonymous on `@Authorize` | — | `UNAUTHENTICATED`, in every environment |
 
@@ -60,14 +62,26 @@ All GraphQL errors pass through one `formatError`:
 | `UnauthorizedException` | `UNAUTHENTICATED` |
 | `ForbiddenException` | `PERMISSION_DENIED` |
 | `NotFoundException` | `NOT_FOUND` (new registry code) |
-| `BadRequestException` | `BAD_USER_INPUT` |
-| Anything else | `INTERNAL_ERROR`, message "Something went wrong", `extensions.requestId` set. The original is logged and sent to Sentry. |
+| `BadRequestException`, other 4xx | `BAD_USER_INPUT` (validation messages joined with `; `) |
+| `GraphQLError` with any other code set by the thrower (domain codes, Apollo request errors) | Unchanged |
+| Anything else, including 5xx | `INTERNAL_ERROR`. The original is logged once, by `formatError`. Errors of root resolvers (not `HttpException`s) also go to Sentry through the API's exception filter; field resolver errors are logged only, until BAD-473. Nest's `originalError` and `status` extensions are dropped. The message is replaced by "Something went wrong" once BAD-477 has classified the remaining plain errors (`hideInternalMessages`); until then it stays visible. `extensions.requestId` follows with the request id (BAD-473). |
 
-REST uses an exception filter with the same mapping (401/403/404/400/500, body `{ code, message, requestId }`).
+REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. Messages of 5xx `HttpException`s pass through on both sides until BAD-477. `requestId` follows in BAD-473.
+
+## Testing a declaration
+
+```ts
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+
+await expect(authorizationOutcome(FaqResolver, "createFaq", { user: testPlayer([]) })).resolves.toBe("PERMISSION_DENIED");
+await expect(authorizationOutcome(ExportController, "getTeams", { http: true, user: testPlayer(["export-teams:competition"]) })).resolves.toBe("allowed");
+```
+
+`authorizationOutcome` runs the real `PolicyGuard` on the handler's marker and throws when the handler has none.
 
 ## Tests every change must keep green
 
-1. **Declaration test:** every mutation and REST route has a marker.
+1. **Declaration test** (`apps/api/src/authorization-declarations/`, in the API so it reruns whenever any package with operations changes): every mutation and REST route has a marker.
 2. **Catalog test:** every permission used by a policy exists in `permissions.ts` with a matching scope type. An integration test checks `permissions.ts` against `security."Claims"`.
 3. **Policy unit tests:** allowed and refused per policy.
 4. **Resolver tests:** a call without the right returns `PERMISSION_DENIED` and writes nothing. The constitution's resolver test pattern is updated accordingly.

@@ -8,7 +8,7 @@ import {
   Res,
   UnauthorizedException,
 } from "@nestjs/common";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
 import { toCSV, toXlsx } from "@badman/backend-utils";
@@ -71,6 +71,9 @@ export class ExportController {
     private readonly avgLevelService: AvgLevelService
   ) {}
 
+  // Pilot of the policy framework (BAD-467): the guard checks this before the
+  // handler runs; the inline check goes when every check is converted (BAD-474).
+  @Authorize(globalClaim("export-teams:competition"))
   @Get("teams")
   async getTeams(
     @User() user: Player,
