@@ -15,6 +15,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { join } from "node:path";
 import { LoadersModule } from "./loaders";
 import { ResilientDateTimeScalar } from "./scalars";
+import { createFormatError } from "./utils/format-error";
 import {
   AvailabilityModule,
   ClubResolverModule,
@@ -73,6 +74,8 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
             scalarsMap: [{ type: Date, scalar: ResilientDateTimeScalar }],
           },
           context: ({ req }: { req: unknown }) => ({ req }),
+          // Messages of unclassified errors stay visible until BAD-477 classifies them.
+          formatError: createFormatError({ hideInternalMessages: false }),
           plugins,
         } as Omit<GqlModuleOptions, "driver">;
       },

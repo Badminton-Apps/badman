@@ -15,6 +15,7 @@ export const ErrorCode = {
   UNAUTHENTICATED: "UNAUTHENTICATED",
   BAD_USER_INPUT: "BAD_USER_INPUT",
   PERMISSION_DENIED: "PERMISSION_DENIED",
+  NOT_FOUND: "NOT_FOUND",
   INTERNAL_ERROR: "INTERNAL_ERROR",
 
   // Enrollment (packages/backend-graphql/src/resolvers/event/competition/enrollment.resolver.ts)

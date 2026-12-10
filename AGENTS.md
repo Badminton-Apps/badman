@@ -106,7 +106,7 @@ Each package is a compiled workspace library: `tsc` emits to `<pkg>/dist`, consu
 
 - `@badman/backend-database` — All Sequelize models + `DatabaseModule`, and `findLatestRankingPlaces` (`src/queries/`): the one lookup for "a player's ranking place on or before date X for ranking system Y". Use it instead of a `RankingPlace` include or raw query.
 - `@badman/backend-graphql` — All resolvers + `GrapqhlModule` + scalars + query utilities
-- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `@User()` decorator, `@AllowAnonymous()`
+- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` markers and policy helpers, `@User()` decorator, `@AllowAnonymous()`, test helper `authorizationOutcome`
 - `@badman/backend-queue` — Bull queue setup, queue name constants
 - `@badman/backend-translate` — `nestjs-i18n` module, i18n JSON files (assets ship inside the package's `dist`)
 - `@badman/backend-enrollment` — Enrollment validation rule engine
@@ -137,7 +137,7 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 - Queries call model statics directly (`Model.findAll`, `Model.findByPk`)
 - Mutations always use a Sequelize transaction with commit/rollback
-- Auth is checked manually in resolvers via `user.hasAnyPermission([...])`
+- Authorization is declared on every mutation and REST route with `@Authorize(...policies)`, `@Public()` or `@LoggedIn()` (see Auth Flow). Operations on the declaration allow-list still check inline with `user.hasAnyPermission([...])` until they are converted (BAD-468 to BAD-474)
 - Slug support: `IsUUID(id)` decides between `findByPk` and `findOne({ where: { slug } })`
 - Paged results use inline `@ObjectType()` with `{ count: number; rows: T[] }`
 - `ListArgs` / `queryFixer()` utilities translate GraphQL filter operators to Sequelize `Op` symbols
@@ -146,7 +146,15 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 ### Auth Flow
 
-`PermGuard` (global) validates JWT via Auth0 JWKS (RS256). Routes are **public by default** — the guard only throws on _invalid_ tokens. Access control is applied in resolvers via `user.hasAnyPermission()`. The `@User()` decorator extracts `request.user`; returns a stub with `hasAnyPermission: () => false` for unauthenticated requests (or `true` in development env).
+`PermGuard` (global) validates JWT via Auth0 JWKS (RS256) and puts the linked player on the request (or the token payload when no player is linked); it only throws on _invalid_ tokens, and skips handlers marked `@AllowAnonymous()`. `PolicyGuard` (global, after `PermGuard`) then enforces the operation's marker from `@badman/backend-authorization` (Constitution Principle III, contract [`specs/041-s4-authorization-hygiene/contracts/authorization.md`](specs/041-s4-authorization-hygiene/contracts/authorization.md)):
+
+- `@Public()`: anyone. `@LoggedIn()`: a caller linked to a player. `@Authorize(a, b, …)`: a linked player for whom at least one policy passes. A method marker replaces a class marker. Never combine `@AllowAnonymous()` with `@LoggedIn`/`@Authorize` (no player is ever set; the declaration test fails).
+- Scope loaders derive the scope from the entity being changed, never from a scope field in the client's input; see the contract.
+- Policy helpers: `globalClaim(p)`, `clubClaim(p, scopeOf)` (`<clubId>_p`), `teamClaim(p, scopeOf)` (`<clubId>_p` for the team's club), `selfPlayer(scopeOf)`. Combine `globalClaim` with a scoped helper when a global claim should also pass. Rules beyond a claim are named policies next to their domain, with unit tests.
+- Anonymous → `UNAUTHENTICATED`; refused → `PERMISSION_DENIED` (with `extensions.policies`). Every mutation and REST route must carry a marker: [`apps/api/src/authorization-declarations/declarations.spec.ts`](apps/api/src/authorization-declarations/declarations.spec.ts) fails otherwise. Operations from before BAD-467 are on its allow-list until converted; never add new ones. Queries stay public without a marker unless they return non-public data.
+- Errors reach GraphQL clients through `createFormatError` ([`format-error.ts`](packages/backend-graphql/src/utils/format-error.ts)): HTTP exceptions get the registry code for their status (401 `UNAUTHENTICATED`, 403 `PERMISSION_DENIED`, 404 `NOT_FOUND`, other 4xx `BAD_USER_INPUT`), codes set by the thrower are kept, anything else becomes `INTERNAL_ERROR` and is logged there (once). REST routes get the same codes as `{ statusCode, code, message }` from the API's [`ApiExceptionFilter`](apps/api/src/app/filters/api-exception.filter.ts).
+
+The `@User()` decorator extracts `request.user`; returns a stub with `hasAnyPermission: () => false` for unauthenticated requests (or `true` in development env).
 
 ### Translation / i18n
 
@@ -259,12 +267,12 @@ Pattern:
 
 1. **Module setup** — use `Test.createTestingModule` with the resolver as a provider and mock `Sequelize` (fake `transaction()` returning `{ commit, rollback }` stubs).
 2. **Model mocks** — use `jest.spyOn(Model, 'staticMethod')` (e.g. `findOne`, `findAll`) to mock Sequelize model statics. Do NOT import the real database.
-3. **Auth mocks** — create a fake `Player` with a `hasAnyPermission` jest.fn() to test authorized and unauthorized paths.
+3. **Auth** — test the declared marker with `authorizationOutcome(Resolver, "method", { user })` and `testPlayer([...permissions])` from `@badman/backend-authorization` (`{ http: true }` for REST handlers); reference: [`faq.resolver.spec.ts`](packages/backend-graphql/src/resolvers/faq/faq.resolver.spec.ts). Resolvers still on the allow-list use a fake `Player` with a `hasAnyPermission` jest.fn() for their inline check.
 4. **Cleanup** — `afterEach(() => jest.restoreAllMocks())` for isolation.
 5. **Cases to cover for a standard CRUD resolver:**
    - Query returns data
    - Query returns null/empty when nothing exists
-   - Mutation rejects unauthorized users (`UnauthorizedException`)
+   - Mutation refuses callers: anonymous → `UNAUTHENTICATED`, without the right → `PERMISSION_DENIED`, with it → `allowed`
    - Mutation handles not-found (`NotFoundException`)
    - Mutation succeeds: updates, commits transaction, returns result
    - Mutation rolls back on unexpected errors
