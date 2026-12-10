@@ -1,0 +1,144 @@
+# Tasks: Watertight Authorization, Provincial Rights and Code Hygiene
+
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/)
+**Tests**: tests come first for every code change (house rule). Migrations are checked on the dev database (`up`, `up`, `down`, `down`, `up`) and, where data matters, with read-only aggregate queries on the local production copy.
+
+Each phase is one ticket (one branch off `feat/refactor`, stacked where phases touch the same files). Phases 3 to 6 can run in parallel after phase 2. The list of affected operations for phases 3 to 5 is in the internal S4 survey, outside this repository; PRs describe fixes in general terms.
+
+`BA` = `packages/backend-authorization/src`, `GQL` = `packages/backend-graphql/src`, `DB` = `packages/backend-database/src`.
+
+## Phase 1: Setup
+
+- [x] T001 Spec, plan, research, data model, contracts and quickstart in specs/041-s4-authorization-hygiene/ (PR #1228)
+- [x] T002 Tickets BAD-467 to BAD-478 under BAD-361; questions for Badminton Vlaanderen on BAD-478, BAD-395 and BAD-396
+
+## Phase 2: Foundational: policy framework (BAD-467, slice 1)
+
+**Purpose**: the markers, the guard and the error formatter that every later phase uses. Blocks phases 3 to 6, 8 and 11.
+
+- [ ] T003 Test BA/policies/policies.spec.ts: `globalClaim`, `clubClaim`, `teamClaim` and `selfPlayer` grant and refuse (a marker with several policies passes when one does) as in contracts/authorization.md (direct claim, role claim with link id, wrong scope, anonymous)
+- [ ] T004 Policy types and helpers in BA/policies/ (`Policy`, `PolicyContext`, `globalClaim`, `clubClaim`, `teamClaim`, `selfPlayer`; named so they do not shadow Node's `global` and the DOM's `self`); `competition` and `province` helpers are added in phase 13
+- [ ] T005 Test BA/decorators/authorize.decorator.spec.ts: `@Authorize`, `@Public`, `@LoggedIn` store their metadata; a handler may carry only one marker
+- [ ] T006 Markers in BA/decorators/authorize.decorator.ts; export from BA/decorators/index.ts and BA/index.ts
+- [ ] T007 Test BA/guards/policy.guard.spec.ts: no marker → pass through (legacy, until phase 7); `@Public` → pass; `@LoggedIn` without a player → `UNAUTHENTICATED`; `@Authorize` anonymous → `UNAUTHENTICATED`; logged in, no policy passes → `PERMISSION_DENIED`; one passes → pass; GraphQL and HTTP contexts; scope loader results cached on the request
+- [ ] T008 `PolicyGuard` in BA/guards/policy.guard.ts, registered as a second `APP_GUARD` after `PermGuard` in BA/authorization.module.ts
+- [ ] T009 Test apps/api/src/authorization-declarations/scanner.spec.ts on fixture sources: a `@Mutation` or REST write without a marker is reported with file, class and method; one with a marker is not; the allow-list suppresses listed handlers
+- [ ] T010 Declaration scanner (TypeScript compiler API) in apps/api/src/authorization-declarations/scanner.ts and the real test over `apps/` and `packages/` in declarations.spec.ts next to it, with allow-list.ts holding every handler that has no marker today (generated once, sorted). It lives in the API, which depends on every package with operations, so turbo reruns it when any of them changes; excluded from the API build
+- [ ] T011 Add `NOT_FOUND` to GQL/utils/error-codes.ts
+- [ ] T012 Test GQL/utils/format-error.spec.ts (`hideInternalMessages` stays off until T070 has classified the plain errors the frontend still shows): registry codes pass through; `UnauthorizedException` → `UNAUTHENTICATED`, `ForbiddenException` → `PERMISSION_DENIED`, `NotFoundException` → `NOT_FOUND`, `BadRequestException` → `BAD_USER_INPUT`; anything else → `INTERNAL_ERROR` with a generic message, original logged
+- [ ] T013 `formatError` in GQL/utils/format-error.ts, wired in GQL/grapqhl.module.ts
+- [ ] T014 Test, then the same mapping for REST in the API's existing global filter, renamed to apps/api/src/app/filters/api-exception.filter.ts (on top of `SentryGlobalFilter`; a second catch-all filter would depend on registration order). `backend-authorization` cannot import the registry, which lives in `backend-graphql`
+- [ ] T015 Pilot: put `@Authorize` on one existing mutation and one REST route whose checks are already correct (keep their inline check for now), with tests asserting `PERMISSION_DENIED` through the `authorizationOutcome` test helper (BA/_testing/), to prove the guard end to end: the FAQ mutations and `GET /export/teams`
+- [ ] T016 Constitution v3.0.0 in .specify/memory/constitution.md (principle III: declared policies; principle IV: `PERMISSION_DENIED` case; stack: writes deny by default), Sync Impact Report, and AGENTS.md (Auth Flow, Resolver Pattern, Resolver test convention) in the same commit
+- [ ] T017 `pnpm turbo run lint test build --filter=@badman/backend-authorization --filter=@badman/backend-graphql --filter=api`; boot the API locally and run the quickstart US1 check on the pilot mutation
+
+**Checkpoint**: new and changed operations can declare policies; nothing existing changes behaviour except the error formatting.
+
+## Phase 3: Close unchecked writes and the profile claim flow (BAD-468, slice 2, US1)
+
+- [ ] T018 [US1] Per unchecked or login-only operation (internal list): resolver or controller test for anonymous, logged in without the claim, and with the claim; then add `@Authorize`/`@LoggedIn` and remove it from the allow-list
+- [ ] T019 [US1] Comment creation: the whole write in one transaction, policy per link type (test first)
+- [ ] T020 [US1] Migration: partial unique index on `Players.sub` (`WHERE sub IS NOT NULL`), concurrently; read-only duplicate count on the production copy first (5 duplicates were found in S2: resolve or exclude before the index)
+- [ ] T021 [US1] Model and migration for `ProfileClaimRequest` in DB/models/personal/profile-claim-request.model.ts (data-model.md)
+- [ ] T022 [US1] Test, then an Auth0 `/userinfo` client in BA/services/auth0-userinfo.service.ts (email, email_verified; timeout; no logging of the token)
+- [ ] T023 [US1] Tests, then `claimAccount` per contracts/graphql-changes.md (linked, pending, already linked, idempotent pending), plus `profileClaimRequests` and `decideProfileClaimRequest` in GQL/resolvers/player/
+- [ ] T024 [US1] When BAD-395 is answered: role management policies per the answer, tests per mutation
+- [ ] T025 [US1] Frontend ticket: profile claim result and the approval screen
+
+## Phase 4: Scope-safe update inputs (BAD-469, slice 3, US2)
+
+- [ ] T026 [P] [US2] Per affected update mutation: test that a scope field is refused; then `PickType` input with the editable fields only
+- [ ] T027 [US2] Tests, then `moveTeamToClub`, `setTeamCaptain`, `confirmClubPlayerMembership`, `relinkRole` with their policies (contracts/graphql-changes.md)
+- [ ] T028 [US2] Location links only accept a location of the same club (test first)
+- [ ] T029 [US2] Frontend ticket for the removed input fields and the new operations
+
+## Phase 5: Personal data (BAD-470, slice 4, US3)
+
+- [ ] T030 [US3] Runtime test with the GraphQL module and mocked models: protected fields through `Player`, team roster, club members, game players and line-up validation, anonymous and as the player
+- [ ] T031 [US3] Field middleware `protectedField` in GQL/utils/protected-field.ts on the model `@Field` options in DB/models/player.model.ts; `toPublicPlayer()` where resolvers build plain objects
+- [ ] T032 [US3] Remove `sub` as a GraphQL field; restrict `claims`, `roles`, `permissions`, `setting`; reading `setting` no longer creates a row (tests first)
+- [ ] T033 [US3] Notification queries filtered on the caller (tests first)
+- [ ] T034 [US3] Test, then `ListArgs` deny list for protected keys in `where` and `order` and a `take` cap (500, configurable) in GQL/utils/list.args.ts; check the frontend's largest list request
+- [ ] T035 [US3] Downloads with personal data get a policy (test first)
+- [ ] T036 [US3] Production settings in GQL/grapqhl.module.ts (introspection, `sendVariableValues`, debug) and CORS origins from config in apps/api/src/main.ts; document `CORS_ORIGINS` in .env.example
+- [ ] T037 [US3] When BAD-396 is answered: enrollment read policies per the answer
+- [ ] T038 [US3] Frontend ticket: handle `null` protected fields
+
+## Phase 6: Authentication plumbing (BAD-471, slice 5, US4)
+
+- [ ] T039 [P] [US4] Test, then select the JWKS key by the token's `kid` in BA/decorators/auth.decorator.ts
+- [ ] T040 [US4] Test, then a valid token without a player leaves `request.user` empty and sets `request.authPayload`; `claimAccount` reads the payload
+- [ ] T041 [US4] Test, then `AnonymousUser` in BA/decorators/user.decorator.ts that fails every check in every environment (dev bypass removed)
+- [ ] T042 [US4] Test, then locked roles only editable by `edit:claims` holders
+
+## Phase 7: Convert every check to a policy (BAD-474, slice 6, US1)
+
+- [ ] T043 [US1] `Permission` constants in BA/permissions.ts for every claim in `security."Claims"` (after BAD-393 and BAD-370), with claim type
+- [ ] T044 [US1] Catalog unit test BA/__tests__/permissions.spec.ts (every permission used by a policy exists with a matching scope type) and integration test BA/__tests__/permissions.integration.spec.ts (constants equal the dev database's claims)
+- [ ] T045 [US1] Per resolver file: move every inline `hasAnyPermission` to `@Authorize` with existing resolver tests kept green, plus a refused-caller test where missing; fix the permissions that can never match on the way
+- [ ] T046 [US1] Same for REST controllers
+- [ ] T047 [US1] Empty the allow-list; the declaration test now covers everything; switch the guard so a missing marker on a mutation or REST route fails; add a runtime test that boots the API module metadata and checks every route and mutation has a marker (catches composite decorators and inherited routes the static scanner cannot see)
+- [ ] T048 [US1] Update docs/admin-permissions.md from BA/permissions.ts
+
+## Phase 8: Cascade fixes (BAD-472, slice 7, US5)
+
+- [ ] T049 [P] [US5] Read-only check on the production copy: orphan counts for every foreign key in data-model.md "Foreign key actions"
+- [ ] T050 [US5] Migration database/migrations/<date>-safe_delete_foreign_keys.js: constraint names looked up in `pg_constraint`; actions per data-model.md; `down` restores `CASCADE`
+- [ ] T051 [US5] Model associations declare the same `onDelete` actions; a test on `sync()` (SQLite) asserts the actions
+- [ ] T052 [US5] Run the migration on the dev database; delete a player, location and court there and check encounters, teams and games stay
+
+## Phase 9: Audit, request id, logging (BAD-473, slice 8, US8)
+
+- [ ] T053 [P] [US8] Test, then `RequestContext` on `AsyncLocalStorage` in packages/backend-logging/src/request-context.ts; Fastify hook in apps/api/src/main.ts (`x-request-id` or new UUID)
+- [ ] T054 [US8] Winston format adds the request id in packages/backend-logging/src/logging.module.ts; production log level `info` by default
+- [ ] T055 [US8] Sentry: `sendDefaultPii: false`, user id only, request id tag in apps/api/src/instrument.ts and apps/worker/sync/src/instrument.ts; send unclassified field resolver errors to Sentry from `formatError` (they skip the exception filter); `extensions.requestId` and a REST `requestId` on errors
+- [ ] T056 [US8] New `LoggingAction` values in packages/utils/src/lib/enums/loggingAction.enum.ts; an `AuditService` in GQL/services/audit.service.ts writing `{ entity, id, before, after, requestId }`
+- [ ] T057 [US8] Tests, then audit entries for role changes, role members, role deletes and claim changes in GQL/resolvers/security/
+- [ ] T058 [US8] Replace `console.*` in library packages with the shared logger (not backend-generator)
+
+## Phase 10: Soft delete (BAD-475, slice 9, US5)
+
+- [ ] T059 [US5] Migrations: `deletedAt`, `deletedById` on the six tables; partial unique indexes (concurrent helper) per data-model.md
+- [ ] T060 [US5] `paranoid: true` on `Club`, `Player`, `Team`, `Location`, `EventCompetition`, `EventTournament`; model index declarations match
+- [ ] T061 [US5] Test listing raw SQL on paranoid tables; add `"deletedAt" IS NULL` filters (search, dashboard, standings and others)
+- [ ] T062 [US5] Sync processors look up with `paranoid: false` and restore with an audit entry (tests per processor)
+- [ ] T063 [US5] Tests, then `remove*` soft deletes with audit; `restore*` and `deletedRecords` (global only)
+- [ ] T064 [US5] Quickstart US5 on the dev database; frontend ticket for the restore screens
+
+## Phase 11: Queues (BAD-476, slice 10, US7)
+
+- [ ] T065 [P] [US7] Test, then `defaultJobOptions` in packages/backend-queue/src/queue.module.ts (research R13); `attempts: 1` with a reason on jobs that are not safe to retry
+- [ ] T066 [US7] `BaseProcessor` with `@OnQueueFailed` (log with job id, Sentry on last attempt) in packages/backend-queue/src/; ranking, points, places and sync processors extend it
+- [ ] T067 [US7] Sentry set-up in apps/worker/ranking, apps/worker/belgium/flanders/points and places (same as the sync worker)
+- [ ] T068 [US7] Queue admin resolver lists every queue (GQL/resolvers/queue/queue.resolver.ts); failed jobs carry `requestId`
+- [ ] T069 [US7] Await every `queue.add` (tournament and game resolvers), tests first
+
+## Phase 12: Error classification and `any` (BAD-477, slice 11)
+
+- [ ] T070 [P] List plain `Error`s that reach clients (resolvers and the services they call); replace with registry codes, documented in the resolver contracts under specs/; then turn on `hideInternalMessages` in GQL/grapqhl.module.ts
+- [ ] T071 [P] `@typescript-eslint/no-explicit-any: error` for production files in eslint.config.js; type the existing uses
+- [ ] T072 Translations for new user-facing messages through the translation-manager agent; regenerate `i18n.generated.ts` by booting the API
+
+## Phase 13: Provinces (BAD-478, slice 12, US6)
+
+- [ ] T073 [US6] Migration: `province` added to `enum_Roles_linkType` and `enum_Claims_type` (own migration); `SecurityType`, `Role` and `Claim` models updated
+- [ ] T074 [US6] Migration and model `Province` (six rows) and `EventCompetition.provinceId` filled from `state`; `copyEventCompetition` copies it
+- [ ] T075 [US6] Test, then `CompetitionScopeService.provinceOf` (encounter, draw, sub-event, event), request-cached
+- [ ] T076 [US6] Test, then `competition(...)` and `province(...)` policy helpers in BA/policies/
+- [ ] T077 [US6] Per the answers to R-V3: convert the competition actions (about 20) to `competition(...)`, tests for own province, other province, Flemish and no province
+- [ ] T078 [US6] Admin list of competitions without a province; sync leaves new events without one
+- [ ] T079 [US6] Province roles in the role resolvers; frontend ticket for province roles and the competition's province
+
+## Dependencies
+
+- Phase 2 blocks 3–7, 9 and 12. Phase 7 needs 3–6. Phase 10 needs 8 and 9. Phase 11 needs 9. Phase 13 needs 7 and the answers on BAD-478.
+- Phase 8 is independent and can go any time.
+
+## Parallel opportunities
+
+- After phase 2: phases 3, 4, 5, 6 (different resolvers; stack where files overlap), and phase 8.
+- Within phases: tasks marked [P].
+
+## Implementation strategy
+
+MVP = phases 2 to 6: the framework plus every security fix. Then 7 (all checks declared), 8 to 10 (safe deletes), 11 and 12, and 13 when Badminton Vlaanderen answers.
