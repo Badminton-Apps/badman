@@ -1,6 +1,8 @@
+import { Public } from "@badman/backend-authorization";
 import { Controller, Get, VERSION_NEUTRAL } from "@nestjs/common";
 import { HealthCheck, HealthCheckService, SequelizeHealthIndicator } from "@nestjs/terminus";
 
+@Public()
 @Controller({
   path: "/health",
   version: VERSION_NEUTRAL,

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Notification, Player } from "@badman/backend-database";
@@ -102,5 +103,18 @@ describe("NotificationResolver", () => {
       ).rejects.toThrow("db fail");
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
+  });
+});
+
+describe("NotificationResolver — declared authorization (BAD-468)", () => {
+  it("markAllNotificationsAsRead: any logged-in player, for their own notifications", async () => {
+    await expect(
+      authorizationOutcome(NotificationResolver, "markAllNotificationsAsRead", {})
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(NotificationResolver, "markAllNotificationsAsRead", {
+        user: testPlayer([]),
+      })
+    ).resolves.toBe("allowed");
   });
 });

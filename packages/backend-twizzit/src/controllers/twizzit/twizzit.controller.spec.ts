@@ -1,3 +1,4 @@
+import { authorizationOutcome } from "@badman/backend-authorization";
 import { BadRequestException } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { FastifyReply } from "fastify";
@@ -44,4 +45,12 @@ describe("TwizzitController", () => {
       expect(gamesExport).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("TwizzitController — declared authorization (BAD-468)", () => {
+  it("the games export is public (published results)", async () => {
+    await expect(
+      authorizationOutcome(TwizzitController, "getTwizzitGames", { http: true })
+    ).resolves.toBe("allowed");
+  });
 });

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import {
   BadRequestException,
   Logger,
@@ -1188,5 +1189,38 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
     expect(mockTransaction.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("TeamsResolver — declared authorization (BAD-468)", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("updateTeamPlayerMembership: edit:team in the team's club, or edit-any:club", async () => {
+    jest
+      .spyOn(Team, "findByPk")
+      .mockResolvedValue({ id: "team-1", clubId: "club-1" } as unknown as Team);
+    const args = { teamId: "team-1", playerId: "player-1", membershipType: "REGULAR" };
+
+    await expect(
+      authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", { args })
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", {
+        args,
+        user: testPlayer(["club-2_edit:team"]),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", {
+        args,
+        user: testPlayer(["club-1_edit:team"]),
+      })
+    ).resolves.toBe("allowed");
+    await expect(
+      authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", {
+        args,
+        user: testPlayer(["edit-any:club"]),
+      })
+    ).resolves.toBe("allowed");
   });
 });

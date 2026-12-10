@@ -5,12 +5,13 @@
 
 ## Markers
 
-Every GraphQL mutation and every REST route carries one of these, on the method or on its class. A method marker replaces the class marker; two markers on the same method or class fail when the module loads. `@AllowAnonymous()` skips token validation, so it never goes with `@LoggedIn` or `@Authorize` (the declaration test checks this); `@Public` routes still reject an invalid token.
+Every GraphQL mutation and every REST route carries one of these, on the method or on its class. A method marker replaces the class marker; two markers on the same method or class fail when the module loads. `@AllowAnonymous()` skips token validation, so it never goes with `@Authenticated`, `@LoggedIn` or `@Authorize` (the declaration test checks this); `@Public` routes still reject an invalid token.
 
 | Marker | Meaning |
 | --- | --- |
 | `@Public()` | Anyone, including anonymous callers. Use only for data that is public under C320 (calendar, standings, results) or for technical routes (health, version). |
-| `@LoggedIn()` | Any caller linked to a player. Use only when the operation touches the caller's own rows (own notifications, own push subscription). |
+| `@Authenticated()` | Any caller with a valid login, linked to a player or not. Only for linking a login to a player (`claimAccount`); inject the login with `@Login()`. |
+| `@LoggedIn()` | Any caller linked to a player. Use when the operation touches only the caller's own rows (own notifications, own push subscription), or returns data any member may see but anonymous callers may not (the team assembly PDF). |
 | `@Authorize(...policies)` | Passes when at least one policy passes. |
 
 A query without a marker stays public, as today. A query that returns non-public data gets `@Authorize` or `@LoggedIn`.

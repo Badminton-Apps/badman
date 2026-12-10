@@ -1,5 +1,5 @@
 import { PlayerTeamsLoaderService } from "../../loaders";
-import { LoggedInUser, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, LoggedIn, selfPlayer, User } from "@badman/backend-authorization";
 import {
   Claim,
   Club,
@@ -466,31 +466,10 @@ export class PlayersResolver {
     }
   }
 
-  @Mutation(() => Player)
-  async claimAccount(
-    @User() user: LoggedInUser,
-    @Args("playerId") playerId: string
-  ): Promise<Player> {
-    const player = await Player.findByPk(playerId);
-    if (!player) {
-      throw new NotFoundException(`${Player.name}: ${playerId}`);
-    }
-
-    if (player.sub === user.sub) {
-      throw new Error("You are already claimed ");
-    }
-
-    // check if null or empty
-    if ((player.sub?.trim()?.length || 0) > 0) {
-      throw new Error("Player is already claimed by someone else");
-    }
-
-    player.sub = user.sub;
-    await player.save();
-
-    return player;
-  }
-
+  @Authorize(
+    selfPlayer((args: { settings: SettingUpdateInput }) => args.settings?.playerId),
+    globalClaim("edit-any:player")
+  )
   @Mutation(() => Boolean)
   async updateSetting(@Args("settings") settingsInput: SettingUpdateInput): Promise<boolean> {
     const user = await Player.findByPk(settingsInput.playerId);
@@ -510,8 +489,12 @@ export class PlayersResolver {
         await setting.save({ transaction });
       }
 
-      // Update club
-      await setting.update(settingsInput, { transaction });
+      // The policy checked `playerId`; the row is the player's own setting, so
+      // neither the input's `id` nor its `playerId` may change which row is written.
+      const changes: Partial<SettingUpdateInput> = { ...settingsInput };
+      delete changes.id;
+      delete changes.playerId;
+      await setting.update(changes, { transaction });
 
       // Commit transaction
       await transaction.commit();
@@ -524,6 +507,7 @@ export class PlayersResolver {
     }
   }
 
+  @LoggedIn()
   @Mutation(() => Boolean)
   async addPushSubScription(
     @User() user: Player,

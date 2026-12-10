@@ -1,4 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Comment, EncounterCompetition, Player, Team } from "@badman/backend-database";
 import { NotificationService } from "@badman/backend-notifications";
 import { UnauthorizedException } from "@nestjs/common";
@@ -154,6 +155,63 @@ describe("CommentResolver", () => {
       await resolver["encounterComment"](encounter, comment, homeUser, {} as never);
 
       expect(encounter.addHomeComment).toHaveBeenCalledWith(comment, expect.any(Object));
+    });
+  });
+
+  // ── declared authorization and the write in one transaction (BAD-468) ───────
+
+  describe("addComment — authorization and transaction", () => {
+    const data = { linkType: "encounter", linkId: "enc-1", clubId: "club-home", message: "hi" };
+
+    it("only lets the writing side's club through", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+
+      await expect(
+        authorizationOutcome(CommentResolver, "addComment", { args: { data } })
+      ).resolves.toBe("UNAUTHENTICATED");
+      await expect(
+        authorizationOutcome(CommentResolver, "addComment", {
+          args: { data },
+          user: testPlayer(["club-away_change:encounter"]),
+        })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(CommentResolver, "addComment", {
+          args: { data },
+          user: testPlayer(["club-home_change:encounter"]),
+        })
+      ).resolves.toBe("allowed");
+    });
+
+    it("runs the whole write in one transaction", async () => {
+      const homeTeam = { id: "team-home", clubId: "club-home" } as unknown as Team;
+      const encounter = Object.assign(Object.create(EncounterCompetition.prototype), {
+        id: "enc-1",
+        getHome: jest.fn().mockResolvedValue(homeTeam),
+        getAway: jest.fn().mockResolvedValue({ id: "team-away", clubId: "club-away" }),
+        addHomeComment: jest.fn(),
+      }) as EncounterCompetition;
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+      const comment = { save: jest.fn(), clubId: "club-home", playerId: "player-1" };
+      const findOrCreate = jest
+        .spyOn(Comment, "findOrCreate")
+        .mockResolvedValue([comment as unknown as Comment, true]);
+      const user = {
+        id: "player-1",
+        hasAnyPermission: jest.fn().mockResolvedValue(true),
+      } as unknown as Player;
+      const sequelize = resolver["_sequelize"] as unknown as { transaction: jest.Mock };
+      const transaction = await sequelize.transaction();
+
+      await resolver.addComment(data as never, user);
+
+      expect(findOrCreate).toHaveBeenCalledWith(expect.objectContaining({ transaction }));
+      expect(comment.save).toHaveBeenCalledWith(expect.objectContaining({ transaction }));
+      expect(encounter.addHomeComment).toHaveBeenCalledWith(
+        comment,
+        expect.objectContaining({ transaction })
+      );
+      expect(transaction.commit).toHaveBeenCalled();
     });
   });
 
