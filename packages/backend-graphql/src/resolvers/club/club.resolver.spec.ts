@@ -1,4 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -20,6 +21,8 @@ describe("ClubsResolver", () => {
   let resolver: ClubsResolver;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
 
+  const MEMBERSHIP_ID = "9c1f2e3d-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
+
   const userWithPermission = (allowed: boolean) =>
     ({
       id: "user-uuid",
@@ -28,7 +31,7 @@ describe("ClubsResolver", () => {
 
   const fakeMembership = (overrides: Partial<ClubPlayerMembership> = {}) =>
     ({
-      id: "membership-uuid",
+      id: MEMBERSHIP_ID,
       clubId: "club-uuid",
       playerId: "player-uuid",
       start: new Date("2025-09-01"),
@@ -63,7 +66,7 @@ describe("ClubsResolver", () => {
     overrides: Partial<ClubPlayerMembershipUpdateInput> = {}
   ): ClubPlayerMembershipUpdateInput =>
     ({
-      id: "membership-uuid",
+      id: MEMBERSHIP_ID,
       membershipType: "LOAN" as never,
       ...overrides,
     }) as ClubPlayerMembershipUpdateInput;
@@ -411,7 +414,7 @@ describe("ClubsResolver", () => {
       const result = await resolver.addPlayerToClub(user, baseAddInput());
 
       expect(result.alreadyExisted).toBe(false);
-      expect(result.id).toBe("membership-uuid");
+      expect(result.id).toBe(MEMBERSHIP_ID);
       expect(result.clubId).toBe(CLUB_UUID);
       expect(result.playerId).toBe(PLAYER_UUID);
       expect(result.membershipType).toBe("NORMAL");
@@ -457,20 +460,214 @@ describe("ClubsResolver", () => {
       }
     });
 
-    it("rejects unauthorized with PERMISSION_DENIED", async () => {
-      const user = userWithPermission(false);
-      jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(fakeMembership());
+    it("allows an admin of the stored club or a global club admin", async () => {
+      const MEMBERSHIP_UUID = "0b9e1b8e-6f5a-4c3e-9d2a-1f2e3d4c5b6a";
+      jest
+        .spyOn(ClubPlayerMembership, "findByPk")
+        .mockResolvedValue(fakeMembership({ id: MEMBERSHIP_UUID, clubId: CLUB_UUID }));
+      // The clubId in the input does not decide: the stored club does.
+      const args = { data: { id: MEMBERSHIP_UUID, clubId: "other-club" } };
+      const outcome = (perms: string[]) =>
+        authorizationOutcome(ClubsResolver, "updateClubPlayerMembership", {
+          args,
+          user: testPlayer(perms),
+        });
 
-      try {
-        await resolver.updateClubPlayerMembership(user, baseUpdateInput());
-        fail("expected throw");
-      } catch (err) {
-        const e = err as GraphQLError;
-        expect(e).toBeInstanceOf(GraphQLError);
-        expect(e.extensions["code"]).toBe("PERMISSION_DENIED");
-      }
+      await expect(
+        authorizationOutcome(ClubsResolver, "updateClubPlayerMembership", { args })
+      ).resolves.toBe("UNAUTHENTICATED");
+      await expect(outcome(["other-club_edit:club"])).resolves.toBe("PERMISSION_DENIED");
+      await expect(outcome([`${CLUB_UUID}_edit:club`])).resolves.toBe("allowed");
+      await expect(outcome(["edit-any:club"])).resolves.toBe("allowed");
+    });
 
-      expect(mockTransaction.commit).not.toHaveBeenCalled();
+    describe("scope fields (BAD-469)", () => {
+      const expectBadInput = async (promise: Promise<unknown>, field: string) => {
+        const err = (await promise.then(
+          () => undefined,
+          (e: unknown) => e
+        )) as GraphQLError;
+        expect(err).toBeInstanceOf(GraphQLError);
+        expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+        expect(err.extensions["field"]).toBe(field);
+      };
+
+      it("refuses moving to another club for a club admin", async () => {
+        const membership = fakeMembership({ clubId: CLUB_UUID });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await expectBadInput(
+          resolver.updateClubPlayerMembership(
+            testPlayer([`${CLUB_UUID}_edit:club`]) as unknown as Player,
+            baseUpdateInput({ clubId: "11111111-2222-4333-8444-555555555555" })
+          ),
+          "clubId"
+        );
+        expect(membership.update).not.toHaveBeenCalled();
+        expect(mockTransaction.commit).not.toHaveBeenCalled();
+      });
+
+      it("lets a global club admin move it, and drops the confirmation", async () => {
+        const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";
+        jest.spyOn(Club, "findByPk").mockResolvedValue(fakeClub(OTHER_CLUB));
+        const membership = fakeMembership({ clubId: CLUB_UUID, confirmed: true });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer(["edit-any:club"]) as unknown as Player,
+          baseUpdateInput({ clubId: OTHER_CLUB })
+        );
+
+        expect(membership.update).toHaveBeenCalledWith(
+          expect.objectContaining({ clubId: OTHER_CLUB, confirmed: false }),
+          expect.anything()
+        );
+      });
+
+      it("keeps the confirmation on a move by someone with change:transfer", async () => {
+        const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";
+        jest.spyOn(Club, "findByPk").mockResolvedValue(fakeClub(OTHER_CLUB));
+        const membership = fakeMembership({ clubId: CLUB_UUID, confirmed: true });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer(["edit-any:club", "change:transfer"]) as unknown as Player,
+          baseUpdateInput({ clubId: OTHER_CLUB })
+        );
+
+        const changes = (membership.update as jest.Mock).mock.calls[0][0];
+        expect(changes).toEqual(expect.objectContaining({ clubId: OTHER_CLUB }));
+        expect(changes).not.toHaveProperty("confirmed");
+      });
+
+      it("refuses confirming without change:transfer", async () => {
+        const membership = fakeMembership({ clubId: CLUB_UUID, confirmed: false });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await expectBadInput(
+          resolver.updateClubPlayerMembership(
+            testPlayer([`${CLUB_UUID}_edit:club`, "edit-any:club"]) as unknown as Player,
+            baseUpdateInput({ confirmed: true })
+          ),
+          "confirmed"
+        );
+        expect(membership.update).not.toHaveBeenCalled();
+      });
+
+      it("accepts the stored club and confirmation sent back unchanged", async () => {
+        // An old row without a confirmation counts as unconfirmed.
+        const membership = fakeMembership({
+          clubId: CLUB_UUID,
+          confirmed: null as unknown as boolean,
+        });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer([`${CLUB_UUID}_edit:club`]) as unknown as Player,
+          baseUpdateInput({ clubId: CLUB_UUID, confirmed: false })
+        );
+
+        expect(membership.update).toHaveBeenCalledWith(
+          { membershipType: "LOAN" },
+          expect.anything()
+        );
+      });
+
+      it("throws CLUB_NOT_FOUND when moving to an unknown club", async () => {
+        const membership = fakeMembership({ clubId: CLUB_UUID });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+        jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+
+        await expect(
+          resolver.updateClubPlayerMembership(
+            testPlayer(["edit-any:club"]) as unknown as Player,
+            baseUpdateInput({ clubId: "11111111-2222-4333-8444-555555555555" })
+          )
+        ).rejects.toMatchObject({ extensions: { code: ErrorCode.CLUB_NOT_FOUND } });
+        expect(membership.update).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["an earlier start", { start: new Date("2024-09-01") }],
+        ["a removed end", { end: null }],
+        ["a later end", { end: new Date("2027-06-30") }],
+      ])(
+        "drops the confirmation of a membership given %s without change:transfer",
+        async (_label, dates) => {
+          const membership = fakeMembership({
+            clubId: CLUB_UUID,
+            confirmed: true,
+            start: new Date("2025-09-01"),
+            end: new Date("2026-06-30"),
+          });
+          jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+          await resolver.updateClubPlayerMembership(
+            testPlayer([`${CLUB_UUID}_edit:club`]) as unknown as Player,
+            baseUpdateInput({ ...dates, confirmed: true })
+          );
+
+          expect((membership.update as jest.Mock).mock.calls[0][0]).toEqual(
+            expect.objectContaining({ ...dates, confirmed: false })
+          );
+        }
+      );
+
+      it("keeps the confirmation when a membership is ended or shortened", async () => {
+        const membership = fakeMembership({
+          clubId: CLUB_UUID,
+          confirmed: true,
+          start: new Date("2025-09-01"),
+          end: null,
+        });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer([`${CLUB_UUID}_edit:club`]) as unknown as Player,
+          baseUpdateInput({ start: new Date("2025-10-01"), end: new Date("2026-06-30") })
+        );
+
+        expect((membership.update as jest.Mock).mock.calls[0][0]).not.toHaveProperty("confirmed");
+      });
+
+      it("keeps the confirmation on a longer run by someone with change:transfer", async () => {
+        const membership = fakeMembership({
+          clubId: CLUB_UUID,
+          confirmed: true,
+          end: new Date("2026-06-30"),
+        });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer([`${CLUB_UUID}_edit:club`, "change:transfer"]) as unknown as Player,
+          baseUpdateInput({ end: null })
+        );
+
+        expect((membership.update as jest.Mock).mock.calls[0][0]).not.toHaveProperty("confirmed");
+      });
+
+      it("throws MEMBERSHIP_NOT_FOUND for an id that is not a UUID", async () => {
+        const findByPk = jest.spyOn(ClubPlayerMembership, "findByPk");
+        await expect(
+          resolver.updateClubPlayerMembership(
+            testPlayer(["edit-any:club"]) as unknown as Player,
+            baseUpdateInput({ id: "not-a-uuid" })
+          )
+        ).rejects.toMatchObject({ extensions: { code: "MEMBERSHIP_NOT_FOUND" } });
+        expect(findByPk).not.toHaveBeenCalled();
+      });
+
+      it("never writes the player", async () => {
+        const membership = fakeMembership({ clubId: CLUB_UUID });
+        jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+        await resolver.updateClubPlayerMembership(
+          testPlayer([`${CLUB_UUID}_edit:club`]) as unknown as Player,
+          { ...baseUpdateInput(), playerId: "someone-else" } as ClubPlayerMembershipUpdateInput
+        );
+
+        expect((membership.update as jest.Mock).mock.calls[0][0]).not.toHaveProperty("playerId");
+      });
     });
 
     it("successful update commits transaction and returns true", async () => {
@@ -505,6 +702,53 @@ describe("ClubsResolver", () => {
   // ---------------------------------------------------------------------------
   // removePlayerFromClub — 4 cases (004)
   // ---------------------------------------------------------------------------
+
+  describe("confirmClubPlayerMembership (BAD-469)", () => {
+    const MEMBERSHIP_UUID = "0b9e1b8e-6f5a-4c3e-9d2a-1f2e3d4c5b6a";
+
+    it("needs change:transfer", async () => {
+      const args = { id: MEMBERSHIP_UUID };
+      await expect(
+        authorizationOutcome(ClubsResolver, "confirmClubPlayerMembership", {
+          args,
+          user: testPlayer([`${CLUB_UUID}_edit:club`, "edit-any:club"]),
+        })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(ClubsResolver, "confirmClubPlayerMembership", {
+          args,
+          user: testPlayer(["change:transfer"]),
+        })
+      ).resolves.toBe("allowed");
+    });
+
+    it("confirms the membership", async () => {
+      const membership = fakeMembership({ id: MEMBERSHIP_UUID, confirmed: false });
+      jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+      await expect(resolver.confirmClubPlayerMembership(MEMBERSHIP_UUID)).resolves.toBe(true);
+
+      expect(membership.update).toHaveBeenCalledWith({ confirmed: true }, expect.anything());
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("does nothing for a confirmed membership", async () => {
+      const membership = fakeMembership({ id: MEMBERSHIP_UUID, confirmed: true });
+      jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(membership);
+
+      await expect(resolver.confirmClubPlayerMembership(MEMBERSHIP_UUID)).resolves.toBe(true);
+      expect(membership.update).not.toHaveBeenCalled();
+    });
+
+    it("throws MEMBERSHIP_NOT_FOUND for an unknown id", async () => {
+      jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(null);
+      const err = (await resolver.confirmClubPlayerMembership(MEMBERSHIP_UUID).then(
+        () => undefined,
+        (e: unknown) => e
+      )) as GraphQLError;
+      expect(err.extensions["code"]).toBe("MEMBERSHIP_NOT_FOUND");
+    });
+  });
 
   describe("removePlayerFromClub", () => {
     it("throws MEMBERSHIP_NOT_FOUND when membership is missing", async () => {

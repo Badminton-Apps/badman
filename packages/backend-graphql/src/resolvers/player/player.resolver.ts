@@ -26,6 +26,7 @@ import {
   TeamPlayerMembership,
   TeamWithPlayerMembershipType,
   Role,
+  normaliseLoginSub,
 } from "@badman/backend-database";
 import { IsUUID, enrollmentSeason, getRankingProtected } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
@@ -345,15 +346,19 @@ export class PlayersResolver {
     return setting;
   }
 
+  @Authorize(globalClaim("add:player"))
   @Mutation(() => Player)
   async createPlayer(
-    @User() user: Player,
     @Args("data") data: PlayerNewInput,
     @Args("levels", { type: () => PlayerLevelsInput, nullable: true }) levels?: PlayerLevelsInput
   ) {
-    if (!(await user.hasAnyPermission(["add:player"]))) {
-      throw new UnauthorizedException(`You do not have permission to create a player`);
+    // A login is linked through the profile claim, never on creation (BAD-469).
+    if (normaliseLoginSub(data.sub) !== null) {
+      throw new GraphQLError("A new player cannot be linked to a login", {
+        extensions: { code: ErrorCode.BAD_USER_INPUT, field: "sub" },
+      });
     }
+    const { sub: _sub, ...playerData } = data;
 
     const system = await RankingSystem.findOne({
       where: { primary: true },
@@ -381,7 +386,7 @@ export class PlayersResolver {
     try {
       const player = await Player.create(
         {
-          ...data,
+          ...playerData,
         },
         { transaction }
       );
@@ -408,12 +413,9 @@ export class PlayersResolver {
     }
   }
 
+  @Authorize(globalClaim("edit-any:player"))
   @Mutation(() => Player)
-  async updatePlayer(@User() user: Player, @Args("data") data: PlayerUpdateInput) {
-    if (!(await user.hasAnyPermission([`${data.id}_edit:player`, "edit-any:player"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this player`);
-    }
-
+  async updatePlayer(@Args("data") data: PlayerUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -423,8 +425,11 @@ export class PlayersResolver {
         throw new NotFoundException(`${Player.name}: ${data.id}`);
       }
 
-      // Update club
-      const result = await player.update(data, { transaction });
+      const { sub, ...changes } = data;
+      const result = await player.update(
+        { ...changes, ...loginSubChange(player.sub, sub) },
+        { transaction }
+      );
 
       // Commit transaction
       await transaction.commit();
@@ -721,4 +726,21 @@ export class PlayerClubResolver extends PlayersResolver {
   ): Promise<ClubPlayerMembership> {
     return player.ClubPlayerMembership;
   }
+}
+
+/**
+ * What an update does with the login link (BAD-469). The player form sends the
+ * stored value back, or the placeholder `N/A` when there is none: both leave it
+ * as it is. Clearing it unlinks the login. Linking another login only happens
+ * through the profile claim.
+ */
+function loginSubChange(stored: string | null | undefined, sent: string | null | undefined) {
+  if (sent === undefined) return {};
+  const current = normaliseLoginSub(stored);
+  const wanted = normaliseLoginSub(sent);
+  if (wanted === current) return {};
+  if (wanted === null) return { sub: null as unknown as string };
+  throw new GraphQLError("A login is linked through the profile claim", {
+    extensions: { code: ErrorCode.BAD_USER_INPUT, field: "sub" },
+  });
 }

@@ -1,9 +1,21 @@
-import { Claim, Player, Role, RoleNewInput, RoleUpdateInput } from "@badman/backend-database";
+import {
+  Claim,
+  Club,
+  EventCompetition,
+  EventTournament,
+  Player,
+  Role,
+  RoleNewInput,
+  RoleUpdateInput,
+  Team,
+} from "@badman/backend-database";
+import { SecurityType } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
-import { ListArgs } from "../../utils";
+import { Authorize, globalClaim, User } from "@badman/backend-authorization";
+import { GraphQLError } from "graphql";
+import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 
 @Resolver(() => Role)
 export class RoleResolver {
@@ -51,15 +63,68 @@ export class RoleResolver {
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
+    const { claims, ...fields } = updateRoleData;
+    const changes: Partial<Pick<Role, "name" | "description" | "locked">> = {};
+    if (fields.name !== undefined) changes.name = fields.name;
+    if (fields.description !== undefined) changes.description = fields.description;
+    if (fields.locked != null && fields.locked !== !!dbRole.locked) {
+      if (!(await user.hasAnyPermission(["edit:claims"]))) {
+        throw badUserInput("Locking or unlocking a role needs edit:claims", "locked");
+      }
+      changes.locked = fields.locked;
+    }
+
     const transaction = await this._sequelize.transaction();
     try {
-      await dbRole.update(updateRoleData, { transaction });
+      await dbRole.update(changes, { transaction });
 
-      await dbRole.setClaims(
-        updateRoleData?.claims?.map((c) => c.id),
-        { transaction }
-      );
+      // Without `claims` the role keeps its claims.
+      if (claims) {
+        await dbRole.setClaims(
+          claims.map((c) => c.id),
+          { transaction }
+        );
+      }
 
+      await transaction.commit();
+      return dbRole;
+    } catch (error) {
+      this.logger.error(error);
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
+  /**
+   * Links a role to another entity of the same type, for example another club
+   * (BAD-469). Every holder of the role then holds its claims there, so only
+   * `edit:claims` holders may do this.
+   */
+  @Authorize(globalClaim("edit:claims"))
+  @Mutation(() => Role)
+  async relinkRole(
+    @Args("roleId", { type: () => ID }) roleId: string,
+    @Args("linkId", { type: () => ID }) linkId: string
+  ) {
+    assertUUID(roleId, "roleId");
+    assertUUID(linkId, "linkId");
+
+    const dbRole = await Role.findByPk(roleId);
+    if (!dbRole) {
+      throw new NotFoundException(`${Role.name}: ${roleId}`);
+    }
+
+    const target = LINK_TARGETS[dbRole.linkType as SecurityType];
+    if (!target) {
+      throw badUserInput(`A ${dbRole.linkType ?? "unlinked"} role cannot be relinked`, "roleId");
+    }
+    if (!(await target.findByPk(linkId, { attributes: ["id"] }))) {
+      throw badUserInput(`No ${dbRole.linkType} with this id`, "linkId");
+    }
+
+    const transaction = await this._sequelize.transaction();
+    try {
+      await dbRole.update({ linkId }, { transaction });
       await transaction.commit();
       return dbRole;
     } catch (error) {
@@ -273,4 +338,18 @@ export class RoleResolver {
       throw error;
     }
   }
+}
+
+/** The entity a role's `linkId` points to, per link type. Global roles have no link. */
+const LINK_TARGETS: Partial<
+  Record<SecurityType, { findByPk(id: string, options: object): Promise<unknown> }>
+> = {
+  [SecurityType.CLUB]: Club,
+  [SecurityType.TEAM]: Team,
+  [SecurityType.COMPETITION]: EventCompetition,
+  [SecurityType.TOURNAMENT]: EventTournament,
+};
+
+function badUserInput(message: string, field: string) {
+  return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
 }

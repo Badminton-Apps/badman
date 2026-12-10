@@ -321,8 +321,6 @@ describe("PlayersResolver — createPlayer", () => {
   let transaction: { commit: jest.Mock; rollback: jest.Mock };
   let findOrCreate: jest.SpyInstance;
 
-  const userWith = (allowed: boolean) =>
-    ({ hasAnyPermission: jest.fn().mockResolvedValue(allowed) }) as unknown as Player;
   const data = {
     firstName: "Stiene",
     lastName: "Wauters",
@@ -364,15 +362,39 @@ describe("PlayersResolver — createPlayer", () => {
 
   const lastPlaceDefaults = () => findOrCreate.mock.calls[0][0].defaults;
 
-  it("rejects users without add:player", async () => {
-    await expect(resolver.createPlayer(userWith(false), data)).rejects.toThrow(
-      "You do not have permission to create a player"
-    );
+  it("needs the global add:player claim", async () => {
+    const args = { data };
+    await expect(
+      authorizationOutcome(PlayersResolver, "createPlayer", { args, user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(PlayersResolver, "createPlayer", {
+        args,
+        user: testPlayer(["club-1_add:player"]),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(PlayersResolver, "createPlayer", {
+        args,
+        user: testPlayer(["add:player"]),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it("refuses a login on a new player (BAD-469)", async () => {
+    await expect(resolver.createPlayer({ ...data, sub: "auth0|someone" })).rejects.toMatchObject({
+      extensions: { code: "BAD_USER_INPUT", field: "sub" },
+    });
     expect(Player.create).not.toHaveBeenCalled();
   });
 
+  it.each(["N/A", "", null])("ignores the placeholder login %p (BAD-469)", async (sub) => {
+    await resolver.createPlayer({ ...data, sub: sub as string });
+    expect((Player.create as jest.Mock).mock.calls[0][0]).not.toHaveProperty("sub");
+  });
+
   it("defaults single/double/mix to the lowest level when no levels are given", async () => {
-    await resolver.createPlayer(userWith(true), data);
+    await resolver.createPlayer(data);
 
     expect(lastPlaceDefaults()).toMatchObject({
       playerId: "player-1",
@@ -386,22 +408,22 @@ describe("PlayersResolver — createPlayer", () => {
   });
 
   it("uses the given levels and defaults only the missing ones", async () => {
-    await resolver.createPlayer(userWith(true), data, { single: 7, mix: 9 });
+    await resolver.createPlayer(data, { single: 7, mix: 9 });
 
     expect(lastPlaceDefaults()).toMatchObject({ single: 7, double: 12, mix: 9 });
   });
 
   it.each([0, 13, 7.5])("rejects level %p with BAD_USER_INPUT before writing", async (level) => {
-    await expect(
-      resolver.createPlayer(userWith(true), data, { double: level })
-    ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "double" } });
+    await expect(resolver.createPlayer(data, { double: level })).rejects.toMatchObject({
+      extensions: { code: "BAD_USER_INPUT", field: "double" },
+    });
     expect(Player.create).not.toHaveBeenCalled();
   });
 
   it("rolls back when the ranking write fails", async () => {
     findOrCreate.mockRejectedValue(new Error("db down"));
 
-    await expect(resolver.createPlayer(userWith(true), data)).rejects.toThrow("db down");
+    await expect(resolver.createPlayer(data)).rejects.toThrow("db down");
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
   });
@@ -584,5 +606,92 @@ describe("PlayersResolver — declared authorization (BAD-468)", () => {
     await expect(
       authorizationOutcome(PlayersResolver, "addPushSubScription", { user: testPlayer([]) })
     ).resolves.toBe("allowed");
+  });
+});
+
+describe("PlayersResolver — updatePlayer (BAD-469)", () => {
+  let resolver: PlayersResolver;
+  let transaction: { commit: jest.Mock; rollback: jest.Mock };
+  const PLAYER_ID = "11111111-2222-4333-8444-555555555555";
+
+  const storedPlayer = (sub: string | null) => {
+    const player = {
+      id: PLAYER_ID,
+      sub,
+      update: jest.fn(async () => player),
+    };
+    return player;
+  };
+
+  beforeEach(async () => {
+    transaction = { commit: jest.fn(), rollback: jest.fn() };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PlayersResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(transaction) } },
+        { provide: PointsService, useValue: {} },
+        { provide: RankingSystemService, useValue: {} },
+        { provide: PlayerAssociationService, useValue: {} },
+        { provide: PlayerTeamsLoaderService, useValue: {} },
+      ],
+    }).compile();
+    resolver = module.get<PlayersResolver>(PlayersResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("needs the global edit-any:player claim", async () => {
+    const args = { data: { id: PLAYER_ID } };
+    await expect(
+      authorizationOutcome(PlayersResolver, "updatePlayer", {
+        args,
+        user: testPlayer([`${PLAYER_ID}_edit:player`]),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(PlayersResolver, "updatePlayer", {
+        args,
+        user: testPlayer(["edit-any:player"]),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it.each([
+    ["the stored login", "auth0|me", "auth0|me"],
+    ["the stored login with spaces", "auth0|me", " auth0|me "],
+    ["the placeholder for no login", null, "N/A"],
+  ])("leaves the login alone when the form sends %s", async (_label, stored, sent) => {
+    const player = storedPlayer(stored);
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
+
+    await resolver.updatePlayer({ id: PLAYER_ID, firstName: "New", sub: sent } as never);
+
+    expect(player.update).toHaveBeenCalledWith(
+      { id: PLAYER_ID, firstName: "New" },
+      expect.anything()
+    );
+  });
+
+  it.each(["", "N/A", null])("unlinks the login when it is cleared to %p", async (sent) => {
+    const player = storedPlayer("auth0|me");
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
+
+    await resolver.updatePlayer({ id: PLAYER_ID, sub: sent } as never);
+
+    expect(player.update).toHaveBeenCalledWith({ id: PLAYER_ID, sub: null }, expect.anything());
+  });
+
+  it.each([
+    ["another login", "auth0|me"],
+    ["a login", null],
+  ])("refuses setting %s", async (_label, stored) => {
+    const player = storedPlayer(stored);
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
+
+    await expect(
+      resolver.updatePlayer({ id: PLAYER_ID, sub: "auth0|someone-else" } as never)
+    ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "sub" } });
+    expect(player.update).not.toHaveBeenCalled();
+    expect(transaction.rollback).toHaveBeenCalled();
   });
 });

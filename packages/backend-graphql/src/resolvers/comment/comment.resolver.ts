@@ -1,4 +1,4 @@
-import { Authorize, User } from "@badman/backend-authorization";
+import { Authorize, selfPlayer, User } from "@badman/backend-authorization";
 import {
   Comment,
   CommentNewInput,
@@ -19,7 +19,7 @@ import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { PlayerLoaderService } from "../../loaders";
 import { ListArgs } from "../../utils";
-import { commentAuthor } from "./comment.policies";
+import { authorOfComment, commentAuthor } from "./comment.policies";
 
 @Resolver(() => Comment)
 export class CommentResolver {
@@ -122,11 +122,10 @@ export class CommentResolver {
     }
   }
 
+  /** The author edits the text; what the comment is attached to stays (BAD-469). */
+  @Authorize(selfPlayer(authorOfComment))
   @Mutation(() => Comment)
-  async updateComment(
-    @Args("data") updateCommentData: CommentUpdateInput,
-    @User() user: Player
-  ): Promise<Comment> {
+  async updateComment(@Args("data") updateCommentData: CommentUpdateInput): Promise<Comment> {
     const transaction = await this._sequelize.transaction();
     try {
       const dbComment = await Comment.findByPk(updateCommentData.id, {
@@ -137,29 +136,9 @@ export class CommentResolver {
         throw new NotFoundException(`${Comment.name}: ${updateCommentData.id}`);
       }
 
-      if (dbComment.playerId !== user?.id) {
-        throw new UnauthorizedException(`You do not have permission to edit this comment`);
+      if (updateCommentData.message !== undefined) {
+        await dbComment.update({ message: updateCommentData.message }, { transaction });
       }
-
-      if (!updateCommentData?.linkType) {
-        throw new BadRequestException(`linkType is required`);
-      }
-
-      if (!updateCommentData?.linkId) {
-        throw new BadRequestException(`linkId is required`);
-      }
-
-      const link = await this.getLink(updateCommentData.linkType, updateCommentData.linkId);
-      if (!link) {
-        throw new NotFoundException(`${updateCommentData.linkType}: ${updateCommentData.linkId}`);
-      }
-
-      await dbComment.update(
-        { ...dbComment.toJSON(), ...updateCommentData },
-        {
-          transaction,
-        }
-      );
 
       await transaction.commit();
       return dbComment;

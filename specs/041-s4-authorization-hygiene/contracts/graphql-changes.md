@@ -56,13 +56,35 @@ New operations:
 
 ## Updates that change scope
 
-- **Fields no longer accepted:** update inputs drop the fields that move a record to another scope. Sending them returns a schema validation error.
-- **Club, captain and links:** dedicated operations with their own policy:
-  - `moveTeamToClub(teamId, clubId)`: global only;
-  - `setTeamCaptain(teamId, playerId)`: club admin of the team's club, and the player must be a member;
-  - `confirmClubPlayerMembership(id)`: requires `change:transfer`;
-  - `relinkRole(roleId, linkId)`: requires `edit:claims`.
-- **Exact field lists per input:** in each ticket's PR.
+Update inputs list the fields an update may change (BAD-469). A field that the frontend sends back with every save stays in the input, and is checked only when its value differs from the stored one, so existing forms keep working.
+
+- **Fields removed from update inputs** (sending them returns a schema validation error):
+  - `ClubPlayerMembershipUpdateInput`: `playerId`, `active`;
+  - `CommentUpdateInput`: everything except `id` and `message`;
+  - `LocationUpdateInput`: `clubId`;
+  - `NotificationUpdateInput`: everything except `id` and `read`;
+  - `RoleUpdateInput`: `linkId`, `linkType`;
+  - `TeamUpdateInput`: `link`.
+- **Fields checked when they change** (a refusal is `BAD_USER_INPUT` with `field`; where noted, the change is accepted with a side effect instead):
+  - membership `clubId`: only `edit-any:club`; a move drops the confirmation unless the caller holds `change:transfer`;
+  - membership `confirmed`: only `change:transfer`;
+  - membership `start`/`end`: a confirmed membership that is made to run longer (earlier start, later or removed end) loses its confirmation unless the caller holds `change:transfer`; an omitted `start` is no longer filled in;
+  - team `clubId`: only `edit-any:club`; the club must exist (`CLUB_NOT_FOUND`); a captain or preferred location sent back unchanged that does not belong to the new club is dropped;
+  - team `captainId`: the player needs a confirmed membership of the team's club that has not ended (it may start later, for next season);
+  - team `prefferedLocationId` / `prefferedLocation2Id`, and `addLocationFromTeam`: the location must belong to the team's club;
+  - role `locked`: only `edit:claims`;
+  - availability `locationId`: another location of the same club only;
+  - `updateGame`: the game must belong to the encounter in `linkId` (`field: "gameId"`);
+  - player `sub`: the stored value or the `N/A` placeholder is ignored; clearing it unlinks the login (`edit-any:player`); any other value is refused, because a login is linked through `claimAccount`. `createPlayer` refuses a login.
+- **Other behaviour changes:**
+  - `RoleUpdateInput.claims` is now optional; without it the role keeps its claims;
+  - `updatePlayer` needs `edit-any:player`; the per-player permission it also accepted could never match.
+- **New operations**, each with its own policy:
+  - `moveTeamToClub(teamId, clubId): Team`: `edit-any:club`; drops a captain or preferred location that does not belong to the new club;
+  - `setTeamCaptain(teamId, playerId): Team`: club admin of the team's club or `edit-any:club`, and the player must be a member as above;
+  - `confirmClubPlayerMembership(id): Boolean`: `change:transfer`;
+  - `relinkRole(roleId, linkId): Role`: `edit:claims`; the link type stays, and `linkId` must be an existing entity of that type.
+- **Create inputs** are unchanged.
 
 ## Soft delete and restore
 

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Notification, Player } from "@badman/backend-database";
 import { NotificationResolver } from "./notification.resolver";
@@ -59,20 +59,6 @@ describe("NotificationResolver", () => {
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
 
-    it("throws UnauthorizedException when sendToId does not match current user", async () => {
-      const fakeNotif = {
-        id: "n-uuid",
-        sendToId: "other-user",
-        toJSON: jest.fn().mockReturnValue({}),
-        update: jest.fn(),
-      } as unknown as Notification;
-      jest.spyOn(Notification, "findByPk").mockResolvedValue(fakeNotif);
-      await expect(
-        resolver.updateNotification({ id: "n-uuid" } as any, buildUser("user-1"))
-      ).rejects.toThrow(UnauthorizedException);
-      expect(mockTransaction.rollback).toHaveBeenCalled();
-    });
-
     it("updates notification and commits when user is the recipient", async () => {
       const fakeNotif = {
         id: "n-uuid",
@@ -85,7 +71,7 @@ describe("NotificationResolver", () => {
         { id: "n-uuid", read: true } as any,
         buildUser("user-1")
       );
-      expect(fakeNotif.update).toHaveBeenCalled();
+      expect(fakeNotif.update).toHaveBeenCalledWith({ read: true }, expect.anything());
       expect(mockTransaction.commit).toHaveBeenCalled();
       expect(result).toBe(fakeNotif);
     });
@@ -99,7 +85,7 @@ describe("NotificationResolver", () => {
       } as unknown as Notification;
       jest.spyOn(Notification, "findByPk").mockResolvedValue(fakeNotif);
       await expect(
-        resolver.updateNotification({ id: "n-uuid" } as any, buildUser("user-1"))
+        resolver.updateNotification({ id: "n-uuid", read: true } as any, buildUser("user-1"))
       ).rejects.toThrow("db fail");
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
@@ -107,6 +93,8 @@ describe("NotificationResolver", () => {
 });
 
 describe("NotificationResolver — declared authorization (BAD-468)", () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it("markAllNotificationsAsRead: any logged-in player, for their own notifications", async () => {
     await expect(
       authorizationOutcome(NotificationResolver, "markAllNotificationsAsRead", {})
@@ -114,6 +102,27 @@ describe("NotificationResolver — declared authorization (BAD-468)", () => {
     await expect(
       authorizationOutcome(NotificationResolver, "markAllNotificationsAsRead", {
         user: testPlayer([]),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it("updateNotification: only the recipient (BAD-469)", async () => {
+    const id = "11111111-2222-4333-8444-555555555555";
+    jest
+      .spyOn(Notification, "findByPk")
+      .mockResolvedValue({ id, sendToId: "player-1" } as unknown as Notification);
+    const args = { data: { id, read: true } };
+
+    await expect(
+      authorizationOutcome(NotificationResolver, "updateNotification", {
+        args,
+        user: testPlayer(["edit-any:player"], "player-2"),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(NotificationResolver, "updateNotification", {
+        args,
+        user: testPlayer([], "player-1"),
       })
     ).resolves.toBe("allowed");
   });

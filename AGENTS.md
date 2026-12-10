@@ -129,7 +129,7 @@ export class Player extends Model<...> {
 }
 ```
 
-Input types are derived via `PartialType`/`OmitType` from the same model class. Models are organized by schema: `public`, `event`, `ranking`, `security`, `system`, `personal`.
+Input types are derived via `PartialType`/`OmitType`/`PickType` from the same model class. New and changed update inputs list their editable fields with `PickType`, so a new column is not writable by accident; a field that ties a record to a club or player is left out, or checked in the resolver when it changes (BAD-469). Older update inputs still use `OmitType` until they are touched (see `docs/tech-debt.md`). Models are organized by schema: `public`, `event`, `ranking`, `security`, `system`, `personal`.
 
 ### Resolver Pattern
 
