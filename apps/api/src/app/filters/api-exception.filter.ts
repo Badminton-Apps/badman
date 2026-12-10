@@ -1,0 +1,108 @@
+import {
+  ErrorCode,
+  errorCodeForStatus,
+  httpExceptionMessage,
+  refusedPolicies,
+} from "@badman/backend-graphql";
+import {
+  ArgumentsHost,
+  Catch,
+  HttpException,
+  HttpServer,
+  HttpStatus,
+  IntrinsicException,
+  Logger,
+} from "@nestjs/common";
+import { captureException } from "@sentry/nestjs";
+import { SentryGlobalFilter } from "@sentry/nestjs/setup";
+
+const SILENCED_CODES = new Set([
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "ERR_STREAM_DESTROYED",
+  "FST_ERR_REQ_ABORTED",
+]);
+
+function getCode(err: unknown): string | undefined {
+  if (err && typeof err === "object" && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    return typeof code === "string" ? code : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The API's global exception filter, on top of SentryGlobalFilter.
+ *
+ * - Client-disconnect errors are dropped: the response is already aborted, so
+ *   there is nothing to log or report.
+ * - GraphQL: unexpected errors go to Sentry and are rethrown to `formatError`,
+ *   which logs them and gives them a code. Logging them here too would log
+ *   every error twice.
+ * - REST errors get the same registry codes as GraphQL, as
+ *   `{ statusCode, code, message }` plus `policies` for a refusal
+ *   (specs/041-s4-authorization-hygiene, contracts/authorization.md).
+ */
+@Catch()
+export class ApiExceptionFilter extends SentryGlobalFilter {
+  private readonly silenceLogger = new Logger(ApiExceptionFilter.name);
+  private readonly errorLogger = new Logger("ExceptionsHandler");
+
+  override catch(exception: unknown, host: ArgumentsHost): void {
+    const code = getCode(exception);
+    if (code && SILENCED_CODES.has(code)) {
+      this.silenceLogger.debug(`Client disconnected (${code}); response aborted`);
+      return;
+    }
+
+    if (host.getType<string>() === "graphql") {
+      if (!(exception instanceof HttpException)) {
+        captureException(exception, {
+          mechanism: { handled: false, type: "auto.graphql.nestjs.global_filter" },
+        });
+      }
+      throw exception;
+    }
+
+    if (host.getType() === "http" && exception instanceof HttpException) {
+      const status = exception.getStatus();
+      const errorCode = errorCodeForStatus(status);
+      if (!errorCode) {
+        return super.catch(exception, host);
+      }
+      const policies = refusedPolicies(exception);
+      const body = {
+        statusCode: status,
+        code: errorCode,
+        message: httpExceptionMessage(exception),
+        ...(errorCode === ErrorCode.PERMISSION_DENIED && policies?.length ? { policies } : {}),
+      };
+      return super.catch(new HttpException(body, status), host);
+    }
+
+    return super.catch(exception, host);
+  }
+
+  override handleUnknownError(
+    exception: unknown,
+    host: ArgumentsHost,
+    applicationRef: HttpServer
+  ): void {
+    const httpError = this.isHttpError(exception) ? exception : undefined;
+    const statusCode = httpError ? httpError.statusCode : HttpStatus.INTERNAL_SERVER_ERROR;
+    const body = {
+      statusCode,
+      code: errorCodeForStatus(statusCode) ?? ErrorCode.INTERNAL_ERROR,
+      message: httpError ? httpError.message : "Internal server error",
+    };
+    const response = host.getArgByIndex(1);
+
+    if (applicationRef.isHeadersSent(response)) {
+      applicationRef.end(response);
+    } else {
+      applicationRef.reply(response, body, statusCode);
+    }
+    if (body.code === ErrorCode.INTERNAL_ERROR && !(exception instanceof IntrinsicException)) {
+      this.errorLogger.error(exception);
+    }
+  }
+}

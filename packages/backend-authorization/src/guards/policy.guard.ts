@@ -1,0 +1,121 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { GqlContextType, GqlExecutionContext } from "@nestjs/graphql";
+import { POLICY_META_KEY, PolicyMeta } from "../decorators/authorize.decorator";
+import { PolicyContext, PolicyUser } from "../policies";
+
+/**
+ * Request property holding the caches that scope loaders fill, one per
+ * operation field (the root field's alias in GraphQL, `http` for REST). A
+ * document with several mutations must not check the second one against an
+ * entity loaded, and maybe changed, by the first.
+ */
+export const POLICY_CACHE_KEY = "badmanPolicyCache";
+
+/**
+ * Enforces the authorization marker of an operation. Runs after `PermGuard`,
+ * which validates the token and puts the linked player on the request.
+ *
+ * - No marker: passes, so existing operations keep their inline checks until
+ *   they are converted (the declaration test lists them).
+ * - `@Public`: passes.
+ * - `@LoggedIn`: needs a linked player.
+ * - `@Authorize`: needs a linked player for whom one of the policies passes.
+ *
+ * A missing player gives `UnauthorizedException` (`UNAUTHENTICATED`), a refused
+ * player `ForbiddenException` (`PERMISSION_DENIED`).
+ */
+@Injectable()
+export class PolicyGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const meta = this.reflector.getAllAndOverride<PolicyMeta | undefined>(POLICY_META_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (!meta || meta.kind === "public") {
+      return true;
+    }
+
+    const request = requestOf(context);
+    const user = linkedPlayer(request["user"]);
+    if (!user) {
+      throw new UnauthorizedException("You need to log in for this");
+    }
+
+    if (meta.kind === "loggedIn") {
+      return true;
+    }
+
+    const policyContext: PolicyContext<never> = {
+      user,
+      args: argsOf(context, request) as never,
+      loaded: cacheOf(request, operationKey(context)),
+    };
+
+    for (const policy of meta.policies) {
+      if (await policy.can(policyContext)) {
+        return true;
+      }
+    }
+
+    throw new ForbiddenException({
+      message: "You do not have permission to do this",
+      policies: meta.policies.map((p) => p.name),
+    });
+  }
+}
+
+/** The request user only counts when it is a player row with a login. */
+function linkedPlayer(user: unknown): PolicyUser | undefined {
+  const candidate = user as Partial<PolicyUser> & { sub?: string };
+  if (candidate?.id && candidate.sub && typeof candidate.hasAnyPermission === "function") {
+    return candidate as PolicyUser;
+  }
+  return undefined;
+}
+
+function requestOf(context: ExecutionContext): Record<string, unknown> {
+  if (context.getType<GqlContextType>() === "graphql") {
+    return GqlExecutionContext.create(context).getContext<{ req: Record<string, unknown> }>().req;
+  }
+  return context.switchToHttp().getRequest();
+}
+
+function argsOf(context: ExecutionContext, request: Record<string, unknown>) {
+  if (context.getType<GqlContextType>() === "graphql") {
+    return GqlExecutionContext.create(context).getArgs();
+  }
+  return { params: request["params"], query: request["query"], body: request["body"] };
+}
+
+function operationKey(context: ExecutionContext): string {
+  if (context.getType<GqlContextType>() === "graphql") {
+    const key = GqlExecutionContext.create(context).getInfo<{ path?: { key?: unknown } }>()?.path
+      ?.key;
+    return String(key ?? "");
+  }
+  return "http";
+}
+
+function cacheOf(request: Record<string, unknown>, key: string) {
+  let caches = request[POLICY_CACHE_KEY] as Map<string, Map<string, unknown>> | undefined;
+  if (!caches) {
+    caches = new Map();
+    request[POLICY_CACHE_KEY] = caches;
+  }
+  let cache = caches.get(key);
+  if (!cache) {
+    cache = new Map();
+    caches.set(key, cache);
+  }
+  return cache;
+}
