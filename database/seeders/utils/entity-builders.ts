@@ -45,7 +45,7 @@ async function findOrCreatePlayer(
   console.log("👤 Creating new player...");
   const user = await ctx.insert<Player>(
     `INSERT INTO "Players" (email, "firstName", "lastName", "memberId", gender, slug, "createdAt", "updatedAt", "competitionPlayer", "sub")
-     VALUES (:email, :firstName, :lastName, :memberId, :gender, :slug, NOW(), NOW(),:competitionPlayer, :sub)
+     VALUES (:email, :firstName, :lastName, :memberId, :gender, :slug, NOW(), NOW(),:competitionPlayer, NULLIF(btrim(:sub), ''))
      RETURNING id, email, "firstName", "lastName"`,
     {
       email: userEmail,
