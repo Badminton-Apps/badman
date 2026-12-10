@@ -2,7 +2,7 @@
 
 **Branch**: `docs/bad-361-s4-authorization-spec` (plan); implementation per ticket off `feat/refactor` | **Date**: 2026-12-09 | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `/specs/041-s4-authorization-hygiene/spec.md`
-**Tickets**: parent BAD-361; one ticket per slice below, created once this plan is approved. BAD-395 and BAD-396 wait on Badminton Vlaanderen and are handled inside slices 2 and 4.
+**Tickets**: parent BAD-361. Slices: 1 BAD-467, 2 BAD-468, 3 BAD-469, 4 BAD-470, 5 BAD-471, 6 BAD-474, 7 BAD-472, 8 BAD-473, 9 BAD-475, 10 BAD-476, 11 BAD-477, 12 BAD-478. BAD-395 and BAD-396 wait on Badminton Vlaanderen and are handled inside slices 2 and 4.
 
 ## Summary
 
@@ -117,9 +117,10 @@ specs/041-s4-authorization-hygiene/
 packages/backend-authorization/src/
 ├── decorators/            # @Authorize, @Public, @LoggedIn; user.decorator (AnonymousUser)
 ├── guards/                # PermGuard (token, kid), PolicyGuard
-├── policies/              # helpers: global, club, team, competition, province, self
+├── policies/              # helpers: globalClaim, clubClaim, teamClaim, selfPlayer; competition, province later
 ├── permissions.ts         # claim catalog constants
-└── __tests__/             # declaration test, catalog tests
+├── _testing/              # authorizationOutcome test helper
+└── __tests__/             # catalog tests
 packages/backend-graphql/src/
 ├── resolvers/**/policies/ # named domain policies
 ├── resolvers/**           # @Authorize on every mutation; PickType inputs
@@ -132,6 +133,7 @@ packages/backend-database/src/models/
 └── club, player, team, location, event/* # paranoid, FK actions
 packages/backend-logging/src/  # RequestContext, winston format
 packages/backend-queue/src/    # defaultJobOptions, BaseProcessor
+apps/api/src/authorization-declarations/  # declaration test, scanner, allow-list (not built)
 apps/api, apps/worker/*        # Sentry setup (PII off), request id hook, exception filter
 database/migrations/           # provinces, enums, FK actions, soft delete columns, partial indexes, profile claims
 .specify/memory/constitution.md, AGENTS.md  # v3.0.0 amendment (slice 1)

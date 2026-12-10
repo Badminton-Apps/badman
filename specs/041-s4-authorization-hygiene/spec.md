@@ -3,7 +3,7 @@
 **Feature Branch**: `docs/bad-361-s4-authorization-spec` (spec); implementation branches per ticket off `feat/refactor`
 **Created**: 2026-12-09
 **Status**: Draft
-**Tickets**: parent BAD-361. Done before this spec: BAD-370 (unchecked club claim removed). Waiting on Badminton Vlaanderen: BAD-395 (role management rights), BAD-396 (which enrollment data is public). Ticket per user story to be created once the plan is approved.
+**Tickets**: parent BAD-361; slices BAD-467 to BAD-478 (see plan.md). Done before this spec: BAD-370 (unchecked club claim removed). Waiting on Badminton Vlaanderen: BAD-395 (role management rights), BAD-396 (which enrollment data is public).
 **Input**: User description: "S4 of the backend refactor: make authorization and roles watertight, including provincial autonomy, plus code hygiene (logging, soft delete, failed jobs, error handling, `any`)."
 
 ## Context
