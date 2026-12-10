@@ -255,7 +255,7 @@ export class ProfileClaimService {
           { where: { id: playerId, ...FREE_PROFILE }, transaction }
         );
       } catch (error) {
-        // Once Players.sub has a unique index (T020): the login was linked elsewhere.
+        // The unique index on Players.sub: the login was linked elsewhere.
         if (error instanceof UniqueConstraintError) {
           throw badInput("This login is already linked to a profile", "playerId");
         }

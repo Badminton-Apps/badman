@@ -29,6 +29,7 @@ import {
 } from "sequelize";
 import {
   BeforeCreate,
+  BeforeSave,
   BelongsToMany,
   Column,
   DataType,
@@ -54,6 +55,13 @@ import { RankingLastPlace, RankingPlace, RankingPoint } from "./ranking";
 import { Claim, PlayerClaimMembership, PlayerRoleMembership, Role } from "./security";
 import { TeamPlayerMembership } from "./team-player-membership.model";
 import { Team } from "./team.model";
+
+/** A login subject as stored on a player: trimmed, and NULL for an empty or placeholder value. */
+export function normaliseLoginSub(sub: string | null | undefined): string | null {
+  const trimmed = sub?.trim();
+  if (!trimmed || trimmed.toUpperCase() === "N/A") return null;
+  return trimmed;
+}
 
 @Table({
   timestamps: true,
@@ -90,8 +98,9 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.DATE)
   birthDate?: Date;
 
-  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
-  @Index({ name: "players_sub_idx", where: { sub: { [Op.ne]: null } } })
+  // One login links one profile (BAD-468). Keep in sync with
+  // database/migrations/20261210110000-players_sub_unique.js (replaces the S2 players_sub_idx).
+  @Index({ name: "players_sub_unique_idx", unique: true, where: { sub: { [Op.ne]: null } } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   sub?: string;
@@ -306,6 +315,17 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   countNotifications!: HasManyCountAssociationsMixin;
 
   regenerateSlug!: Slugify<Player>;
+
+  /**
+   * A profile without a login has `sub` NULL. Older code and the admin player
+   * form write placeholders ('', 'N/A'); with the unique index on `sub`
+   * (BAD-468) the second placeholder would be refused, so they become NULL.
+   */
+  @BeforeSave
+  static normaliseSub(player: Player) {
+    if (!player.changed("sub")) return;
+    player.sub = normaliseLoginSub(player.sub) as string;
+  }
 
   @BeforeCreate
   static async forceMemberId(player: Player, options: CreateOptions) {
