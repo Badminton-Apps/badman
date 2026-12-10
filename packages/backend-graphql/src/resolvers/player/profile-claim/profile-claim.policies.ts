@@ -1,7 +1,8 @@
 import { Policy } from "@badman/backend-authorization";
 import { ProfileClaimRequest } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
-import { activeClubIdsOf, CLUB_APPROVER_CLAIM } from "./profile-claim.service";
+import { activeClubIdsOf } from "../../../utils";
+import { CLUB_APPROVER_CLAIM } from "./profile-claim.service";
 
 type DecideArgs = { id?: string };
 

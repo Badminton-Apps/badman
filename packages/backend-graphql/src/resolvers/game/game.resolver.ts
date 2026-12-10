@@ -21,7 +21,8 @@ import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Op } from "sequelize";
-import { ListArgs } from "../../utils";
+import { GraphQLError } from "graphql";
+import { ErrorCode, ListArgs } from "../../utils";
 import { assertResultEditWindowOpen } from "../event/competition/result-edit-window";
 import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
 
@@ -273,6 +274,13 @@ export class GamesResolver {
 
       if (!game) {
         throw new NotFoundException(`${Game.name}: ${gameData.gameId}`);
+      }
+
+      // The permission was checked on the encounter, so the game must be one of its games (BAD-469).
+      if (game.linkId !== encounter.id) {
+        throw new GraphQLError("The game does not belong to this encounter", {
+          extensions: { code: ErrorCode.BAD_USER_INPUT, field: "gameId" },
+        });
       }
 
       const gameHasPlayedAt = game.playedAt !== null;

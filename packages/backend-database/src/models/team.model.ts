@@ -1,5 +1,14 @@
 import { getLetterForRegion, SubEventTypeEnum, UseForTeamName } from "@badman/utils";
-import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import {
+  Field,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+  OmitType,
+  PartialType,
+  PickType,
+} from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToManyAddAssociationMixin,
@@ -349,21 +358,29 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   countRoles!: HasManyCountAssociationsMixin;
 }
 
+/**
+ * The fields an update may send (BAD-469). `link` (the cross-season id) is
+ * fixed after creation. A changed `clubId`, `captainId` or preferred location
+ * is checked in the resolver: moving needs a global club admin, the captain
+ * must be a member of the club, and a location must belong to the club.
+ */
 @InputType()
 export class TeamUpdateInput extends PartialType(
-  OmitType(Team, [
-    "createdAt",
-    "updatedAt",
-    "club",
-    "players",
-    "captain",
-    "roles",
-    "entry",
-    "prefferedLocation",
-    "prefferedLocation2",
-    // teamNumber is intentionally excluded from updateTeam: authoritative numbering
-    // is assigned by submitEnrollment (atomic two-phase write via TeamWriteService).
-    "teamNumber",
+  PickType(Team, [
+    "id",
+    "name",
+    "season",
+    "preferredTime",
+    "preferredDay",
+    "abbreviation",
+    "clubId",
+    "slug",
+    "type",
+    "captainId",
+    "prefferedLocationId",
+    "prefferedLocation2Id",
+    "email",
+    "phone",
   ] as const),
   InputType
 ) {
@@ -378,7 +395,20 @@ export class TeamUpdateInput extends PartialType(
 
 @InputType()
 export class TeamNewInput extends PartialType(
-  OmitType(TeamUpdateInput, ["id", "entry", "players"] as const),
+  OmitType(Team, [
+    "createdAt",
+    "updatedAt",
+    "club",
+    "players",
+    "captain",
+    "roles",
+    "entry",
+    "prefferedLocation",
+    "prefferedLocation2",
+    "teamNumber",
+    "id",
+    "link",
+  ] as const),
   InputType
 ) {
   @Field(() => ID, {
@@ -386,7 +416,7 @@ export class TeamNewInput extends PartialType(
     description:
       "Cross-season continuity id. Reuse this link when registering the same team in a new season.",
   })
-  override link?: string;
+  link?: string;
 
   // teamNumber is optional on createTeam. When omitted, the server assigns
   // MAX(teamNumber)+1 for (clubId, season, type). The wizard's authoritative path

@@ -1,4 +1,13 @@
-import { Field, Float, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import {
+  Field,
+  Float,
+  ID,
+  InputType,
+  ObjectType,
+  OmitType,
+  PartialType,
+  PickType,
+} from "@nestjs/graphql";
 import type { Point } from "geojson";
 import {
   BelongsToGetAssociationMixin,
@@ -185,9 +194,21 @@ export class PointInput {
   latitude?: number;
 }
 
+/** The club a location belongs to is fixed after creation (BAD-469). */
 @InputType()
 export class LocationUpdateInput extends PartialType(
-  OmitType(Location, ["createdAt", "updatedAt", "coordinates"] as const),
+  PickType(Location, [
+    "id",
+    "name",
+    "address",
+    "street",
+    "streetNumber",
+    "postalcode",
+    "city",
+    "state",
+    "phone",
+    "fax",
+  ] as const),
   InputType
 ) {
   @Field(() => PointInput)
@@ -199,6 +220,12 @@ export class LocationUpdateInput extends PartialType(
 
 @InputType()
 export class LocationNewInput extends PartialType(
-  OmitType(LocationUpdateInput, ["id"] as const),
+  OmitType(Location, ["createdAt", "updatedAt", "coordinates", "id"] as const),
   InputType
-) {}
+) {
+  @Field(() => PointInput, { nullable: true })
+  coordinates?: {
+    longitude?: number;
+    latitude?: number;
+  };
+}

@@ -10,8 +10,10 @@ import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
 import {
   Club,
+  ClubPlayerMembership,
   EntryCompetitionPlayersInputType,
   EventEntry,
+  Location,
   Player,
   RankingSystem,
   Team,
@@ -819,15 +821,169 @@ describe("TeamsResolver.updateTeam", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("throws UnauthorizedException when user lacks permission", async () => {
-    const user = userWithPermission(false);
-    const dbTeam = stubDbTeam();
-    jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+  describe("scope fields (BAD-469)", () => {
+    const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";
+    const PLAYER = "22222222-3333-4444-8555-666666666666";
+    const LOCATION = "33333333-4444-4555-8666-777777777777";
+    const clubAdmin = () => testPlayer(["club-uuid_edit:club"]) as unknown as Player;
 
-    await expect(resolver.updateTeam(baseInput(), user)).rejects.toThrow(UnauthorizedException);
+    const badInputField = async (promise: Promise<unknown>) => {
+      const err = (await promise.then(
+        () => undefined,
+        (e: unknown) => e
+      )) as GraphQLError;
+      expect(err).toBeInstanceOf(GraphQLError);
+      expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+      return err.extensions["field"];
+    };
 
-    expect(mockTransaction.rollback).toHaveBeenCalled();
-    expect(mockTransaction.commit).not.toHaveBeenCalled();
+    it("refuses moving the team to another club for a club admin", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+
+      await expect(
+        badInputField(resolver.updateTeam(baseInput({ clubId: OTHER_CLUB }), clubAdmin()))
+      ).resolves.toBe("clubId");
+      expect(dbTeam._update).not.toHaveBeenCalled();
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+    });
+
+    it("lets a global club admin move the team", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: OTHER_CLUB } as Club);
+
+      await resolver.updateTeam(
+        baseInput({ clubId: OTHER_CLUB }),
+        testPlayer(["edit-any:club"]) as unknown as Player
+      );
+      expect(dbTeam._update).toHaveBeenCalledWith(
+        expect.objectContaining({ clubId: OTHER_CLUB }),
+        expect.anything()
+      );
+    });
+
+    it("on a move, drops the captain and location sent back that do not belong to the new club", async () => {
+      const dbTeam = stubDbTeam({ captainId: PLAYER, prefferedLocationId: LOCATION });
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: OTHER_CLUB } as Club);
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+      jest
+        .spyOn(Location, "findByPk")
+        .mockResolvedValue({ id: LOCATION, clubId: "club-uuid" } as Location);
+
+      await resolver.updateTeam(
+        baseInput({ clubId: OTHER_CLUB, captainId: PLAYER, prefferedLocationId: LOCATION }),
+        testPlayer(["edit-any:club"]) as unknown as Player
+      );
+      expect(dbTeam._update).toHaveBeenCalledWith(
+        expect.objectContaining({ clubId: OTHER_CLUB, captainId: null, prefferedLocationId: null }),
+        expect.anything()
+      );
+    });
+
+    it("throws CLUB_NOT_FOUND when moving to an unknown club", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+
+      await expect(
+        resolver.updateTeam(
+          baseInput({ clubId: OTHER_CLUB }),
+          testPlayer(["edit-any:club"]) as unknown as Player
+        )
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.CLUB_NOT_FOUND } });
+      expect(dbTeam._update).not.toHaveBeenCalled();
+    });
+
+    it("accepts the stored club sent back unchanged", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+
+      await resolver.updateTeam(baseInput({ clubId: "club-uuid" }), clubAdmin());
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a captain who is not a member of the club", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      const findMembership = jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+
+      await expect(
+        badInputField(resolver.updateTeam(baseInput({ captainId: PLAYER }), clubAdmin()))
+      ).resolves.toBe("captainId");
+      const where = findMembership.mock.calls[0][0]?.where as Record<string, unknown>;
+      expect(where).toEqual(
+        expect.objectContaining({ playerId: PLAYER, clubId: "club-uuid", confirmed: true })
+      );
+      // A membership that starts later (next season) counts; only ended ones do not.
+      expect(where).not.toHaveProperty("start");
+      expect(dbTeam._update).not.toHaveBeenCalled();
+    });
+
+    it("accepts a captain who is a member of the club", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      jest
+        .spyOn(ClubPlayerMembership, "findOne")
+        .mockResolvedValue({ id: "membership" } as ClubPlayerMembership);
+
+      await resolver.updateTeam(baseInput({ captainId: PLAYER }), clubAdmin());
+      expect(dbTeam._update).toHaveBeenCalledWith(
+        expect.objectContaining({ captainId: PLAYER }),
+        expect.anything()
+      );
+    });
+
+    it("does not check a captain sent back unchanged", async () => {
+      const dbTeam = stubDbTeam({ captainId: PLAYER });
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      const findMembership = jest.spyOn(ClubPlayerMembership, "findOne");
+
+      await resolver.updateTeam(baseInput({ captainId: PLAYER }), clubAdmin());
+      expect(findMembership).not.toHaveBeenCalled();
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["prefferedLocationId", "prefferedLocation2Id"] as const)(
+      "refuses a %s of another club",
+      async (field) => {
+        const dbTeam = stubDbTeam();
+        jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+        jest
+          .spyOn(Location, "findByPk")
+          .mockResolvedValue({ id: LOCATION, clubId: OTHER_CLUB } as Location);
+
+        await expect(
+          badInputField(resolver.updateTeam(baseInput({ [field]: LOCATION }), clubAdmin()))
+        ).resolves.toBe(field);
+        expect(dbTeam._update).not.toHaveBeenCalled();
+      }
+    );
+
+    it("accepts a location of the team's club", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+      jest
+        .spyOn(Location, "findByPk")
+        .mockResolvedValue({ id: LOCATION, clubId: "club-uuid" } as Location);
+
+      await resolver.updateTeam(baseInput({ prefferedLocationId: LOCATION }), clubAdmin());
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not write the enrollment", async () => {
+      const dbTeam = stubDbTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+
+      await resolver.updateTeam(
+        { ...baseInput({ name: "New" }), entry: {} } as TeamUpdateInput,
+        clubAdmin()
+      );
+      const changes = dbTeam._update.mock.calls[0][0];
+      expect(changes).toEqual(expect.objectContaining({ name: "New" }));
+      expect(changes).not.toHaveProperty("entry");
+    });
   });
 
   it("throws NotFoundException when team does not exist", async () => {
@@ -1222,5 +1378,206 @@ describe("TeamsResolver — declared authorization (BAD-468)", () => {
         user: testPlayer(["edit-any:club"]),
       })
     ).resolves.toBe("allowed");
+  });
+});
+
+describe("TeamsResolver — scope operations (BAD-469)", () => {
+  const TEAM = "44444444-5555-4666-8777-888888888888";
+  const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";
+  const PLAYER = "22222222-3333-4444-8555-666666666666";
+  const LOCATION = "33333333-4444-4555-8666-777777777777";
+  let resolver: TeamsResolver;
+  let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
+
+  const stubTeam = (overrides: Partial<Team> = {}) =>
+    ({
+      id: TEAM,
+      clubId: CLUB_UUID,
+      update: jest.fn().mockResolvedValue(undefined),
+      setPrefferedLocation: jest.fn().mockResolvedValue(undefined),
+      ...overrides,
+    }) as unknown as Team & { update: jest.Mock; setPrefferedLocation: jest.Mock };
+
+  const errorOf = async (promise: Promise<unknown>) =>
+    (await promise.then(
+      () => undefined,
+      (e: unknown) => e
+    )) as GraphQLError;
+
+  beforeEach(async () => {
+    mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        TeamsResolver,
+        {
+          provide: Sequelize,
+          useValue: { transaction: jest.fn().mockResolvedValue(mockTransaction) },
+        },
+        { provide: IndexCalculationService, useValue: {} },
+        { provide: TeamAssociationService, useValue: teamAssociationServiceStub() },
+      ],
+    }).compile();
+    resolver = module.get<TeamsResolver>(TeamsResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  describe("authorization", () => {
+    beforeEach(() => {
+      jest
+        .spyOn(Team, "findByPk")
+        .mockResolvedValue({ id: TEAM, clubId: CLUB_UUID } as unknown as Team);
+    });
+    const outcome = (method: keyof TeamsResolver, args: object, perms?: string[]) =>
+      authorizationOutcome(TeamsResolver, method, {
+        args,
+        user: perms ? testPlayer(perms) : undefined,
+      });
+
+    it("updateTeam: club admin of the stored team club, or edit-any:club", async () => {
+      // The clubId in the input does not decide: the stored club does.
+      const args = { data: { id: TEAM, clubId: OTHER_CLUB } };
+      await expect(outcome("updateTeam", args)).resolves.toBe("UNAUTHENTICATED");
+      await expect(outcome("updateTeam", args, [`${OTHER_CLUB}_edit:club`])).resolves.toBe(
+        "PERMISSION_DENIED"
+      );
+      await expect(outcome("updateTeam", args, [`${CLUB_UUID}_edit:club`])).resolves.toBe(
+        "allowed"
+      );
+      await expect(outcome("updateTeam", args, ["edit-any:club"])).resolves.toBe("allowed");
+    });
+
+    it("moveTeamToClub: edit-any:club only", async () => {
+      const args = { teamId: TEAM, clubId: OTHER_CLUB };
+      await expect(
+        outcome("moveTeamToClub", args, [`${CLUB_UUID}_edit:club`, `${OTHER_CLUB}_edit:club`])
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(outcome("moveTeamToClub", args, ["edit-any:club"])).resolves.toBe("allowed");
+    });
+
+    it("setTeamCaptain: club admin of the team's club, or edit-any:club", async () => {
+      const args = { teamId: TEAM, playerId: PLAYER };
+      await expect(outcome("setTeamCaptain", args, [`${OTHER_CLUB}_edit:club`])).resolves.toBe(
+        "PERMISSION_DENIED"
+      );
+      await expect(outcome("setTeamCaptain", args, [`${CLUB_UUID}_edit:club`])).resolves.toBe(
+        "allowed"
+      );
+      await expect(outcome("setTeamCaptain", args, ["edit-any:club"])).resolves.toBe("allowed");
+    });
+
+    it("addLocationFromTeam: edit:team in the team's club, or edit-any:club", async () => {
+      const args = { teamId: TEAM, locationId: LOCATION };
+      await expect(outcome("addLocationFromTeam", args, [`${OTHER_CLUB}_edit:team`])).resolves.toBe(
+        "PERMISSION_DENIED"
+      );
+      await expect(outcome("addLocationFromTeam", args, [`${CLUB_UUID}_edit:team`])).resolves.toBe(
+        "allowed"
+      );
+    });
+  });
+
+  describe("moveTeamToClub", () => {
+    it("moves the team and drops the captain and locations of the old club", async () => {
+      const team = stubTeam({ captainId: PLAYER, prefferedLocationId: LOCATION });
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: OTHER_CLUB } as Club);
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+      jest
+        .spyOn(Location, "findByPk")
+        .mockResolvedValue({ id: LOCATION, clubId: CLUB_UUID } as Location);
+
+      await resolver.moveTeamToClub(TEAM, OTHER_CLUB);
+
+      expect(team.update).toHaveBeenCalledWith(
+        { clubId: OTHER_CLUB, captainId: null, prefferedLocationId: null },
+        expect.anything()
+      );
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a captain who is also a member of the new club", async () => {
+      const team = stubTeam({ captainId: PLAYER });
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: OTHER_CLUB } as Club);
+      jest
+        .spyOn(ClubPlayerMembership, "findOne")
+        .mockResolvedValue({ id: "m" } as ClubPlayerMembership);
+
+      await resolver.moveTeamToClub(TEAM, OTHER_CLUB);
+      expect(team.update).toHaveBeenCalledWith({ clubId: OTHER_CLUB }, expect.anything());
+    });
+
+    it("throws CLUB_NOT_FOUND for an unknown club", async () => {
+      jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
+      jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+
+      const err = await errorOf(resolver.moveTeamToClub(TEAM, OTHER_CLUB));
+      expect(err.extensions["code"]).toBe(ErrorCode.CLUB_NOT_FOUND);
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    it("refuses an id that is not a UUID", async () => {
+      const err = await errorOf(resolver.moveTeamToClub(TEAM, "not-a-uuid"));
+      expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+    });
+  });
+
+  describe("setTeamCaptain", () => {
+    it("sets a member of the team's club as captain", async () => {
+      const team = stubTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest
+        .spyOn(ClubPlayerMembership, "findOne")
+        .mockResolvedValue({ id: "m" } as ClubPlayerMembership);
+
+      await resolver.setTeamCaptain(TEAM, PLAYER);
+      expect(team.update).toHaveBeenCalledWith({ captainId: PLAYER }, expect.anything());
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses ids that are not UUIDs", async () => {
+      const err = await errorOf(resolver.setTeamCaptain("not-a-uuid", PLAYER));
+      expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+    });
+
+    it("refuses a player who is not a member", async () => {
+      const team = stubTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+
+      const err = await errorOf(resolver.setTeamCaptain(TEAM, PLAYER));
+      expect(err.extensions).toEqual(
+        expect.objectContaining({ code: ErrorCode.BAD_USER_INPUT, field: "playerId" })
+      );
+      expect(team.update).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+  });
+
+  describe("addLocationFromTeam", () => {
+    it("refuses a location of another club", async () => {
+      const team = stubTeam();
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest
+        .spyOn(Location, "findByPk")
+        .mockResolvedValue({ id: LOCATION, clubId: OTHER_CLUB } as Location);
+
+      const err = await errorOf(resolver.addLocationFromTeam(TEAM, LOCATION));
+      expect(err.extensions).toEqual(
+        expect.objectContaining({ code: ErrorCode.BAD_USER_INPUT, field: "locationId" })
+      );
+      expect(team.setPrefferedLocation).not.toHaveBeenCalled();
+    });
+
+    it("links a location of the team's club", async () => {
+      const team = stubTeam();
+      const location = { id: LOCATION, clubId: CLUB_UUID } as Location;
+      jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+      jest.spyOn(Location, "findByPk").mockResolvedValue(location);
+
+      await expect(resolver.addLocationFromTeam(TEAM, LOCATION)).resolves.toBe(team);
+      expect(team.setPrefferedLocation).toHaveBeenCalledWith(location);
+    });
   });
 });

@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.11 — 2026-12-10 — Add "GraphQL: older update inputs still use OmitType"
+  from S4 slice 3 (BAD-469).
 - v1.10 — 2026-12-09 — Add "Authorization: transition to declared policies"
   from S4 slice 1 (BAD-467).
 - v1.9 — 2026-12-04 — Add "Database: indexes of the 2026 index migrations not
@@ -57,6 +59,7 @@ Versions (newest first):
 | [Enrollment validation: cross-request caching deferred](#enrollment-validation-cross-request-caching-deferred)                   | Backend  | `packages/backend-competition/enrollment/src/services/cache/enrollment-validation-cache.service.ts`                                            | ~1–2 days                        | First complaint that repeated `enrollmentValidation(validate: true)` calls are slow across separate GraphQL requests         | open   |
 | [Season module: database instants assume midnight-in-Brussels storage](#season-module-database-instants-assume-midnight-in-brussels-storage) | Backend | `packages/utils/src/lib/season/calendar.ts`, `packages/utils/src/lib/season/season.ts` | M | a service runs without `TZ=Europe/Brussels`, or a feature needs exact membership dates for 2022–2023 data | open |
 | [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
+| [GraphQL: older update inputs still use OmitType](#graphql-older-update-inputs-still-use-omittype) | Backend | `packages/backend-database/src/models/**/*.model.ts` | ~1 hour per input | the next change to such an input or its update mutation | open |
 | [Authorization: transition to declared policies](#authorization-transition-to-declared-policies) | Backend | `apps/api/src/authorization-declarations/allow-list.ts`, `packages/backend-graphql/src/grapqhl.module.ts` | S4 slices 2–11 | BAD-474 empties the allow-list; BAD-477 classifies the plain errors | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
@@ -179,6 +182,14 @@ Versions (newest first):
 - **Why we shipped it**: converting every operation at once would be one unreviewable change; S4 converts them per slice (spec 041). The frontend still shows some messages of plain errors.
 - **Fix**: BAD-474 converts the remaining checks, empties the allow-list, makes a missing marker refuse at runtime and adds a runtime check that every route and mutation has a marker. BAD-477 classifies the plain errors and turns on `hideInternalMessages`.
 - **Status**: open. **Owner**: S4 (BAD-361).
+
+### GraphQL: older update inputs still use OmitType
+
+- **Where**: the `*UpdateInput` classes in `packages/backend-database/src/models/` that are built as `PartialType(OmitType(Model, [...]))`, for example `PlayerUpdateInput`, `EventCompetitionUpdateInput` and `AvailabilityUpdateInput`.
+- **What**: such an input accepts every model field that is not omitted, so a new column becomes writable through the update mutation by accident. Constitution 3.2.0 asks for `PickType` with the editable fields. BAD-469 converted the inputs whose fields could move a record to another club, player or link.
+- **Why we shipped it**: converting all of them at once means checking every frontend form against every input; the scope-changing ones were converted first.
+- **Fix**: convert an input to `PickType` (and check its scope fields in the resolver) the next time it or its mutation changes; add it to `update-inputs.spec.ts`.
+- **Status**: open. **Owner**: S4 (BAD-361), then whoever touches the input.
 
 ## Frontend
 

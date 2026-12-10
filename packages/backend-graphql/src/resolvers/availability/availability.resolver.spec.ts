@@ -123,6 +123,61 @@ describe("AvailabilitysResolver", () => {
       expect(result).toBe(fakeAvail);
     });
 
+    describe("location (BAD-469)", () => {
+      const OTHER_LOCATION = "11111111-2222-4333-8444-555555555555";
+      const storedAvailability = () =>
+        ({
+          locationId: "loc-uuid",
+          location: { clubId: "club-uuid" },
+          toJSON: jest.fn().mockReturnValue({}),
+          update: jest.fn().mockResolvedValue(undefined),
+        }) as unknown as Availability;
+
+      it("refuses a location of another club", async () => {
+        const fakeAvail = storedAvailability();
+        jest.spyOn(Availability, "findByPk").mockResolvedValue(fakeAvail);
+        jest
+          .spyOn(Location, "findByPk")
+          .mockResolvedValue({ id: OTHER_LOCATION, clubId: "other-club" } as Location);
+
+        await expect(
+          resolver.updateAvailability(
+            { id: "a-uuid", locationId: OTHER_LOCATION, exceptions: [] } as never,
+            buildUser(true)
+          )
+        ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "locationId" } });
+        expect(fakeAvail.update).not.toHaveBeenCalled();
+        expect(mockTransaction.rollback).toHaveBeenCalled();
+      });
+
+      it("accepts another location of the same club", async () => {
+        const fakeAvail = storedAvailability();
+        jest.spyOn(Availability, "findByPk").mockResolvedValue(fakeAvail);
+        jest
+          .spyOn(Location, "findByPk")
+          .mockResolvedValue({ id: OTHER_LOCATION, clubId: "club-uuid" } as Location);
+
+        await resolver.updateAvailability(
+          { id: "a-uuid", locationId: OTHER_LOCATION, exceptions: [] } as never,
+          buildUser(true)
+        );
+        expect(fakeAvail.update).toHaveBeenCalled();
+      });
+
+      it("does not look up the stored location sent back unchanged", async () => {
+        const fakeAvail = storedAvailability();
+        jest.spyOn(Availability, "findByPk").mockResolvedValue(fakeAvail);
+        const findLocation = jest.spyOn(Location, "findByPk");
+
+        await resolver.updateAvailability(
+          { id: "a-uuid", locationId: "loc-uuid", exceptions: [] } as never,
+          buildUser(true)
+        );
+        expect(findLocation).not.toHaveBeenCalled();
+        expect(mockTransaction.commit).toHaveBeenCalled();
+      });
+    });
+
     it("rolls back on error", async () => {
       const fakeAvail = {
         location: { clubId: "club-uuid" },

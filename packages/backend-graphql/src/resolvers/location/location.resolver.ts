@@ -1,4 +1,10 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  PolicyContext,
+  User,
+} from "@badman/backend-authorization";
 import {
   Availability,
   Club,
@@ -22,7 +28,8 @@ import {
 } from "@nestjs/graphql";
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID } from "../../utils";
+import { ErrorCode, ListArgs, assertUUID, loadOnce } from "../../utils";
+import { IsUUID } from "@badman/utils";
 
 @ObjectType()
 export class Coordinates {
@@ -127,21 +134,16 @@ export class LocationResolver {
     }
   }
 
+  /** The club a location belongs to stays (BAD-469). */
+  @Authorize(clubClaim("edit:location", clubOfLocation), globalClaim("edit-any:club"))
   @Mutation(() => Location)
-  async updateLocation(
-    @Args("data") updateLocationData: LocationUpdateInput,
-    @User() user: Player
-  ): Promise<Location> {
+  async updateLocation(@Args("data") updateLocationData: LocationUpdateInput): Promise<Location> {
     const transaction = await this._sequelize.transaction();
     try {
       const dbLocation = await Location.findByPk(updateLocationData.id);
 
       if (!dbLocation) {
         throw new NotFoundException(`${Location.name}: ${updateLocationData.id}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to update a location`);
       }
 
       await dbLocation.update(
@@ -197,4 +199,15 @@ export class LocationResolver {
       throw e;
     }
   }
+}
+
+/** The stored club of the location in `args.data.id` (BAD-469). */
+async function clubOfLocation(args: { data?: { id?: string } }, context: PolicyContext<unknown>) {
+  const id = args.data?.id;
+  if (!id || !IsUUID(id)) return undefined;
+  const location = await loadOnce(context.loaded, `Location:${id}`, async () => {
+    const found = await Location.findByPk(id, { attributes: ["id", "clubId"] });
+    return found ? { clubId: found.clubId } : null;
+  });
+  return location?.clubId;
 }
