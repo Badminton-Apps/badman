@@ -1,18 +1,18 @@
+import { Authorize, globalClaim } from "@badman/backend-authorization";
 import { Player, RankingPlace } from "@badman/backend-database";
-import { Controller, Get, Logger, OnModuleDestroy, Query, Res, UseGuards } from "@nestjs/common";
+import { Controller, Get, Logger, OnModuleDestroy, Query, Res } from "@nestjs/common";
 import { FastifyReply } from "fastify";
 import fs, { existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "fs";
 import moment from "moment";
 import { join } from "path";
 import { Op } from "sequelize";
-import { EditRankingGuard } from "../guards";
 import { RankingSystemService } from "../services/system/ranking-system.service";
 
 // Every route here returns a file with player names and member ids.
+@Authorize(globalClaim("edit:ranking"))
 @Controller({
   path: "ranking",
 })
-@UseGuards(EditRankingGuard)
 export class RankingController implements OnModuleDestroy {
   private readonly logger = new Logger(RankingController.name);
   private _resultFolder = join(__dirname, "results");

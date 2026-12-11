@@ -1,10 +1,22 @@
-import { GUARDS_METADATA } from "@nestjs/common/constants";
-import { EditRankingGuard } from "../guards";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { RankingController } from "./ranking.controller";
 
-describe("RankingController", () => {
-  it("guards every export with EditRankingGuard", () => {
-    // The guard sits on the controller, so a route added later is covered too.
-    expect(Reflect.getMetadata(GUARDS_METADATA, RankingController)).toEqual([EditRankingGuard]);
-  });
+describe("RankingController — declared authorization (BAD-483)", () => {
+  it.each(["export", "exportVisual", "exportNotVisual"] as const)(
+    "%s needs edit:ranking",
+    async (method) => {
+      await expect(authorizationOutcome(RankingController, method, { http: true })).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(RankingController, method, { http: true, user: testPlayer([]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(RankingController, method, {
+          http: true,
+          user: testPlayer(["edit:ranking"]),
+        })
+      ).resolves.toBe("allowed");
+    }
+  );
 });
