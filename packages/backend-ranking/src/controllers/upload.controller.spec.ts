@@ -22,19 +22,14 @@ describe("UploadRankingController (BAD-433)", () => {
     }
   );
 
-  it("still previews an upload once the guards let it through", async () => {
+  it("preview keeps only competition players", async () => {
     const module = await Test.createTestingModule({
       controllers: [UploadRankingController],
       providers: [
         { provide: UpdateRankingService, useValue: { processFileUpload: jest.fn() } },
         { provide: ConfigService, useValue: { get: jest.fn() } },
       ],
-    })
-      .overrideGuard(EditRankingGuard)
-      .useValue({ canActivate: () => true })
-      .overrideGuard(UploadGuard)
-      .useValue({ canActivate: () => true })
-      .compile();
+    }).compile();
     const controller = module.get(UploadRankingController);
     const rows = [
       { memberId: "1", role: "Competitiespeler" },
