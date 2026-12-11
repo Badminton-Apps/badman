@@ -10,6 +10,9 @@ export type PlayerFieldViewer = {
   hasAnyPermission?: (permissions: string[]) => Promise<boolean>;
 };
 
+/** Columns whose value is hidden from most callers, so lists may not be filtered or sorted on them. */
+export const PROTECTED_PLAYER_COLUMNS: readonly string[] = ["email", "phone", "birthDate", "sub"];
+
 /** Returned instead of the login id, so clients can still tell a linked profile from an unlinked one. */
 export const HIDDEN_PLAYER_SUB = "hidden";
 

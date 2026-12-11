@@ -156,6 +156,8 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 The `@User()` decorator extracts `request.user`; returns a stub with `hasAnyPermission: () => false` for unauthenticated requests (or `true` in development env).
 
+Protected player fields (`email`, `phone`, `birthDate`, `sub`, `claims`, `roles`, `permissions`, `setting`) are the exception: their rule is field middleware on the `Player` model ([`player-field-visibility.ts`](packages/backend-database/src/player-field-visibility.ts)), so every GraphQL type built from that model follows it. Do not add a `@ResolveField` for one of them without the same middleware, and `ListArgs.toFindOptions` refuses filters and sort orders on those columns.
+
 ### Translation / i18n
 
 - JSON files: `packages/backend-translate/assets/i18n/{en,nl_BE,fr_BE}/all.json`

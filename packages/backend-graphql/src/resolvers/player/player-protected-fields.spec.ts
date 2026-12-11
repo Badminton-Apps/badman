@@ -14,6 +14,7 @@ import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { graphql, GraphQLSchema } from "graphql";
 import { Sequelize } from "sequelize-typescript";
+import { NotificationResolver } from "../notification/notification.resolver";
 import { PlayerAssociationService } from "./player-association.service";
 import { PlayersResolver } from "./player.resolver";
 
@@ -92,6 +93,7 @@ describe("protected player fields", () => {
       providers: [
         PlayersResolver,
         PlayerShapesResolver,
+        NotificationResolver,
         { provide: Sequelize, useValue: {} },
         { provide: PointsService, useValue: {} },
         { provide: RankingSystemService, useValue: {} },
@@ -159,7 +161,11 @@ describe("protected player fields", () => {
       async (permission) => {
         const { row } = await run(query, viewer(ADMIN_ID, [permission]));
 
-        expect(row).toMatchObject({ email: "jan@example.com", phone: "0470 00 00 00" });
+        expect(row).toMatchObject({
+          email: "jan@example.com",
+          phone: "0470 00 00 00",
+          birthDate: BIRTH_DATE.toISOString(),
+        });
       }
     );
 
@@ -232,6 +238,12 @@ describe("protected player fields", () => {
 
       expect(row["notifications"]).toEqual([{ id: "mine" }]);
     });
+  });
+
+  it("answers a notification the caller may not read with null, not with an error", async () => {
+    const data = await run(`{ row: notification(id: "${OTHER_ID}") { id } }`, undefined);
+
+    expect(data["row"]).toBeNull();
   });
 
   describe("rights, roles and settings of a player", () => {
