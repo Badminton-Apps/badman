@@ -9,7 +9,7 @@ import { Reflector } from "@nestjs/core";
 import { GqlContextType, GqlExecutionContext } from "@nestjs/graphql";
 import { POLICY_META_KEY, PolicyMeta } from "../decorators/authorize.decorator";
 import { PolicyContext, PolicyUser } from "../policies";
-import { loginSub } from "../utils/login-sub";
+import { AUTH_PAYLOAD_KEY, loginSub } from "../utils/login-sub";
 
 /**
  * Request property holding the caches that scope loaders fill, one per
@@ -21,7 +21,8 @@ export const POLICY_CACHE_KEY = "badmanPolicyCache";
 
 /**
  * Enforces the authorization marker of an operation. Runs after `PermGuard`,
- * which validates the token and puts the linked player on the request.
+ * which validates the token, puts its payload on the request and, when the
+ * login has a player, that player as `request.user`.
  *
  * - No marker: passes, so existing operations keep their inline checks until
  *   they are converted (the declaration test lists them).
@@ -49,7 +50,7 @@ export class PolicyGuard implements CanActivate {
 
     const request = requestOf(context);
     if (meta.kind === "authenticated") {
-      if (!loginSub(request["user"])) {
+      if (!loginSub(request[AUTH_PAYLOAD_KEY])) {
         throw new UnauthorizedException("You need to log in for this");
       }
       return true;

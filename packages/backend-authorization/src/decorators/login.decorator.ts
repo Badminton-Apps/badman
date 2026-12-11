@@ -1,6 +1,6 @@
 import { Player } from "@badman/backend-database";
 import { createParamDecorator, ExecutionContext } from "@nestjs/common";
-import { getRequest, loginSub } from "../utils";
+import { AUTH_PAYLOAD_KEY, getRequest, loginSub } from "../utils";
 
 /** The caller's login, for operations marked `@Authenticated()`. */
 export interface CurrentLogin {
@@ -14,16 +14,17 @@ export interface CurrentLogin {
 
 export function currentLoginOf(request: {
   user?: unknown;
+  [AUTH_PAYLOAD_KEY]?: unknown;
   headers?: Record<string, unknown>;
 }): CurrentLogin | undefined {
-  const sub = loginSub(request?.user);
+  const sub = loginSub(request?.[AUTH_PAYLOAD_KEY]);
   const header = request?.headers?.["authorization"];
   const [type, accessToken] = typeof header === "string" ? header.split(" ") : [];
   if (!sub || type !== "Bearer" || !accessToken) {
     return undefined;
   }
-  const user = request.user as Partial<Player>;
-  return { sub, accessToken, player: user.id ? (user as Player) : undefined };
+  const user = request.user as Partial<Player> | undefined;
+  return { sub, accessToken, player: user?.id ? (user as Player) : undefined };
 }
 
 /**

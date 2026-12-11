@@ -2,12 +2,18 @@ import { ExecutionContext, ForbiddenException, Type, UnauthorizedException } fro
 import { Reflector } from "@nestjs/core";
 import { POLICY_META_KEY } from "../decorators/authorize.decorator";
 import { PolicyGuard } from "../guards/policy.guard";
+import { AUTH_PAYLOAD_KEY, loginSub } from "../utils/login-sub";
 
 export type AuthorizationOutcome = "allowed" | "UNAUTHENTICATED" | "PERMISSION_DENIED";
 
 export interface AuthorizationCall {
-  /** The request user; leave out for an anonymous caller. */
+  /** The request user (a player); leave out for an anonymous caller. */
   user?: unknown;
+  /**
+   * Auth0 subject of a valid token whose login has no player. A `user` with a
+   * `sub` gets its own payload, as `PermGuard` sets both.
+   */
+  login?: string;
   /** GraphQL args, or for REST `{ params, query, body }`. */
   args?: unknown;
   /** Check a REST handler instead of a GraphQL resolver. */
@@ -34,14 +40,15 @@ export function testPlayer(permissions: string[], id = "test-player") {
 export async function authorizationOutcome<T>(
   target: Type<T>,
   method: keyof T & string,
-  { user, args = {}, http = false }: AuthorizationCall
+  { user, login, args = {}, http = false }: AuthorizationCall
 ): Promise<AuthorizationOutcome> {
   const handler = target.prototype[method];
   const reflector = new Reflector();
   if (!reflector.getAllAndOverride(POLICY_META_KEY, [handler, target])) {
     throw new Error(`${target.name}.${method} has no authorization marker`);
   }
-  const request: Record<string, unknown> = { user };
+  const sub = login ?? loginSub(user);
+  const request: Record<string, unknown> = { user, [AUTH_PAYLOAD_KEY]: sub ? { sub } : undefined };
   if (http) {
     const rest = args as { params?: unknown; query?: unknown; body?: unknown };
     Object.assign(request, { params: rest.params ?? {}, query: rest.query ?? {}, body: rest.body });

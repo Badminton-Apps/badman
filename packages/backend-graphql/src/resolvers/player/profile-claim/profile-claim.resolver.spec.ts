@@ -14,7 +14,7 @@ describe("ProfileClaimResolver authorization", () => {
 
     it("lets a login without a profile in", async () => {
       await expect(
-        authorizationOutcome(ProfileClaimResolver, "claimAccount", { user: { sub: "auth0|new" } })
+        authorizationOutcome(ProfileClaimResolver, "claimAccount", { login: "auth0|new" })
       ).resolves.toBe("allowed");
     });
   });
@@ -22,9 +22,7 @@ describe("ProfileClaimResolver authorization", () => {
   describe("profileClaimRequests", () => {
     it("needs a linked player", async () => {
       await expect(
-        authorizationOutcome(ProfileClaimResolver, "profileClaimRequests", {
-          user: { sub: "auth0|new" },
-        })
+        authorizationOutcome(ProfileClaimResolver, "profileClaimRequests", { login: "auth0|new" })
       ).resolves.toBe("UNAUTHENTICATED");
       await expect(
         authorizationOutcome(ProfileClaimResolver, "profileClaimRequests", { user: testPlayer([]) })
