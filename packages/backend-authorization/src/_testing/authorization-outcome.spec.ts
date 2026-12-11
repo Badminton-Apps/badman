@@ -1,4 +1,4 @@
-import { Authorize, Public } from "../decorators/authorize.decorator";
+import { Authenticated, Authorize, Public } from "../decorators/authorize.decorator";
 import { globalClaim } from "../policies";
 import { authorizationOutcome, testPlayer } from "./authorization-outcome";
 
@@ -10,6 +10,11 @@ class FaqLikeResolver {
 
   @Public()
   read() {
+    return true;
+  }
+
+  @Authenticated()
+  claim() {
     return true;
   }
 
@@ -42,6 +47,18 @@ describe("authorizationOutcome", () => {
     await expect(
       authorizationOutcome(FaqLikeResolver, "create", { user: testPlayer(["add:faq"]) })
     ).resolves.toBe("allowed");
+  });
+
+  it("models a login without a player through `login` (BAD-471)", async () => {
+    await expect(
+      authorizationOutcome(FaqLikeResolver, "claim", { login: "auth0|new" })
+    ).resolves.toBe("allowed");
+    await expect(authorizationOutcome(FaqLikeResolver, "claim", {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(FaqLikeResolver, "create", { login: "auth0|new" })
+    ).resolves.toBe("UNAUTHENTICATED");
   });
 
   it("reports allowed for a public operation", async () => {

@@ -10,7 +10,12 @@ import {
   Team,
 } from "@badman/backend-database";
 import { SecurityType } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import {
+  ForbiddenException,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { Authorize, globalClaim, User } from "@badman/backend-authorization";
@@ -63,6 +68,7 @@ export class RoleResolver {
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
+    await assertLockedRoleEditable(user, dbRole);
     const { claims, ...fields } = updateRoleData;
     const changes: Partial<Pick<Role, "name" | "description" | "locked">> = {};
     if (fields.name !== undefined) changes.name = fields.name;
@@ -150,6 +156,7 @@ export class RoleResolver {
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
+    await assertLockedRoleEditable(user, dbRole);
     const transaction = await this._sequelize.transaction();
     try {
       await dbRole.destroy({ transaction });
@@ -172,6 +179,9 @@ export class RoleResolver {
       ]))
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this club`);
+    }
+    if (createRoleData.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+      throw badUserInput("Creating a locked role needs edit:claims", "locked");
     }
 
     const transaction = await this._sequelize.transaction();
@@ -325,6 +335,22 @@ export class RoleResolver {
         throw new NotFoundException(`${Player.name}: ${playerId}`);
       }
 
+      if (dbRole.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+        // Lock the role row, so two removals at once cannot both see two members.
+        const lockedRole = await Role.findByPk(roleId, {
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+        if (!lockedRole || !(await lockedRole.hasPlayer(dbPlayer, { transaction }))) {
+          // Not a member (any more): nothing to remove.
+          await transaction.commit();
+          return true;
+        }
+        if ((await lockedRole.countPlayer({ transaction })) <= 1) {
+          throw badUserInput("A locked role keeps at least one member", "playerId");
+        }
+      }
+
       await dbRole.removePlayer(dbPlayer, {
         transaction,
       });
@@ -349,6 +375,16 @@ const LINK_TARGETS: Partial<
   [SecurityType.COMPETITION]: EventCompetition,
   [SecurityType.TOURNAMENT]: EventTournament,
 };
+
+/**
+ * A locked role is a predefined system role: only claim admins (`edit:claims`)
+ * change or delete it (BAD-471). Club admins may still add and remove members.
+ */
+async function assertLockedRoleEditable(user: Player, role: Role) {
+  if (role.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+    throw new ForbiddenException("This role is locked; only claim admins can change it");
+  }
+}
 
 function badUserInput(message: string, field: string) {
   return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });

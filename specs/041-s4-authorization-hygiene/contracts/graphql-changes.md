@@ -15,6 +15,8 @@ Changes land per ticket on `feat/refactor`, so each one comes with a frontend ti
 | `BAD_USER_INPUT` | Input refused, including scope fields a caller may not change and filters on protected fields | `{ field?: string }` |
 | `INTERNAL_ERROR` | Unexpected failure | `{ requestId: string }` |
 
+When Auth0's signing keys cannot be fetched, a request with a token gets `INTERNAL_ERROR` (HTTP 503 on REST), not `UNAUTHENTICATED`, so clients do not log the user out for a problem on our side.
+
 **Frontend:** today `UNAUTHENTICATED` sometimes means "not allowed". After US4 it always means "log in again", and `PERMISSION_DENIED` means "not allowed". The workaround in `lib/apollo/auth-error.ts` can go.
 
 ## Protected player fields
@@ -84,7 +86,15 @@ Update inputs list the fields an update may change (BAD-469). A field that the f
   - `setTeamCaptain(teamId, playerId): Team`: club admin of the team's club or `edit-any:club`, and the player must be a member as above;
   - `confirmClubPlayerMembership(id): Boolean`: `change:transfer`;
   - `relinkRole(roleId, linkId): Role`: `edit:claims`; the link type stays, and `linkId` must be an existing entity of that type.
-- **Create inputs** are unchanged.
+- **Create inputs** are unchanged, except that `createRole` with `locked: true` needs `edit:claims` (`BAD_USER_INPUT`, `field: "locked"`).
+
+## Locked roles
+
+A locked role is a predefined system role (BAD-471).
+
+- `updateRole` and `deleteRole` on a locked role need `edit:claims`; other callers get `PERMISSION_DENIED`.
+- `addPlayerToRole` works as before.
+- `removePlayerFromRole` may not remove the last member of a locked role unless the caller holds `edit:claims`: `BAD_USER_INPUT`, `field: "playerId"`. Removing a player who is not a member does nothing and returns `true`.
 
 ## Soft delete and restore
 

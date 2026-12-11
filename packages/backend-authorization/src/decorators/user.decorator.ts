@@ -1,33 +1,39 @@
 import { Player } from "@badman/backend-database";
 import { createParamDecorator, ExecutionContext } from "@nestjs/common";
-import { env } from "process";
 import { getRequest } from "../utils";
-export const User = createParamDecorator(async (data: unknown, context: ExecutionContext) => {
-  const request = getRequest(context);
-  const user = request["user"];
 
-  // If we have a user in the request with both sub and id, return it (this is a full Player object)
-  if (user?.sub && user?.id) {
-    return user;
+/**
+ * The caller without a player: no token, or a login that is not linked to a
+ * player. Fails every permission check in every environment (BAD-471);
+ * developers get rights locally through the admin seeder, not a bypass.
+ */
+export class AnonymousUser {
+  readonly id = undefined;
+
+  async hasAnyPermission(_required: string[]): Promise<false> {
+    return false;
   }
 
-  // If we don't have a user in the request, set the permissions to return false;
-  return {
-    hasAnyPermission: () => env["NODE_ENV"] === "development" || false,
-    hasAllPermissions: () => env["NODE_ENV"] === "development" || false,
-    toJSON: () => ({}),
-    ...user,
-  };
-});
+  async hasAllPermission(_required: string[]): Promise<false> {
+    return false;
+  }
 
-export interface LoggedInUser extends Player {
-  context: {
-    iss: string;
-    sub: string;
-    aud: string[];
-    iat: number;
-    exp: number;
-    azp: string;
-    scope: string;
-  };
+  toJSON() {
+    return {};
+  }
 }
+
+/** The player `PermGuard` put on the request, or an `AnonymousUser`. */
+export function currentUserOf(request: { user?: unknown }): Player | AnonymousUser {
+  const user = request?.user as Partial<Player> | undefined;
+  return user?.id ? (user as Player) : new AnonymousUser();
+}
+
+/**
+ * Injects the caller. Typed as `Player` in the existing resolvers; without a
+ * player it is an `AnonymousUser`, so check `user.id` before using Player-only
+ * members.
+ */
+export const User = createParamDecorator((_data: unknown, context: ExecutionContext) =>
+  currentUserOf(getRequest(context))
+);

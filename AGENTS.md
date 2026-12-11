@@ -146,7 +146,7 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 ### Auth Flow
 
-`PermGuard` (global) validates JWT via Auth0 JWKS (RS256) and puts the linked player on the request (or the token payload when no player is linked); it only throws on _invalid_ tokens, and skips handlers marked `@AllowAnonymous()`. `PolicyGuard` (global, after `PermGuard`) then enforces the operation's marker from `@badman/backend-authorization` (Constitution Principle III, contract [`specs/041-s4-authorization-hygiene/contracts/authorization.md`](specs/041-s4-authorization-hygiene/contracts/authorization.md)):
+`PermGuard` (global) validates JWT via Auth0 JWKS (RS256), using the signing key the token's `kid` names. It puts the token payload on `request.authPayload` and the linked player, when there is one, on `request.user`; a login without a player is never on `request.user`. It only throws on _invalid_ tokens, and skips handlers marked `@AllowAnonymous()`. `PolicyGuard` (global, after `PermGuard`) then enforces the operation's marker from `@badman/backend-authorization` (Constitution Principle III, contract [`specs/041-s4-authorization-hygiene/contracts/authorization.md`](specs/041-s4-authorization-hygiene/contracts/authorization.md)):
 
 - `@Public()`: anyone. `@Authenticated()`: a valid login, linked to a player or not (only for the profile claim). `@LoggedIn()`: a caller linked to a player. `@Authorize(a, b, …)`: a linked player for whom at least one policy passes. A method marker replaces a class marker. Never combine `@AllowAnonymous()` with `@Authenticated`/`@LoggedIn`/`@Authorize` (no player is ever set; the declaration test fails).
 - Scope loaders derive the scope from the entity being changed, never from a scope field in the client's input; see the contract.
@@ -154,7 +154,7 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 - Anonymous → `UNAUTHENTICATED`; refused → `PERMISSION_DENIED` (with `extensions.policies`). Every mutation and REST route must carry a marker: [`apps/api/src/authorization-declarations/declarations.spec.ts`](apps/api/src/authorization-declarations/declarations.spec.ts) fails otherwise. Operations from before BAD-467 are on its allow-list until converted; never add new ones. Queries stay public without a marker unless they return non-public data.
 - Errors reach GraphQL clients through `createFormatError` ([`format-error.ts`](packages/backend-graphql/src/utils/format-error.ts)): HTTP exceptions get the registry code for their status (401 `UNAUTHENTICATED`, 403 `PERMISSION_DENIED`, 404 `NOT_FOUND`, other 4xx `BAD_USER_INPUT`), codes set by the thrower are kept, anything else becomes `INTERNAL_ERROR` and is logged there (once). REST routes get the same codes as `{ statusCode, code, message }` from the API's [`ApiExceptionFilter`](apps/api/src/app/filters/api-exception.filter.ts).
 
-The `@User()` decorator extracts `request.user`; returns a stub with `hasAnyPermission: () => false` for unauthenticated requests (or `true` in development env).
+The `@User()` decorator returns `request.user`, or an `AnonymousUser` (no `id`) that fails every permission check in every environment. There is no development bypass: get rights locally by logging in as the player `npm run seed:admin` creates. `@Login()` gives the login itself (`sub`, token) for `@Authenticated()` operations. Locked roles (`Role.locked`) are only changed or deleted by `edit:claims` holders; club admins may add and remove members but not the last one.
 
 ### Translation / i18n
 
