@@ -27,7 +27,7 @@ export class NotificationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
-  @Query(() => Notification)
+  @Query(() => Notification, { nullable: true })
   async notification(
     @User() user: Player,
     @Args("id", { type: () => ID }) id: string

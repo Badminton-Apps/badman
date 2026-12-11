@@ -67,6 +67,49 @@ describe("RoleResolver", () => {
     });
   });
 
+  describe("players (field)", () => {
+    const members = [{ id: "member-1" }] as unknown as Player[];
+
+    const viewerWith = (permissions: string[]) =>
+      ({
+        id: "user-uuid",
+        hasAnyPermission: jest.fn(async (required: string[]) =>
+          required.some((permission) => permissions.includes(permission))
+        ),
+      }) as unknown as Player;
+
+    const roleOf = (linkType: string) =>
+      ({
+        ...fakeRole,
+        linkId: "link-uuid",
+        linkType,
+        getPlayers: jest.fn().mockResolvedValue(members),
+      }) as unknown as Role;
+
+    it.each([
+      ["an anonymous caller", []],
+      ["another player", ["other-club_edit:club", "other-club_edit:role"]],
+      ["a competition admin on a club role", ["edit:competition"]],
+    ])("are empty for %s, without reading them", async (_who, permissions) => {
+      const role = roleOf("club");
+
+      expect(await resolver.players(viewerWith(permissions), role, {} as any)).toEqual([]);
+      expect(role.getPlayers).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["club", "edit:claims"],
+      ["club", "link-uuid_edit:role"],
+      ["club", "link-uuid_edit:club"],
+      ["club", "edit-any:club"],
+      ["competition", "edit:competition"],
+    ])("of a %s role are returned to a holder of %s", async (linkType, permission) => {
+      expect(await resolver.players(viewerWith([permission]), roleOf(linkType), {} as any)).toBe(
+        members
+      );
+    });
+  });
+
   describe("updateRole (mutation)", () => {
     it("throws NotFoundException when role not found", async () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(null);

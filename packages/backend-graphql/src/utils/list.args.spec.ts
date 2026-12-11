@@ -1,3 +1,6 @@
+import { GraphQLError } from "graphql";
+import { Op } from "sequelize";
+import { ErrorCode } from "./error-codes";
 import { ListArgs } from "./list.args";
 
 describe("ListArgs.isEmpty (BAD-415)", () => {
@@ -17,5 +20,63 @@ describe("ListArgs.isEmpty (BAD-415)", () => {
     ["an order", { order: [{ field: "date", direction: "ASC" }] }],
   ])("is false for %s", (_label, args) => {
     expect(ListArgs.isEmpty(args as ListArgs)).toBe(false);
+  });
+});
+
+const listArgs = (args: Partial<ListArgs>) => Object.assign(new ListArgs(), args);
+
+const refusal = (args: Partial<ListArgs>): GraphQLError => {
+  try {
+    ListArgs.toFindOptions(listArgs(args));
+  } catch (error) {
+    return error as GraphQLError;
+  }
+  throw new Error("expected the list arguments to be refused");
+};
+
+describe("ListArgs.toFindOptions", () => {
+  it("passes a filter and a sort order on open columns through", () => {
+    const options = ListArgs.toFindOptions(
+      listArgs({
+        take: 10,
+        where: { $or: [{ firstName: { $iLike: "%jan%" } }, { memberId: "123" }] },
+        order: [{ field: "lastName", direction: "ASC" }],
+      })
+    );
+
+    expect(options).toMatchObject({
+      limit: 10,
+      where: { [Op.or]: [{ firstName: { [Op.iLike]: "%jan%" } }, { memberId: "123" }] },
+      order: [["lastName", "ASC"]],
+    });
+  });
+
+  it.each([
+    ["a direct filter", { email: "jan@example.com" }, "email"],
+    ["a range", { birthDate: { $gte: "2010-01-01" } }, "birthDate"],
+    ["a filter inside $or", { $or: [{ firstName: "Jan" }, { phone: "0470" }] }, "phone"],
+    ["a filter inside $and and $not", { $and: [{ $not: { sub: null } }] }, "sub"],
+    ["a joined column", { "$Player.email$": "jan@example.com" }, "email"],
+    ["a column comparison", { firstName: { $eq: { $col: "Player.birthDate" } } }, "birthDate"],
+  ])("refuses %s on a protected column", (_what, where, field) => {
+    const error = refusal({ where });
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect(error.extensions).toEqual({ code: ErrorCode.BAD_USER_INPUT, field });
+  });
+
+  it.each(["email", "phone", "birthDate", "sub", "Player.birthDate"])(
+    "refuses a sort order on %s",
+    (field) => {
+      const error = refusal({ order: [{ field, direction: "ASC" }] });
+
+      expect(error.extensions?.["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+    }
+  );
+
+  it("does not mistake a value for a column", () => {
+    expect(() =>
+      ListArgs.toFindOptions(listArgs({ where: { firstName: "email", lastName: ["phone"] } }))
+    ).not.toThrow();
   });
 });
