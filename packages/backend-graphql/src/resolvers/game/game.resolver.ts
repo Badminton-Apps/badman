@@ -24,6 +24,11 @@ import { Op } from "sequelize";
 import { GraphQLError } from "graphql";
 import { ErrorCode, ListArgs } from "../../utils";
 import { assertResultEditWindowOpen } from "../event/competition/result-edit-window";
+import {
+  canSeeSide,
+  filtersOnGamePlayers,
+  getGameLineupAccess,
+} from "../event/competition/lineup-visibility";
 import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
 
 import { Sequelize } from "sequelize-typescript";
@@ -49,8 +54,9 @@ export class GamesResolver {
   }
 
   @Query(() => [Game])
-  async games(@Args() listArgs: ListArgs): Promise<Game[]> {
-    return Game.findAll({
+  async games(@User() user: Player, @Args() listArgs: ListArgs): Promise<Game[]> {
+    const options = ListArgs.toFindOptions(listArgs);
+    const games = await Game.findAll({
       subQuery: false,
       include: [
         {
@@ -62,8 +68,26 @@ export class GamesResolver {
           as: "players",
         },
       ],
-      ...ListArgs.toFindOptions(listArgs),
+      ...options,
     });
+    if (!filtersOnGamePlayers(options.where, "players")) {
+      return games;
+    }
+
+    // A filter on players must not find a game through a line-up the caller may not see.
+    const visible = await Promise.all(
+      games.map(async (game) => {
+        const access = await getGameLineupAccess(user, game);
+        return (game.players ?? []).every((player) =>
+          canSeeSide(
+            access,
+            (player as Player & { GamePlayerMembership?: GamePlayerMembership })
+              .GamePlayerMembership?.team
+          )
+        );
+      })
+    );
+    return games.filter((_, index) => visible[index]);
   }
 
   @ResolveField(() => [RankingPoint])
@@ -101,9 +125,20 @@ export class GamesResolver {
   }
 
   @ResolveField(() => [GamePlayerMembershipType])
-  async players(@Parent() game: Game): Promise<(Player & GamePlayerMembership)[]> {
+  async players(
+    @User() user: Player,
+    @Parent() game: Game
+  ): Promise<(Player & GamePlayerMembership)[]> {
+    // Until a game has a result its players are the teams' line-up: only for who may see it.
+    const access = await getGameLineupAccess(user, game);
+    if (!access.home && !access.away) {
+      return [];
+    }
+
     // Batched per request (BAD-415); the same rows game.getPlayers() returned.
-    const players = await this.encounterLoader.gamePlayers(game.id);
+    const players = (await this.encounterLoader.gamePlayers(game.id)).filter(({ membership }) =>
+      canSeeSide(access, membership.team)
+    );
 
     // check if any single, double or mixed is null
     const hasNull = players.some(

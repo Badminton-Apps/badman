@@ -2,6 +2,7 @@
 
 <!--
 Versions (newest first):
+- v1.12 — 2026-12-11 — Add "Line-up visibility: lists are filtered after paging" (BAD-485).
 - v1.11 — 2026-12-10 — Add "GraphQL: older update inputs still use OmitType"
   from S4 slice 3 (BAD-469).
 - v1.10 — 2026-12-09 — Add "Authorization: transition to declared policies"
@@ -61,6 +62,7 @@ Versions (newest first):
 | [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
 | [GraphQL: older update inputs still use OmitType](#graphql-older-update-inputs-still-use-omittype) | Backend | `packages/backend-database/src/models/**/*.model.ts` | ~1 hour per input | the next change to such an input or its update mutation | open |
 | [Authorization: transition to declared policies](#authorization-transition-to-declared-policies) | Backend | `apps/api/src/authorization-declarations/allow-list.ts`, `packages/backend-graphql/src/grapqhl.module.ts` | S4 slices 2–11 | BAD-474 empties the allow-list; BAD-477 classifies the plain errors | open |
+| [Line-up visibility: lists are filtered after paging](#line-up-visibility-lists-are-filtered-after-paging) | Backend | `packages/backend-graphql/src/resolvers/player/player.resolver.ts`, `packages/backend-graphql/src/resolvers/game/game.resolver.ts` | ~1 day | A client pages through `Player.games` or `games` and relies on full pages | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -190,6 +192,14 @@ Versions (newest first):
 - **Why we shipped it**: converting all of them at once means checking every frontend form against every input; the scope-changing ones were converted first.
 - **Fix**: convert an input to `PickType` (and check its scope fields in the resolver) the next time it or its mutation changes; add it to `update-inputs.spec.ts`.
 - **Status**: open. **Owner**: S4 (BAD-361), then whoever touches the input.
+
+### Line-up visibility: lists are filtered after paging
+
+- **Where**: `Player.games` in `packages/backend-graphql/src/resolvers/player/player.resolver.ts` and the `games` query in `packages/backend-graphql/src/resolvers/game/game.resolver.ts`. Rule: [`docs/lineup-visibility-rules.md`](lineup-visibility-rules.md).
+- **What**: games without a result that the caller may not see are removed after the database applied `take` / `skip`. A page can hold fewer rows than `take`, and the next page does not make up for them.
+- **Why we shipped it**: fix for BAD-485. Who may see a line-up depends on the caller and the encounter, which the list query does not join. No current client pages through unplayed games.
+- **Fix**: move the condition into the query (played games, plus the encounters the caller has access to), or give these lists a count that matches.
+- **Status**: open. **Owner**: unowned.
 
 ## Frontend
 
