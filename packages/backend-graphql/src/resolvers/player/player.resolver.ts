@@ -175,7 +175,7 @@ export class PlayersResolver {
     return user.getNotifications(ListArgs.toFindOptions(listArgs));
   }
 
-  @ResolveField(() => [Claim], { nullable: true, middleware: [playerAccountField] })
+  @ResolveField(() => [String], { nullable: true, middleware: [playerAccountField] })
   async permissions(@Parent() player: Player): Promise<string[]> {
     return player.getPermissions();
   }

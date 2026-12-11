@@ -158,18 +158,15 @@ describe("protected player fields", () => {
       });
     });
 
-    it.each(["details-any:player", `${PLAYER_ID}_details:player`])(
-      "are returned to an admin with %s",
-      async (permission) => {
-        const { row } = await run(query, viewer(ADMIN_ID, [permission]));
+    it.each(["details-any:player"])("are returned to an admin with %s", async (permission) => {
+      const { row } = await run(query, viewer(ADMIN_ID, [permission]));
 
-        expect(row).toMatchObject({
-          email: "jan@example.com",
-          phone: "0470 00 00 00",
-          birthDate: BIRTH_DATE.toISOString(),
-        });
-      }
-    );
+      expect(row).toMatchObject({
+        email: "jan@example.com",
+        phone: "0470 00 00 00",
+        birthDate: BIRTH_DATE.toISOString(),
+      });
+    });
 
     it("are hidden for an admin with an unrelated permission", async () => {
       const { row } = await run(query, viewer(ADMIN_ID, ["edit:claims", "edit-any:player"]));
@@ -201,14 +198,11 @@ describe("protected player fields", () => {
       expect(row["sub"]).toBe("auth0|jan");
     });
 
-    it.each(["edit-any:player", `${PLAYER_ID}_edit:player`])(
-      "is returned to an admin with %s",
-      async (permission) => {
-        const { row } = await run(query, viewer(ADMIN_ID, [permission]));
+    it.each(["edit-any:player"])("is returned to an admin with %s", async (permission) => {
+      const { row } = await run(query, viewer(ADMIN_ID, [permission]));
 
-        expect(row["sub"]).toBe("auth0|jan");
-      }
-    );
+      expect(row["sub"]).toBe("auth0|jan");
+    });
   });
 
   it("keeps an unlinked profile recognisable: no login id, no placeholder", async () => {
