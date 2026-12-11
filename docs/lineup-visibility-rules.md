@@ -1,0 +1,36 @@
+# Line-up visibility rules
+
+Who may see a team's line-up for a competition encounter, and from when.
+
+**Status: proposed.** Badminton Vlaanderen has not confirmed this rule yet (BAD-485). No regulation text is quoted here because none has been identified.
+
+## Rule
+
+- A game with a result is public, like every other result.
+- Until then a team's line-up is visible to:
+  - that team: its captain, the temporary captain for the encounter, its players, and anyone in the saved line-up (a player on loan, the captain of the day);
+  - the team admins of its club (`{clubId}_edit:team`, `{clubId}_enter:results`);
+  - global admins (`change-any:encounter`, `edit-any:club`);
+  - the encounter's game leader.
+- From the planned start of the encounter (`EncounterCompetition.date`) the opposing team sees it too.
+- A caller without a player profile never sees a line-up that has not been played.
+- An encounter without a date never reaches the planned start, so the opposing team does not see the line-up until the games have a result.
+
+## Where it lives
+
+One file holds the rule: [`lineup-visibility.ts`](../packages/backend-graphql/src/resolvers/event/competition/lineup-visibility.ts). `resolveLineupAccess` decides who, `lineupRevealAt` decides from when. Change the rule there and nowhere else.
+
+## What a caller gets
+
+Queries never fail because of this rule; the hidden part comes back empty.
+
+| Field or query | Caller may not see the line-up |
+| --- | --- |
+| `EncounterCompetition.assemblies` | Without login: empty list. Logged in: per hidden team only `id`, `teamId`, `isComplete`, `createdAt`, `updatedAt` |
+| `Game.players` | Only the players of the sides the caller may see; the game itself is still returned |
+| `EncounterCompetition.isPlayerPlayed` | `false` while the player is only in a game without a result |
+| `Player.games` | Games without a result are left out, except for the player themself |
+| `games` with a filter on players | Games without a result are left out |
+| `encounterCompetitions` with a filter on game players | The filter matches played games only, for every caller |
+
+A new read path that returns the players of a game, or filters on them, must go through the same file.
