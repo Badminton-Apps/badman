@@ -319,6 +319,7 @@ Long-form internal docs live under [`docs/`](docs/). Skim the relevant ones befo
 - [`docs/settings-api-guide.md`](docs/settings-api-guide.md), [`docs/enrollment-settings-frontend.md`](docs/enrollment-settings-frontend.md) — enrollment-settings API + FE guidance.
 - [`docs/enter-scores-local-browser.md`](docs/enter-scores-local-browser.md) — local-dev workflow for scoring.
 - [`docs/result-entry-rules.md`](docs/result-entry-rules.md) — who may enter and correct results (C320 art. 62, 36h window), and the `RESULT_EDIT_WINDOW_CLOSED` error contract.
+- [`docs/lineup-visibility-rules.md`](docs/lineup-visibility-rules.md) — who may see a team's line-up before it is played, and from when (proposed rule, BAD-485). Read before adding a read path that returns or filters on the players of a game.
 - [`docs/season-dates.md`](docs/season-dates.md) — the season and ranking dates Badman uses (competition period, halves, 10 June enrollment ranking, May line-up ranking, 1 July), with the regulation article or Badminton Vlaanderen answer behind each.
 - [`docs/guides/`](docs/guides/), [`docs/estimates/`](docs/estimates/) — assorted how-to guides and feature estimates.
 

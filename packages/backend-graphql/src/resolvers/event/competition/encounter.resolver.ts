@@ -37,6 +37,12 @@ import {
 } from "./encounter-filters";
 import { GraphQLError } from "graphql";
 import { assertGameLeaderWindowOpen, assertResultEditWindowOpen } from "./result-edit-window";
+import {
+  canSeeSide,
+  getLineupAccess,
+  isGamePlayed,
+  restrictPlayerFilterToPlayedGames,
+} from "./lineup-visibility";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
@@ -293,18 +299,23 @@ export class EncounterCompetitionResolver {
       // its games and players (S2 research C3). The player calendar's
       // "$games.players.id$" filter becomes an id subquery, so it needs no join
       // either (BAD-414).
+      // The players of a game without a result are a line-up: a filter may not
+      // search them, in the subquery or in the join.
       const findOptions = ListArgs.toFindOptions(listArgs);
       const rewritten = gamePlayerFilterAsSubquery(findOptions.where, (playerIds) =>
         literal(
           `(SELECT "g"."linkId" FROM event."Games" AS "g"
             JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
             WHERE "g"."linkType" = ${this._sequelize.escape(GameLinkType.COMPETITION)}
+              AND "g"."winner" IS NOT NULL AND "g"."winner" <> 0
               AND "gpm"."playerId" IN (${playerIds.map((id) => this._sequelize.escape(id)).join(", ")}))`
         )
       );
       // All or nothing: if another games condition is left, keep the original
       // filter so both conditions still apply to the same joined game.
-      const where = referencesGames(rewritten) ? findOptions.where : rewritten;
+      const where = referencesGames(rewritten)
+        ? restrictPlayerFilterToPlayedGames(findOptions.where, "games.players", "games.winner")
+        : rewritten;
       const filtersOnGames = referencesGames(where) || orderReferencesGames(listArgs.order);
       const result = await EncounterCompetition.findAndCountAll({
         include: [
@@ -411,10 +422,58 @@ export class EncounterCompetitionResolver {
     if (!user?.id) {
       return [];
     }
-    if (ListArgs.isEmpty(listArgs)) {
-      return this.encounterLoader.assemblies(encounter.id);
+    const options = ListArgs.toFindOptions(listArgs);
+    const assemblies = ListArgs.isEmpty(listArgs)
+      ? await this.encounterLoader.assemblies(encounter.id)
+      : await encounter.getAssemblies(options);
+
+    const access = await getLineupAccess(user, encounter);
+    if (access.home && access.away) {
+      return assemblies;
     }
-    return encounter.getAssemblies(ListArgs.toFindOptions(listArgs));
+
+    // A team whose line-up the caller may not see yet still reports that a line-up was saved
+    // and whether it is complete, without its content. The caller's filter is only applied to
+    // those rows on the columns that stay visible, so it cannot be used to probe the content.
+    const hiddenTeamIds = [
+      access.home ? null : encounter.homeTeamId,
+      access.away ? null : encounter.awayTeamId,
+    ].filter((id): id is string => !!id);
+    const visible = assemblies.filter(
+      (assembly) => !assembly.teamId || !hiddenTeamIds.includes(assembly.teamId)
+    );
+    if (hiddenTeamIds.length === 0) {
+      return visible;
+    }
+
+    const callerWhere = (options.where ?? {}) as Record<string, unknown>;
+    const statusWhere = Object.fromEntries(
+      ["id", "teamId", "isComplete"]
+        .filter((key) => key in callerWhere)
+        .map((key) => [key, callerWhere[key]])
+    );
+    // Without arguments the batched rows already hold every line-up of the encounter.
+    const hidden = ListArgs.isEmpty(listArgs)
+      ? assemblies.filter(
+          (assembly) => !!assembly.teamId && hiddenTeamIds.includes(assembly.teamId)
+        )
+      : await encounter.getAssemblies({
+          where: { [Op.and]: [statusWhere, { teamId: { [Op.in]: hiddenTeamIds } }] },
+        });
+
+    return [
+      ...visible,
+      ...hidden.map(
+        (assembly) =>
+          ({
+            id: assembly.id,
+            teamId: assembly.teamId,
+            isComplete: assembly.isComplete,
+            createdAt: assembly.createdAt,
+            updatedAt: assembly.updatedAt,
+          }) as Assembly
+      ),
+    ];
   }
 
   @ResolveField(() => EncounterChange, { nullable: true })
@@ -488,6 +547,7 @@ export class EncounterCompetitionResolver {
 
   @ResolveField(() => Boolean)
   async isPlayerPlayed(
+    @User() user: Player,
     @Parent() encounter: EncounterCompetition,
     @Args("playerId", { type: () => ID, nullable: true }) playerId?: string
   ): Promise<boolean> {
@@ -499,7 +559,21 @@ export class EncounterCompetitionResolver {
     const players = await Promise.all(
       games.map((game) => this.encounterLoader.gamePlayers(game.id))
     );
-    return players.some((list) => list.some(({ player }) => player.id === playerId));
+    const placed = games.flatMap((game, index) =>
+      players[index]
+        .filter(({ player }) => player.id === playerId)
+        .map(({ membership }) => ({ game, side: membership.team }))
+    );
+    if (placed.some(({ game }) => isGamePlayed(game))) {
+      return true;
+    }
+    if (placed.length === 0) {
+      return false;
+    }
+
+    // Only placed in games without a result: that is the line-up, not a played game.
+    const access = await getLineupAccess(user, encounter);
+    return placed.some(({ side }) => canSeeSide(access, side));
   }
 
   @ResolveField(() => [Game])

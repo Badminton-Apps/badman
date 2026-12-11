@@ -3,11 +3,15 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { NotFoundException } from "@nestjs/common";
 import {
+  Assembly,
+  EncounterCompetition,
   Player,
   RankingLastPlace,
   RankingPlace,
   RankingSystem,
   Setting,
+  Team,
+  TeamPlayerMembership,
 } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
@@ -693,5 +697,111 @@ describe("PlayersResolver — updatePlayer (BAD-469)", () => {
     ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "sub" } });
     expect(player.update).not.toHaveBeenCalled();
     expect(transaction.rollback).toHaveBeenCalled();
+  });
+});
+
+describe("PlayersResolver — games ResolveField (line-up visibility)", () => {
+  const HOUR = 60 * 60 * 1000;
+  let resolver: PlayersResolver;
+
+  const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+  const makeUser = (id: string) =>
+    ({ id, hasAnyPermission: jest.fn().mockResolvedValue(false) }) as unknown as Player;
+
+  const playedGame = { id: "played", winner: 2, linkType: "competition", linkId: "enc-1" };
+  const lineupGame = {
+    id: "line-up",
+    winner: 0,
+    linkType: "competition",
+    linkId: "enc-1",
+    GamePlayerMembership: { team: 2 },
+  };
+  const tournamentGame = { id: "tournament", winner: null, linkType: "tournament" };
+
+  const makePlayer = () =>
+    ({
+      id: "away-player",
+      getGames: jest.fn().mockResolvedValue([playedGame, lineupGame, tournamentGame]),
+    }) as unknown as Player;
+
+  const mockEncounter = (startsInHours: number) =>
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      {
+        id: "enc-1",
+        date: new Date(Date.now() + startsInHours * HOUR),
+        homeTeamId: "home-team",
+        awayTeamId: "away-team",
+      },
+    ] as never);
+
+  const ids = (games: unknown[]) => (games as { id: string }[]).map((game) => game.id);
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PlayersResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: PointsService, useValue: {} },
+        {
+          provide: RankingSystemService,
+          useValue: { getPrimary: jest.fn(), getById: jest.fn() },
+        },
+        {
+          provide: PlayerAssociationService,
+          useValue: { getPrimaryRankingLastPlaces: jest.fn().mockResolvedValue([]) },
+        },
+        {
+          provide: PlayerTeamsLoaderService,
+          useValue: { teams: jest.fn().mockResolvedValue([]) },
+        },
+      ],
+    }).compile();
+
+    resolver = module.get<PlayersResolver>(PlayersResolver);
+
+    jest.spyOn(Team, "findAll").mockResolvedValue([
+      { id: "home-team", clubId: "home-club", captainId: "home-captain" },
+      { id: "away-team", clubId: "away-club", captainId: "away-captain" },
+    ] as unknown as Team[]);
+    jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+    jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("leaves a game that is only a line-up out for an anonymous caller", async () => {
+    mockEncounter(24);
+
+    expect(ids(await resolver.games(anonymous, makePlayer(), {} as ListArgs))).toEqual([
+      "played",
+      "tournament",
+    ]);
+  });
+
+  it("leaves it out for the opposing captain before the start", async () => {
+    mockEncounter(24);
+
+    expect(
+      ids(await resolver.games(makeUser("home-captain"), makePlayer(), {} as ListArgs))
+    ).toEqual(["played", "tournament"]);
+  });
+
+  it("includes it for the opposing captain from the start", async () => {
+    mockEncounter(-1);
+
+    expect(
+      ids(await resolver.games(makeUser("home-captain"), makePlayer(), {} as ListArgs))
+    ).toEqual(["played", "line-up", "tournament"]);
+  });
+
+  it("includes it for the own captain and for the player themself", async () => {
+    mockEncounter(24);
+
+    expect(
+      ids(await resolver.games(makeUser("away-captain"), makePlayer(), {} as ListArgs))
+    ).toEqual(["played", "line-up", "tournament"]);
+    expect(
+      ids(await resolver.games(makeUser("away-player"), makePlayer(), {} as ListArgs))
+    ).toEqual(["played", "line-up", "tournament"]);
   });
 });

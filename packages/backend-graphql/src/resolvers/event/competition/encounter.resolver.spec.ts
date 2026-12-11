@@ -1,5 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import {
+  Assembly,
   DrawCompetition,
   EncounterChange,
   EncounterChangeDate,
@@ -8,6 +9,7 @@ import {
   Logging,
   Player,
   Team,
+  TeamPlayerMembership,
 } from "@badman/backend-database";
 import { getQueueToken } from "@nestjs/bull";
 import { Op, QueryTypes } from "sequelize";
@@ -84,6 +86,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
   let notificationService: { notifyEncounterChangeFinished: jest.Mock };
   let encounterChangeService: { resolveProposalsForAdminChange: jest.Mock };
   let encounterGamesService: { generateGames: jest.Mock };
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
 
   const makeEncounter = (overrides: Partial<EncounterCompetition> = {}) =>
     ({
@@ -101,6 +104,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       resolveProposalsForAdminChange: jest.fn().mockResolvedValue(undefined),
     };
     encounterGamesService = { generateGames: jest.fn().mockResolvedValue([]) };
+    encounterLoader = makeEncounterLoaderMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -152,7 +156,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         },
         {
           provide: EncounterListLoaderService,
-          useValue: makeEncounterLoaderMock(),
+          useValue: encounterLoader,
         },
         { provide: PlayerLoaderService, useValue: { load: jest.fn().mockResolvedValue(null) } },
       ],
@@ -1170,6 +1174,254 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       });
     });
   });
+
+  describe("line-up visibility", () => {
+    const HOUR = 60 * 60 * 1000;
+    const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+    const makeUser = (id: string) =>
+      ({ id, hasAnyPermission: jest.fn().mockResolvedValue(false) }) as unknown as Player;
+
+    const homeAssembly = {
+      id: "assembly-home",
+      teamId: "home-team-uuid",
+      isComplete: true,
+      captainId: "home-captain",
+      playerId: "home-captain",
+      assembly: { single1: "home-player-1", subtitudes: ["home-sub"] },
+    };
+    const awayAssembly = {
+      id: "assembly-away",
+      teamId: "away-team-uuid",
+      isComplete: false,
+      captainId: "away-captain",
+      playerId: "away-captain",
+      assembly: { single1: "away-player-1", subtitudes: [] },
+    };
+
+    type LineupGame = { winner: number; players: unknown[] };
+    const placed = (id: string, team: number) => ({ player: { id }, membership: { team } });
+
+    const makeLineupEncounter = (startsInHours: number, games: LineupGame[] = []) => {
+      // Unfiltered assemblies, games and their players come from the request-scoped loader.
+      encounterLoader.assemblies.mockResolvedValue([homeAssembly, awayAssembly]);
+      encounterLoader.games.mockResolvedValue(
+        games.map(({ winner }, index) => ({ id: `game-${index}`, winner }))
+      );
+      encounterLoader.gamePlayers.mockImplementation(
+        async (gameId: string) => games[Number(gameId.replace("game-", ""))].players
+      );
+      const getAssemblies = jest.fn(async (options?: { where?: Record<symbol, unknown> }) =>
+        // The second call asks only for the teams whose line-up stays hidden.
+        options?.where && Object.getOwnPropertySymbols(options.where).length > 0
+          ? [homeAssembly, awayAssembly].filter((assembly) =>
+              hiddenTeamIds(options).includes(assembly.teamId)
+            )
+          : [homeAssembly, awayAssembly]
+      );
+      return makeEncounter({
+        date: new Date(Date.now() + startsInHours * HOUR),
+        gameLeaderId: "game-leader",
+        getAssemblies,
+      } as unknown as Partial<EncounterCompetition>);
+    };
+
+    // Reads the team ids out of `{ [Op.and]: [statusWhere, { teamId: { [Op.in]: ids } }] }`.
+    const hiddenTeamIds = (options: { where?: Record<symbol, unknown> }): string[] => {
+      const and = options.where?.[Object.getOwnPropertySymbols(options.where)[0]] as [
+        unknown,
+        { teamId: Record<symbol, string[]> },
+      ];
+      const teamId = and[1].teamId;
+      return teamId[Object.getOwnPropertySymbols(teamId)[0]];
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Team, "findAll").mockResolvedValue([
+        { id: "home-team-uuid", clubId: "home-club", captainId: "home-captain" },
+        { id: "away-team-uuid", clubId: "away-club", captainId: "away-captain" },
+      ] as unknown as Team[]);
+      jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+      jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+    });
+
+    describe("assemblies", () => {
+      it("returns nothing to an anonymous caller", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        await expect(resolver.assemblies(anonymous, encounter, {} as never)).resolves.toEqual([]);
+        expect(encounter.getAssemblies).not.toHaveBeenCalled();
+      });
+
+      it("returns only that a line-up was saved to a player of neither team", async () => {
+        const result = await resolver.assemblies(
+          makeUser("someone-else"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        expect(result).toHaveLength(2);
+        for (const assembly of result) {
+          expect(assembly.assembly).toBeUndefined();
+          expect(assembly.captainId).toBeUndefined();
+          expect(assembly.playerId).toBeUndefined();
+        }
+        expect(result.map((assembly) => assembly.isComplete).sort()).toEqual([false, true]);
+      });
+
+      it("returns the own line-up and only the status of the opponent before the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("home-captain"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        const own = result.find((assembly) => assembly.teamId === "home-team-uuid");
+        const opponent = result.find((assembly) => assembly.teamId === "away-team-uuid");
+        expect(own?.assembly).toEqual(homeAssembly.assembly);
+        expect(own?.captainId).toBe("home-captain");
+        expect(opponent).toEqual({
+          id: "assembly-away",
+          teamId: "away-team-uuid",
+          isComplete: false,
+          createdAt: undefined,
+          updatedAt: undefined,
+        });
+      });
+
+      it("returns both line-ups to the opposing captain from the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("away-captain"),
+          makeLineupEncounter(-1),
+          {} as never
+        );
+
+        expect(result).toEqual([homeAssembly, awayAssembly]);
+      });
+
+      it("returns no line-up content to the game leader before the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("game-leader"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        expect(result.map((assembly) => assembly.assembly)).toEqual([undefined, undefined]);
+      });
+
+      it("returns both line-ups to the game leader from the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("game-leader"),
+          makeLineupEncounter(-1),
+          {} as never
+        );
+
+        expect(result).toEqual([homeAssembly, awayAssembly]);
+      });
+
+      it("answers the hidden rows from the batched rows when there are no arguments", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        await resolver.assemblies(makeUser("home-captain"), encounter, {} as never);
+
+        expect(encounter.getAssemblies).not.toHaveBeenCalled();
+      });
+
+      it("applies a caller's filter to a hidden line-up only on its status columns", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        const result = await resolver.assemblies(makeUser("home-captain"), encounter, {
+          where: { isComplete: false, captainId: "away-captain" },
+        } as never);
+
+        // The second query is the one for the hidden team: the content column is dropped.
+        const hiddenWhere = (encounter.getAssemblies as jest.Mock).mock.calls[1][0].where;
+        expect(hiddenWhere[Op.and][0]).toEqual({ isComplete: false });
+        const opponent = result.find((assembly) => assembly.teamId === "away-team-uuid");
+        expect(opponent?.assembly).toBeUndefined();
+        expect(opponent?.captainId).toBeUndefined();
+      });
+    });
+
+    describe("encounterCompetitions", () => {
+      it("lets a filter on game players match played games only", async () => {
+        const findAndCountAll = jest
+          .spyOn(EncounterCompetition, "findAndCountAll")
+          .mockResolvedValue({ count: 0, rows: [] } as never);
+
+        await resolver.encounterCompetitions({
+          where: { $or: [{ homeTeamId: "home-team-uuid" }, { "$games.players.id$": "player-1" }] },
+        } as never);
+
+        const where = findAndCountAll.mock.calls[0][0]?.where as Record<symbol, unknown[]>;
+        const [byTeam, byPlayer] = where[Object.getOwnPropertySymbols(where)[0]] as Record<
+          symbol,
+          unknown[]
+        >[];
+        expect(byTeam).toEqual({ homeTeamId: "home-team-uuid" });
+        const and = byPlayer[Object.getOwnPropertySymbols(byPlayer)[0]];
+        expect(and[1]).toEqual({ "$games.players.id$": "player-1" });
+        expect(Object.keys(and[2] as object)).toEqual(["$games.winner$"]);
+      });
+
+      it("passes a filter without game players through unchanged", async () => {
+        const findAndCountAll = jest
+          .spyOn(EncounterCompetition, "findAndCountAll")
+          .mockResolvedValue({ count: 0, rows: [] } as never);
+
+        await resolver.encounterCompetitions({ where: { drawId: "draw-uuid" } } as never);
+
+        expect(findAndCountAll.mock.calls[0][0]?.where).toEqual({ drawId: "draw-uuid" });
+      });
+    });
+
+    describe("isPlayerPlayed", () => {
+      const unplayed = (players: unknown[]) => ({ winner: 0, players });
+      const played = (players: unknown[]) => ({ winner: 1, players });
+
+      it("is true for anyone once the player has a played game", async () => {
+        const encounter = makeLineupEncounter(-48, [played([placed("away-player-1", 2)])]);
+
+        await expect(resolver.isPlayerPlayed(anonymous, encounter, "away-player-1")).resolves.toBe(
+          true
+        );
+      });
+
+      it("is false for an anonymous caller while the player is only in the line-up", async () => {
+        const encounter = makeLineupEncounter(24, [unplayed([placed("away-player-1", 2)])]);
+
+        await expect(resolver.isPlayerPlayed(anonymous, encounter, "away-player-1")).resolves.toBe(
+          false
+        );
+      });
+
+      it("is false for the opposing captain before the start and true from the start", async () => {
+        const games = [unplayed([placed("away-player-1", 2)])];
+
+        await expect(
+          resolver.isPlayerPlayed(
+            makeUser("home-captain"),
+            makeLineupEncounter(24, games),
+            "away-player-1"
+          )
+        ).resolves.toBe(false);
+        await expect(
+          resolver.isPlayerPlayed(
+            makeUser("home-captain"),
+            makeLineupEncounter(-1, games),
+            "away-player-1"
+          )
+        ).resolves.toBe(true);
+      });
+
+      it("is true for the own captain before the start", async () => {
+        const encounter = makeLineupEncounter(24, [unplayed([placed("away-player-1", 2)])]);
+
+        await expect(
+          resolver.isPlayerPlayed(makeUser("away-captain"), encounter, "away-player-1")
+        ).resolves.toBe(true);
+      });
+    });
+  });
 });
 
 describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
@@ -1371,11 +1623,11 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     const where = (findAndCountAll.mock.calls[0][0] as { where: Record<symbol, unknown[]> }).where;
     const branch = where[Op.or][2] as { id: Record<symbol, { val: string }> };
     expect(branch.id[Op.in].val.replace(/\s+/g, " ")).toBe(
-      `(SELECT "g"."linkId" FROM event."Games" AS "g" JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id" WHERE "g"."linkType" = 'competition' AND "gpm"."playerId" IN ('${PLAYER}'))`
+      `(SELECT "g"."linkId" FROM event."Games" AS "g" JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id" WHERE "g"."linkType" = 'competition' AND "g"."winner" IS NOT NULL AND "g"."winner" <> 0 AND "gpm"."playerId" IN ('${PLAYER}'))`
     );
   });
 
-  it("keeps the original filter and the join when another games condition is left", async () => {
+  it("keeps the join when another games condition is left, with the player filter on played games", async () => {
     const module = await makeModule({ escape: (value: unknown) => `'${String(value)}'` });
     resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
     const findAndCountAll = jest
@@ -1389,7 +1641,15 @@ describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () =>
     await resolver.encounterCompetitions({ where: { ...where } });
 
     expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
-    expect((findAndCountAll.mock.calls[0][0] as { where: unknown }).where).toEqual(where);
+    // Both conditions still apply to the same joined game; the player condition is bound to
+    // games with a result (BAD-485).
+    expect((findAndCountAll.mock.calls[0][0] as { where: unknown }).where).toEqual({
+      [Op.and]: [
+        { "$games.winner$": 1 },
+        { "$games.players.id$": where["$games.players.id$"] },
+        { "$games.winner$": { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: 0 }] } },
+      ],
+    });
   });
 
   it("returns an empty page when the query fails", async () => {
@@ -1455,14 +1715,15 @@ describe("EncounterCompetitionResolver — batched encounter fields (BAD-415, S2
   });
 
   it("answers isPlayerPlayed from the batched games and game players", async () => {
-    loader.games.mockResolvedValue([{ id: "g1" }, { id: "g2" }]);
+    loader.games.mockResolvedValue([{ id: "g1" }, { id: "g2", winner: 1 }]);
     loader.gamePlayers.mockImplementation(async (gameId: string) =>
-      gameId === "g2" ? [{ player: { id: "p1" }, membership: {} }] : []
+      gameId === "g2" ? [{ player: { id: "p1" }, membership: { team: 1 } }] : []
     );
+    const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as never;
 
-    expect(await resolver.isPlayerPlayed(encounter, "p1")).toBe(true);
-    expect(await resolver.isPlayerPlayed(encounter, "p2")).toBe(false);
-    expect(await resolver.isPlayerPlayed(encounter, undefined)).toBe(false);
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, "p1")).toBe(true);
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, "p2")).toBe(false);
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, undefined)).toBe(false);
   });
 });
 

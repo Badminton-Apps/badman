@@ -4,6 +4,7 @@ import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import { RankingSystemService } from "@badman/backend-ranking";
 import {
+  Assembly,
   EncounterCompetition,
   Game,
   GameNewInput,
@@ -12,6 +13,8 @@ import {
   Player,
   RankingLastPlace,
   RankingSystem,
+  Team,
+  TeamPlayerMembership,
 } from "@badman/backend-database";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import { GraphQLError } from "graphql";
@@ -70,6 +73,8 @@ describe("GamesResolver — players ResolveField (cache)", () => {
     jest.restoreAllMocks();
   });
 
+  const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+
   const buildGame = (
     memberships: Array<{ single: number | null; double: number | null; mix: number | null }>
   ) => {
@@ -89,7 +94,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
 
     // The players come from the request-scoped loader (BAD-415).
     encounterLoader.gamePlayers.mockResolvedValue(gamePlayers);
-    return { id: "game-1" } as unknown as Game;
+    return { id: "game-1", linkType: "tournament" } as unknown as Game;
   };
 
   it("does NOT call rankingSystemService.getPrimary when all memberships have non-null rankings", async () => {
@@ -98,7 +103,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       { single: 3, double: 4, mix: 6 },
     ]);
 
-    await resolver.players(game);
+    await resolver.players(anonymous, game);
 
     expect(rankingSystemService.getPrimary).not.toHaveBeenCalled();
   });
@@ -115,7 +120,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       { single: 3, double: 4, mix: 6 },
     ]);
 
-    await resolver.players(game);
+    await resolver.players(anonymous, game);
 
     expect(rankingSystemService.getPrimary).toHaveBeenCalledTimes(1);
   });
@@ -125,8 +130,10 @@ describe("GamesResolver — players ResolveField (cache)", () => {
 
     const game = buildGame([{ single: null, double: null, mix: null }]);
 
-    await expect(resolver.players(game)).rejects.toThrow(NotFoundException);
-    await expect(resolver.players(game)).rejects.toThrow("No primary ranking system found");
+    await expect(resolver.players(anonymous, game)).rejects.toThrow(NotFoundException);
+    await expect(resolver.players(anonymous, game)).rejects.toThrow(
+      "No primary ranking system found"
+    );
   });
 });
 
@@ -432,5 +439,167 @@ describe("GamesResolver — rankingPoints (BAD-415, S2 B1 and B4)", () => {
       await resolver.rankingPoints(game, { where: { systemId: "s1" }, skip: 10 } as never)
     ).toEqual([{ id: "filtered" }]);
     expect(game.getRankingPoints).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("GamesResolver — line-up visibility", () => {
+  const HOUR = 60 * 60 * 1000;
+  let resolver: GamesResolver;
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
+
+  const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+  const makeUser = (id: string) =>
+    ({ id, hasAnyPermission: jest.fn().mockResolvedValue(false) }) as unknown as Player;
+
+  const placed = (id: string, team: number) => {
+    const membership = { team, single: 5, double: 5, mix: 5 };
+    return {
+      player: { id, toJSON: () => ({ id }) },
+      membership: { ...membership, toJSON: () => membership },
+    };
+  };
+  const lineup = [placed("home-player", 1), placed("away-player", 2)];
+
+  const makeGame = (winner: number) =>
+    ({
+      id: "game-1",
+      winner,
+      linkType: "competition",
+      linkId: "enc-1",
+      // What the games query joins: the players with their membership row.
+      players: lineup.map(({ player, membership }) => ({
+        id: player.id,
+        GamePlayerMembership: membership,
+      })),
+    }) as unknown as Game;
+
+  const mockEncounter = (startsInHours: number) =>
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      {
+        id: "enc-1",
+        date: new Date(Date.now() + startsInHours * HOUR),
+        homeTeamId: "home-team",
+        awayTeamId: "away-team",
+        gameLeaderId: "game-leader",
+      },
+    ] as never);
+
+  const ids = (players: unknown[]) => (players as { id: string }[]).map((player) => player.id);
+
+  beforeEach(async () => {
+    encounterLoader = makeEncounterLoaderMock();
+    encounterLoader.gamePlayers.mockResolvedValue(lineup);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        GamesResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: { getPrimary: jest.fn() } },
+        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: EncounterListLoaderService, useValue: encounterLoader },
+      ],
+    }).compile();
+
+    resolver = module.get<GamesResolver>(GamesResolver);
+
+    jest.spyOn(Team, "findAll").mockResolvedValue([
+      { id: "home-team", clubId: "home-club", captainId: "home-captain" },
+      { id: "away-team", clubId: "away-club", captainId: "away-captain" },
+    ] as unknown as Team[]);
+    jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+    jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  describe("players", () => {
+    it("returns the players of a played game to an anonymous caller", async () => {
+      const findByPk = mockEncounter(-48);
+
+      expect(ids(await resolver.players(anonymous, makeGame(1)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+      expect(findByPk).not.toHaveBeenCalled();
+    });
+
+    it("returns no players of an unplayed game to an anonymous caller", async () => {
+      mockEncounter(24);
+
+      await expect(resolver.players(anonymous, makeGame(0))).resolves.toEqual([]);
+      expect(encounterLoader.gamePlayers).not.toHaveBeenCalled();
+    });
+
+    it("returns no players of an unplayed game to a player of neither team", async () => {
+      mockEncounter(-1);
+
+      await expect(resolver.players(makeUser("someone-else"), makeGame(0))).resolves.toEqual([]);
+    });
+
+    it("returns only the own players to a captain before the start", async () => {
+      mockEncounter(24);
+
+      expect(ids(await resolver.players(makeUser("home-captain"), makeGame(0)))).toEqual([
+        "home-player",
+      ]);
+      expect(ids(await resolver.players(makeUser("away-captain"), makeGame(0)))).toEqual([
+        "away-player",
+      ]);
+    });
+
+    it("returns both teams' players to the opposing captain from the start", async () => {
+      mockEncounter(-1);
+
+      expect(ids(await resolver.players(makeUser("away-captain"), makeGame(0)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+    });
+
+    it("returns no players to the game leader before the start", async () => {
+      mockEncounter(24);
+
+      await expect(resolver.players(makeUser("game-leader"), makeGame(0))).resolves.toEqual([]);
+    });
+
+    it("returns both teams' players to the game leader from the start", async () => {
+      mockEncounter(-1);
+
+      expect(ids(await resolver.players(makeUser("game-leader"), makeGame(0)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+    });
+  });
+
+  describe("games query", () => {
+    const onPlayer = { where: { "$players.id$": "away-player" } } as never;
+
+    it("leaves out an unplayed game found through a line-up the caller may not see", async () => {
+      mockEncounter(24);
+      const playedGame = makeGame(1);
+      jest.spyOn(Game, "findAll").mockResolvedValue([playedGame, makeGame(0)]);
+
+      await expect(resolver.games(anonymous, onPlayer)).resolves.toEqual([playedGame]);
+      await expect(resolver.games(makeUser("home-captain"), onPlayer)).resolves.toEqual([
+        playedGame,
+      ]);
+    });
+
+    it("keeps an unplayed game for a caller who may see both line-ups", async () => {
+      mockEncounter(-1);
+      jest.spyOn(Game, "findAll").mockResolvedValue([makeGame(0)]);
+
+      await expect(resolver.games(makeUser("game-leader"), onPlayer)).resolves.toHaveLength(1);
+    });
+
+    it("keeps the game slots when the filter does not look at players", async () => {
+      mockEncounter(24);
+      jest.spyOn(Game, "findAll").mockResolvedValue([makeGame(1), makeGame(0)]);
+
+      await expect(
+        resolver.games(anonymous, { where: { linkId: "enc-1" } } as never)
+      ).resolves.toHaveLength(2);
+    });
   });
 });
