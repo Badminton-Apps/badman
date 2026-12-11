@@ -183,3 +183,15 @@ Rationale:
 - The framework comes first, so the security fixes are written in their final form once.
 - Audit entries come before soft delete, because restores write audit entries.
 - Provinces depend on outside answers.
+
+## R19. Line-up visibility (FR-040)
+
+**Decision**: one visibility rule for line-ups of encounters that have not been played, checked on the read side in one place. Every read path that returns a saved line-up, or the players of a game without a result, asks that check. BAD-485 adds the check first. S4 (BAD-470) takes it over once it is in `feat/refactor` (main → develop is merged by hand for now, then develop → feat/refactor) and makes it a named policy, `lineupVisible`, in `GQL/resolvers/event/competition/policies/`, called from the read paths, with unit tests like the other policies.
+
+**Cost**: per request, load once what the caller can see: their teams and captaincies, the clubs where they hold `edit:team` or `enter:results`, and the encounters they lead. After the move this goes into the request cache from R1. Games with a result skip the check, so lists of played games cost nothing extra.
+
+**The rule**: as in spec FR-040, until Badminton Vlaanderen answers on BAD-485.
+
+**Tests**: one case per role in FR-040, before and after the planned start: own captain, own temporary captain, own roster player, own club's `edit:team` and `enter:results` holders, `change-any:encounter` and `edit-any:club` holders; the opposing captain, roster player and club team admin; the game leader before and after the start; an unrelated player; anonymous. Plus: a moved encounter follows its new start, players of games with a result stay public, and a played encounter keeps the saved line-up limited. Each on the saved line-up and on the players of games without a result.
+
+**Alternatives rejected**: changing when games are created. It does not cover the saved line-up, and the result form needs the pre-filled games.

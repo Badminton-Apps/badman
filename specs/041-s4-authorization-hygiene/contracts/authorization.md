@@ -13,7 +13,7 @@ Every GraphQL mutation and every REST write (`@Post`, `@Put`, `@Patch`, `@Delete
 | `@LoggedIn()` | Any caller linked to a player. Use only when the operation touches the caller's own rows (own notifications, own push subscription). |
 | `@Authorize(...policies)` | Passes when at least one policy passes. |
 
-A query without a marker stays public, as today. A query that returns non-public data gets `@Authorize` or `@LoggedIn`.
+A query without a marker stays public, as today. A query that returns non-public data gets `@Authorize` or `@LoggedIn`. A public query can still hide data: protected player fields (FR-009) and line-ups of encounters not yet played (FR-040) are filtered when read, not by markers.
 
 ## Policies
 

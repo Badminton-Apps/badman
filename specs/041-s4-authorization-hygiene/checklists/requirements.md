@@ -32,6 +32,6 @@
 ## Notes
 
 - Like the S2 spec (040), this spec names the platform pieces it changes (GraphQL mutations, REST routes, Sentry, queues, `any`): the feature is a backend refactor and its audience is the development team, so these terms are the business terms here. Implementation choices (decorator design, soft-delete mechanism, province storage) are left to the plan.
-- Requirements that depend on Badminton Vlaanderen (FR-008, FR-015, FR-029, US6 scenario 5) are explicit dependencies, not open clarifications.
+- Requirements that depend on Badminton Vlaanderen (FR-008, FR-015, FR-029, FR-040's provisional rule, US6 scenario 5) are explicit dependencies, not open clarifications.
 - FR-006 (how a login claims a player profile): option A confirmed by the user on 2026-12-09 (email match, otherwise an approval request; one profile per login).
 - Security: the spec contains no list of affected endpoints; the detailed audit stays in the internal folder outside the repository.

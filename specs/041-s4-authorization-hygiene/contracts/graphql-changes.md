@@ -25,6 +25,14 @@ Changes land per ticket on `feat/refactor`, so each one comes with a frontend ti
 
 The frontend must handle `null` for these fields wherever it shows other players.
 
+## Line-ups before the encounter
+
+- **What:** the saved line-up of a team (complete or draft) and the players of games that have no result yet.
+- **Who sees it:** the callers the line-up rule in spec FR-040 allows. Everyone else gets no line-up: the line-up list leaves out the line-ups they may not see, and a game without a result keeps its slots but returns no players.
+- **Played games:** players of a game with a result stay public.
+
+The frontend must handle an empty line-up and games without players for upcoming encounters. On match day the result form keeps working: before the planned start each team's captain and club team admins see their own team's line-up; from the planned start both teams and the game leader see both.
+
 ## List arguments
 
 - **Filters:** `where` and `order` may not use protected fields. A filter that does returns `BAD_USER_INPUT` with the field name.

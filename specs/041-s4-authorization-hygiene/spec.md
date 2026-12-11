@@ -3,7 +3,7 @@
 **Feature Branch**: `docs/bad-361-s4-authorization-spec` (spec); implementation branches per ticket off `feat/refactor`
 **Created**: 2026-12-09
 **Status**: Draft
-**Tickets**: parent BAD-361; slices BAD-467 to BAD-478 (see plan.md). Done before this spec: BAD-370 (unchecked club claim removed). Waiting on Badminton Vlaanderen: BAD-395 (role management rights), BAD-396 (which enrollment data is public).
+**Tickets**: parent BAD-361; slices BAD-467 to BAD-478 (see plan.md). Done before this spec: BAD-370 (unchecked club claim removed). Waiting on Badminton Vlaanderen: BAD-395 (role management rights), BAD-396 (which enrollment data is public), BAD-485 (who may see a line-up and from when).
 **Input**: User description: "S4 of the backend refactor: make authorization and roles watertight, including provincial autonomy, plus code hygiene (logging, soft delete, failed jobs, error handling, `any`)."
 
 ## Context
@@ -101,6 +101,7 @@ A player's email, phone, birth date, login id, notification settings and rights 
 3. **Given** any caller, **When** they filter a list on a protected field, **Then** the filter is refused; list sizes are capped.
 4. **Given** a user, **When** they read notifications, **Then** they only get their own.
 5. **Given** production, **When** the API runs, **Then** schema introspection is off and request variables are not sent to third parties.
+6. **Given** an encounter that has not been played, **When** a caller outside the visibility rule in FR-040 (for example an anonymous caller or a player of the opposing team) reads the encounter, its games or its line-ups, **Then** they get no line-up: no saved line-up and no planned players in games without a result. Once a game has a result, its players are public again.
 
 ---
 
@@ -195,7 +196,8 @@ When rights, roles or important records change, admins can see who did what and 
 - A public read used by the frontend (calendars, standings, team pages) must keep working anonymously; making writes deny-by-default must not close public reads.
 - Background workers and the CP generator call services without a user; they need an explicit system policy, not the anonymous user.
 - A player can hold the same claim through several roles and directly; removing one source must not remove access granted by another.
-- Data that is public under C320 (series, calendar, results, published team line-ups) stays public even when it contains player names.
+- Data that is public under C320 (series, calendar, results, and the players of games that have a result) stays public even when it contains player names. A line-up for an encounter that has not been played is not public; FR-040 says who may see it and from when.
+- A captain saves a draft line-up days before the encounter, and the result form on match day shows it. Before the planned start, each team's captain and club team admins see their own team's line-up; from the planned start, both teams and the game leader see both.
 - Restoring a soft-deleted club whose slug or club number was reused in the meantime.
 - Sync finds a federation record that matches a soft-deleted club, player or team.
 - An encounter whose competition has no province, or whose province changes between seasons.
@@ -226,6 +228,11 @@ When rights, roles or important records change, admins can see who did what and 
 - **FR-013**: File downloads that contain personal data MUST require a policy.
 - **FR-014**: In production, schema introspection MUST be off, request variables MUST NOT be sent to third parties, and allowed origins MUST be limited to Badman's frontends.
 - **FR-015**: Which enrollment data is public MUST follow Badminton Vlaanderen's answer in BAD-396.
+- **FR-040**: A team's line-up for an encounter that has not been played MUST only be visible to the callers the line-up rule allows. This covers the saved line-up (complete or draft) and the planned players of games that have no result yet. One rule, checked in one place on the read side, MUST serve every read path. "Played" means the encounter has a result entered; "planned start" is the encounter's current date and time, so a moved encounter follows its new time. Until Badminton Vlaanderen answers (questions on BAD-485), the rule is:
+  - Before the planned start: the team's captain and temporary captain, the players on the team's roster for the season, holders of `{clubId}_edit:team` or `{clubId}_enter:results` for the team's club, and holders of `change-any:encounter` or `edit-any:club`.
+  - From the planned start: also the opposing team (the same roles for the other side) and the encounter's game leader.
+  - Never: an anonymous caller.
+  - Once a game has a result, its players are public. The saved line-up itself (with substitutes and captain) stays limited to the callers above.
 
 **Authentication and errors (US4)**
 
@@ -293,6 +300,7 @@ When rights, roles or important records change, admins can see who did what and 
 - **SC-008**: Every role change, delete and restore produces an audit entry; every API error in Sentry carries a request id.
 - **SC-009**: 0 production uses of `any`.
 - **SC-010**: The frontend keeps working: no public page breaks, and refused actions show a "not allowed" message instead of a login prompt.
+- **SC-011**: For an encounter that has not been played, 0 callers outside the FR-040 rule get a line-up, checked per role before and after the planned start. Every read path that returns a saved line-up or game players is listed in a test and goes through the one check.
 
 ## Assumptions
 
@@ -307,4 +315,5 @@ When rights, roles or important records change, admins can see who did what and 
 ## Dependencies
 
 - Badminton Vlaanderen's answers on provincial rights (questions to be added to Linear with the "Waiting on BV" label), BAD-395 and BAD-396.
+- Badminton Vlaanderen's answer on who may see a line-up and from when (questions on BAD-485). BAD-485 adds the read-side check first; S4 reuses it.
 - BAD-370 (removed claim) is merged into `feat/refactor` before the catalog test lands.

@@ -14,7 +14,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 2: Foundational: policy framework (BAD-467, slice 1)
 
-**Purpose**: the markers, the guard and the error formatter that every later phase uses. Blocks phases 3 to 6, 8 and 11.
+**Purpose**: the markers, the guard and the error formatter that every later phase uses. Blocks phases 3 to 7, 9 and 12.
 
 - [ ] T003 Test BA/policies/policies.spec.ts: `globalClaim`, `clubClaim`, `teamClaim` and `selfPlayer` grant and refuse (a marker with several policies passes when one does) as in contracts/authorization.md (direct claim, role claim with link id, wrong scope, anonymous)
 - [ ] T004 Policy types and helpers in BA/policies/ (`Policy`, `PolicyContext`, `globalClaim`, `clubClaim`, `teamClaim`, `selfPlayer`; named so they do not shadow Node's `global` and the DOM's `self`); `competition` and `province` helpers are added in phase 13
@@ -54,7 +54,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 5: Personal data (BAD-470, slice 4, US3)
 
-- [ ] T030 [US3] Runtime test with the GraphQL module and mocked models: protected fields through `Player`, team roster, club members, game players and line-up validation, anonymous and as the player
+- [ ] T030 [US3] Runtime test with the GraphQL module and mocked models: protected fields through `Player`, team roster, club members, players of a game with a result, and line-up validation, anonymous and as the player
 - [ ] T031 [US3] Field middleware `protectedField` in GQL/utils/protected-field.ts on the model `@Field` options in DB/models/player.model.ts; `toPublicPlayer()` where resolvers build plain objects
 - [ ] T032 [US3] Remove `sub` as a GraphQL field; restrict `claims`, `roles`, `permissions`, `setting`; reading `setting` no longer creates a row (tests first)
 - [ ] T033 [US3] Notification queries filtered on the caller (tests first)
@@ -63,6 +63,8 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 - [ ] T036 [US3] Production settings in GQL/grapqhl.module.ts (introspection, `sendVariableValues`, debug) and CORS origins from config in apps/api/src/main.ts; document `CORS_ORIGINS` in .env.example
 - [ ] T037 [US3] When BAD-396 is answered: enrollment read policies per the answer
 - [ ] T038 [US3] Frontend ticket: handle `null` protected fields
+- [ ] T080 [US3] Line-up visibility (FR-040, research R19): tests per role before and after the planned start (list in R19), then, once the BAD-485 check is in `feat/refactor`, route every read of a saved line-up or of the players of a game without a result through the `lineupVisible` policy; a test lists those read paths; follow Badminton Vlaanderen's answer on BAD-485
+- [ ] T081 [US3] Frontend ticket: empty line-ups and games without players on upcoming encounters
 
 ## Phase 6: Authentication plumbing (BAD-471, slice 5, US4)
 

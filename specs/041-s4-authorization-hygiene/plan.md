@@ -32,7 +32,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 - **Constraints**:
   - Public repository: no exploit details in code comments, PRs or specs.
   - Production database read-only for us; migrations only through the shared migrate workflow.
-  - Public reads stay anonymous.
+  - Public reads stay anonymous, except line-ups before the encounter (FR-040).
   - The frontend changes in step (separate repository).
 - **Scale/Scope**:
   - 99 mutations, about 20 protected REST routes, 114 checks to convert;
@@ -65,7 +65,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 | 1 | **Policy framework**: markers, `PolicyGuard`, helpers, declaration test (initially with an allow-list of today's unconverted operations), `NOT_FOUND`, `formatError`, REST filter, constitution v3.0.0, AGENTS.md | US1, US4 · FR-001–003, 019, 020 | — | 2.5 |
 | 2 | **Close unchecked writes and the profile claim flow**: policies on every unchecked or login-only operation, `ProfileClaimRequest`, `/userinfo` email check, `Players.sub` unique | US1 · FR-005, 006, 008 (when BAD-395 answered) | 1 | 2.5 |
 | 3 | **Scope-safe update inputs**: `PickType` inputs, dedicated scope-change operations | US2 · FR-007 | 1 | 1.5 |
-| 4 | **Personal data**: runtime test of player-like types, field middleware, `toPublicPlayer`, `sub` removed, settings and notifications, `ListArgs` deny list and cap, downloads, production GraphQL settings, CORS; BAD-396 when answered | US3 · FR-009–015 | 1 | 2.5 |
+| 4 | **Personal data**: runtime test of player-like types, field middleware, `toPublicPlayer`, `sub` removed, settings and notifications, `ListArgs` deny list and cap, downloads, production GraphQL settings, CORS; BAD-396 when answered | US3 · FR-009–015, FR-040 | 1 | 2.5 |
 | 5 | **Authentication plumbing**: token `kid`, unknown `sub`, `AnonymousUser`, `Role.locked` | US4 · FR-016–018 | 1 | 1 |
 | 6 | **Convert every check to a policy**: remaining hand-written checks, `Permission` constants, catalog unit and integration tests, remove the declaration allow-list | US1 · FR-003, 004 | 1–5 | 3 |
 | 7 | **Cascade fixes**: foreign key migration, models mirrored, orphan check on the copy | US5 · FR-023 | — | 1.5 |
@@ -79,6 +79,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 - `PERMISSION_DENIED` handling;
 - the profile claim screen and its approval screen;
 - null protected fields;
+- empty line-ups on upcoming encounters;
 - restore screens;
 - province roles and the province on a competition.
 
@@ -101,7 +102,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 specs/041-s4-authorization-hygiene/
 ├── spec.md
 ├── plan.md               # this file
-├── research.md           # decisions R1–R18
+├── research.md           # decisions R1–R19
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
