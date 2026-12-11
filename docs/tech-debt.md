@@ -195,8 +195,8 @@ Versions (newest first):
 
 ### Line-up visibility: lists are filtered after paging
 
-- **Where**: `Player.games` in `packages/backend-graphql/src/resolvers/player/player.resolver.ts` and the `games` query in `packages/backend-graphql/src/resolvers/game/game.resolver.ts`. Rule: [`docs/lineup-visibility-rules.md`](lineup-visibility-rules.md).
-- **What**: games without a result that the caller may not see are removed after the database applied `take` / `skip`. A page can hold fewer rows than `take`, and the next page does not make up for them.
+- **Where**: `Player.games` in `packages/backend-graphql/src/resolvers/player/player.resolver.ts` and the `games` query in `packages/backend-graphql/src/resolvers/game/game.resolver.ts`, and `EncounterCompetition.assemblies` in `packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts`. Rule: [`docs/lineup-visibility-rules.md`](lineup-visibility-rules.md).
+- **What**: games without a result that the caller may not see are removed after the database applied `take` / `skip`. A page can hold fewer rows than `take`, and the next page does not make up for them. `EncounterCompetition.assemblies` has the opposite effect when called with arguments: the status rows of hidden line-ups are added after the paged query, so `take`, `skip` and `order` do not apply to them and the list can be longer than `take`.
 - **Why we shipped it**: fix for BAD-485. Who may see a line-up depends on the caller and the encounter, which the list query does not join. No current client pages through unplayed games.
 - **Fix**: move the condition into the query (played games, plus the encounters the caller has access to), or give these lists a count that matches.
 - **Status**: open. **Owner**: unowned.

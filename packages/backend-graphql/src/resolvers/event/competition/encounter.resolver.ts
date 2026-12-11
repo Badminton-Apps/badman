@@ -452,9 +452,14 @@ export class EncounterCompetitionResolver {
         .filter((key) => key in callerWhere)
         .map((key) => [key, callerWhere[key]])
     );
-    const hidden = await encounter.getAssemblies({
-      where: { [Op.and]: [statusWhere, { teamId: { [Op.in]: hiddenTeamIds } }] },
-    });
+    // Without arguments the batched rows already hold every line-up of the encounter.
+    const hidden = ListArgs.isEmpty(listArgs)
+      ? assemblies.filter(
+          (assembly) => !!assembly.teamId && hiddenTeamIds.includes(assembly.teamId)
+        )
+      : await encounter.getAssemblies({
+          where: { [Op.and]: [statusWhere, { teamId: { [Op.in]: hiddenTeamIds } }] },
+        });
 
     return [
       ...visible,

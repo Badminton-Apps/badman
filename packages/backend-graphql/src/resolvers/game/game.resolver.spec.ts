@@ -474,13 +474,15 @@ describe("GamesResolver — line-up visibility", () => {
     }) as unknown as Game;
 
   const mockEncounter = (startsInHours: number) =>
-    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
-      id: "enc-1",
-      date: new Date(Date.now() + startsInHours * HOUR),
-      homeTeamId: "home-team",
-      awayTeamId: "away-team",
-      gameLeaderId: "game-leader",
-    } as never);
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      {
+        id: "enc-1",
+        date: new Date(Date.now() + startsInHours * HOUR),
+        homeTeamId: "home-team",
+        awayTeamId: "away-team",
+        gameLeaderId: "game-leader",
+      },
+    ] as never);
 
   const ids = (players: unknown[]) => (players as { id: string }[]).map((player) => player.id);
 
@@ -554,8 +556,14 @@ describe("GamesResolver — line-up visibility", () => {
       ]);
     });
 
-    it("returns both teams' players to the game leader before the start", async () => {
+    it("returns no players to the game leader before the start", async () => {
       mockEncounter(24);
+
+      await expect(resolver.players(makeUser("game-leader"), makeGame(0))).resolves.toEqual([]);
+    });
+
+    it("returns both teams' players to the game leader from the start", async () => {
+      mockEncounter(-1);
 
       expect(ids(await resolver.players(makeUser("game-leader"), makeGame(0)))).toEqual([
         "home-player",
@@ -579,7 +587,7 @@ describe("GamesResolver — line-up visibility", () => {
     });
 
     it("keeps an unplayed game for a caller who may see both line-ups", async () => {
-      mockEncounter(24);
+      mockEncounter(-1);
       jest.spyOn(Game, "findAll").mockResolvedValue([makeGame(0)]);
 
       await expect(resolver.games(makeUser("game-leader"), onPlayer)).resolves.toHaveLength(1);

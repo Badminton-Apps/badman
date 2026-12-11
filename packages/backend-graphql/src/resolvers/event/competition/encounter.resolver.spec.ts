@@ -1298,14 +1298,47 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         expect(result).toEqual([homeAssembly, awayAssembly]);
       });
 
-      it("returns both line-ups to the game leader before the start", async () => {
+      it("returns no line-up content to the game leader before the start", async () => {
         const result = await resolver.assemblies(
           makeUser("game-leader"),
           makeLineupEncounter(24),
           {} as never
         );
 
+        expect(result.map((assembly) => assembly.assembly)).toEqual([undefined, undefined]);
+      });
+
+      it("returns both line-ups to the game leader from the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("game-leader"),
+          makeLineupEncounter(-1),
+          {} as never
+        );
+
         expect(result).toEqual([homeAssembly, awayAssembly]);
+      });
+
+      it("answers the hidden rows from the batched rows when there are no arguments", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        await resolver.assemblies(makeUser("home-captain"), encounter, {} as never);
+
+        expect(encounter.getAssemblies).not.toHaveBeenCalled();
+      });
+
+      it("applies a caller's filter to a hidden line-up only on its status columns", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        const result = await resolver.assemblies(makeUser("home-captain"), encounter, {
+          where: { isComplete: false, captainId: "away-captain" },
+        } as never);
+
+        // The second query is the one for the hidden team: the content column is dropped.
+        const hiddenWhere = (encounter.getAssemblies as jest.Mock).mock.calls[1][0].where;
+        expect(hiddenWhere[Op.and][0]).toEqual({ isComplete: false });
+        const opponent = result.find((assembly) => assembly.teamId === "away-team-uuid");
+        expect(opponent?.assembly).toBeUndefined();
+        expect(opponent?.captainId).toBeUndefined();
       });
     });
 

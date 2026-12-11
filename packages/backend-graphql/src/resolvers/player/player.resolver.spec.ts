@@ -725,12 +725,14 @@ describe("PlayersResolver — games ResolveField (line-up visibility)", () => {
     }) as unknown as Player;
 
   const mockEncounter = (startsInHours: number) =>
-    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
-      id: "enc-1",
-      date: new Date(Date.now() + startsInHours * HOUR),
-      homeTeamId: "home-team",
-      awayTeamId: "away-team",
-    } as never);
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      {
+        id: "enc-1",
+        date: new Date(Date.now() + startsInHours * HOUR),
+        homeTeamId: "home-team",
+        awayTeamId: "away-team",
+      },
+    ] as never);
 
   const ids = (games: unknown[]) => (games as { id: string }[]).map((game) => game.id);
 
