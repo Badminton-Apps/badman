@@ -16,6 +16,7 @@ import { graphql, GraphQLSchema } from "graphql";
 import { Sequelize } from "sequelize-typescript";
 import { NotificationResolver } from "../notification/notification.resolver";
 import { PlayerAssociationService } from "./player-association.service";
+import { PlayerTeamsLoaderService } from "../../loaders";
 import { PlayersResolver } from "./player.resolver";
 
 const PLAYER_ID = "11111111-1111-4111-8111-111111111111";
@@ -98,6 +99,7 @@ describe("protected player fields", () => {
         { provide: PointsService, useValue: {} },
         { provide: RankingSystemService, useValue: {} },
         { provide: PlayerAssociationService, useValue: {} },
+        { provide: PlayerTeamsLoaderService, useValue: {} },
       ],
     }).compile();
 
