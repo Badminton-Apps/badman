@@ -15,6 +15,7 @@ import {
   PlayerUpdateInput,
   PlayerWithClubMembershipType,
   PlayerWithTeamMembershipType,
+  playerAccountField,
   PushSubscription,
   PushSubscriptionInputType,
   RankingLastPlace,
@@ -155,50 +156,26 @@ export class PlayersResolver {
     return Player.findAndCountAll(options);
   }
 
-  @ResolveField(() => String)
-  async phone(@User() user: Player, @Parent() player: Player) {
-    const perm = [`details-any:player`, `${player.id}_details:player`];
-    if (await user.hasAnyPermission(perm)) {
-      return player.phone;
-    }
-
-    return null;
-  }
-
-  @ResolveField(() => String)
-  async email(@User() user: Player, @Parent() player: Player) {
-    const perm = [`details-any:player`, `${player.id}_details:player`];
-    if (player.id == user.id || (await user.hasAnyPermission(perm))) {
-      return player.email;
-    }
-    return null;
-  }
-
-  @ResolveField(() => String)
-  async birthDate(@User() user: Player, @Parent() player: Player) {
-    const perm = [`details-any:player`, `${player.id}_details:player`];
-    if (player.id == user.id || (await user.hasAnyPermission(perm))) {
-      return player.birthDate;
-    }
-    return null;
-  }
-
-  @ResolveField(() => [Claim])
+  @ResolveField(() => [Claim], { nullable: true, middleware: [playerAccountField] })
   async claims(@Parent() player: Player, @Args() listArgs: ListArgs): Promise<Claim[]> {
     return player.getClaims(ListArgs.toFindOptions(listArgs));
   }
 
-  @ResolveField(() => [Role])
+  @ResolveField(() => [Role], { nullable: true, middleware: [playerAccountField] })
   async roles(@Parent() player: Player, @Args() listArgs: ListArgs): Promise<Role[]> {
     return player.getRoles(ListArgs.toFindOptions(listArgs));
   }
 
   @ResolveField(() => [Notification])
   async notifications(@User() user: Player, @Args() listArgs: ListArgs): Promise<Notification[]> {
+    // Always the caller's own notifications, whichever player the field hangs on.
+    if (!user?.id) {
+      return [];
+    }
     return user.getNotifications(ListArgs.toFindOptions(listArgs));
   }
 
-  @ResolveField(() => [Claim])
+  @ResolveField(() => [Claim], { nullable: true, middleware: [playerAccountField] })
   async permissions(@Parent() player: Player): Promise<string[]> {
     return player.getPermissions();
   }
@@ -333,7 +310,7 @@ export class PlayersResolver {
     });
   }
 
-  @ResolveField(() => Setting, { nullable: true })
+  @ResolveField(() => Setting, { nullable: true, middleware: [playerAccountField] })
   async setting(@Parent() player: Player): Promise<Setting> {
     let setting = await player.getSetting();
 
