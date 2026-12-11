@@ -8,18 +8,12 @@ import {
   TeamPlayerMembership,
 } from "@badman/backend-database";
 import { GameLinkType } from "@badman/utils";
+import DataLoader from "dataloader";
 import { Op, WhereOptions } from "sequelize";
 
-// Who may see a team's line-up for an encounter, and from when. This file is the single place
-// that holds the rule; every read path goes through it.
-//
-// The rule (proposed, awaiting confirmation by Badminton Vlaanderen):
-//  - A played game (it has a result) is public, like every other result.
-//  - Until then a team's line-up is visible to that team (captain, temporary captain, players
-//    and whoever is in the saved line-up), the team admins of its club, global admins and the
-//    encounter's game leader.
-//  - From the reveal moment (the planned start) the opposing team sees it too.
-//  - Callers without a player profile never see a line-up that has not been played.
+// Who may see a team's line-up for an encounter, and from when. The rule itself is described in
+// docs/lineup-visibility-rules.md; this file is the only code that applies it, and every read
+// path goes through it.
 
 /** Which side's line-up a caller may see. */
 export interface LineupAccess {
@@ -69,54 +63,94 @@ export async function resolveLineupAccess(
   encounter: LineupEncounter,
   now: Date = new Date()
 ): Promise<LineupAccess> {
-  if (!user?.id) return NO_ACCESS;
+  return (await resolveLineupAccessForAll(user, [encounter], now))[0];
+}
 
-  if (user.id === encounter.gameLeaderId) return FULL_ACCESS;
-  if (await user.hasAnyPermission(["change-any:encounter", "edit-any:club"])) return FULL_ACCESS;
+/**
+ * Applies the rule for one caller and a list of encounters with one query per kind (teams,
+ * memberships, saved line-ups), whatever the number of encounters.
+ */
+async function resolveLineupAccessForAll(
+  user: Viewer,
+  encounters: readonly LineupEncounter[],
+  now: Date = new Date()
+): Promise<LineupAccess[]> {
+  if (!user?.id) return encounters.map(() => NO_ACCESS);
+  const userId = user.id;
 
-  const teamIds = [encounter.homeTeamId, encounter.awayTeamId].filter((id): id is string => !!id);
-  if (teamIds.length === 0) return NO_ACCESS;
-
-  const teams = await Team.findAll({
-    attributes: ["id", "clubId", "captainId"],
-    where: { id: { [Op.in]: teamIds } },
-  });
-  const memberships = await TeamPlayerMembership.findAll({
-    attributes: ["teamId"],
-    where: {
-      playerId: user.id,
-      teamId: { [Op.in]: teamIds },
-      [Op.or]: [{ end: null }, { end: { [Op.gte]: now } }],
-    },
-  });
-  const memberOf = new Set(memberships.map((membership) => membership.teamId));
-
-  // Someone placed in a team's saved line-up is part of that team for this encounter, also
-  // without a membership (a player on loan, the captain of the day).
-  const lineups = await Assembly.findAll({
-    attributes: ["teamId", "captainId", "assembly"],
-    where: { encounterId: encounter.id, teamId: { [Op.in]: teamIds } },
-  });
-  for (const lineup of lineups) {
-    if (lineup.teamId && isInLineup(user.id, lineup)) memberOf.add(lineup.teamId);
+  if (await user.hasAnyPermission(["change-any:encounter", "edit-any:club"])) {
+    return encounters.map(() => FULL_ACCESS);
   }
 
-  const belongsTo = async (teamId: string | undefined, tempCaptainId: string | undefined) => {
-    const team = teams.find((t) => t.id === teamId);
+  const teamIds = [
+    ...new Set(
+      encounters
+        .flatMap((encounter) => [encounter.homeTeamId, encounter.awayTeamId])
+        .filter((id): id is string => !!id)
+    ),
+  ];
+  const [teams, memberships, lineups] =
+    teamIds.length === 0
+      ? [[], [], []]
+      : await Promise.all([
+          Team.findAll({
+            attributes: ["id", "clubId", "captainId"],
+            where: { id: { [Op.in]: teamIds } },
+          }),
+          TeamPlayerMembership.findAll({
+            attributes: ["teamId"],
+            where: {
+              playerId: userId,
+              teamId: { [Op.in]: teamIds },
+              [Op.or]: [{ end: null }, { end: { [Op.gte]: now } }],
+            },
+          }),
+          Assembly.findAll({
+            attributes: ["encounterId", "teamId", "captainId", "assembly"],
+            where: {
+              encounterId: { [Op.in]: encounters.map((encounter) => encounter.id) },
+              teamId: { [Op.in]: teamIds },
+            },
+          }),
+        ]);
+  const teamById = new Map(teams.map((team) => [team.id, team]));
+  const memberOf = new Set(memberships.map((membership) => membership.teamId));
+
+  const belongsTo = async (
+    encounter: LineupEncounter,
+    teamId: string | undefined,
+    tempCaptainId: string | undefined
+  ) => {
+    const team = teamId ? teamById.get(teamId) : undefined;
     if (!team) return false;
-    if (user.id === team.captainId || user.id === tempCaptainId) return true;
+    if (userId === team.captainId || userId === tempCaptainId) return true;
     if (memberOf.has(team.id)) return true;
+    // Someone placed in a team's saved line-up is part of that team for this encounter, also
+    // without a membership (a player on loan, the captain of the day).
+    const placed = lineups.some(
+      (lineup) =>
+        lineup.encounterId === encounter.id &&
+        lineup.teamId === team.id &&
+        isInLineup(userId, lineup)
+    );
+    if (placed) return true;
     return user.hasAnyPermission([`${team.clubId}_edit:team`, `${team.clubId}_enter:results`]);
   };
 
-  const home = await belongsTo(encounter.homeTeamId, encounter.tempHomeCaptainId);
-  const away = await belongsTo(encounter.awayTeamId, encounter.tempAwayCaptainId);
-  if (!home && !away) return NO_ACCESS;
+  return Promise.all(
+    encounters.map(async (encounter) => {
+      const revealAt = lineupRevealAt(encounter);
+      const started = !!revealAt && now >= revealAt;
+      // The home side appoints the game leader, so the game leader sees both line-ups from the
+      // planned start only, like the opposing team and like the game leader's other rights.
+      if (started && userId === encounter.gameLeaderId) return FULL_ACCESS;
 
-  const revealAt = lineupRevealAt(encounter);
-  if (revealAt && now >= revealAt) return FULL_ACCESS;
-
-  return { home, away };
+      const home = await belongsTo(encounter, encounter.homeTeamId, encounter.tempHomeCaptainId);
+      const away = await belongsTo(encounter, encounter.awayTeamId, encounter.tempAwayCaptainId);
+      if (!home && !away) return NO_ACCESS;
+      return started ? FULL_ACCESS : { home, away };
+    })
+  );
 }
 
 function isInLineup(playerId: string, lineup: Pick<Assembly, "captainId" | "assembly">) {
@@ -129,9 +163,40 @@ function isInLineup(playerId: string, lineup: Pick<Assembly, "captainId" | "asse
   return slots.flat().includes(playerId);
 }
 
-// One answer per caller and encounter. The key is the request's user object, which is built
-// per request, so nothing is shared between requests or callers.
-const accessCache = new WeakMap<object, Map<string, Promise<LineupAccess>>>();
+// One loader per caller. The key is the request's user object, which is built per request, so
+// nothing is shared between requests or callers. The loader answers every encounter asked for
+// in the same tick together and keeps each answer for the rest of the request, so a list of
+// encounters costs one query per kind instead of a few per row.
+interface AccessLoader {
+  loader: DataLoader<string, LineupAccess>;
+  /** Encounters a caller already had at hand, so they are not loaded again. */
+  known: Map<string, LineupEncounter>;
+}
+const accessLoaders = new WeakMap<object, AccessLoader>();
+
+function accessLoaderFor(user: NonNullable<Viewer>): AccessLoader {
+  let entry = accessLoaders.get(user);
+  if (!entry) {
+    const known = new Map<string, LineupEncounter>();
+    const loader = new DataLoader<string, LineupAccess>(async (ids) => {
+      const missing = ids.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        const rows = await EncounterCompetition.findAll({
+          attributes: ENCOUNTER_ATTRIBUTES,
+          where: { id: { [Op.in]: missing } },
+        });
+        for (const row of rows) known.set(row.id, row);
+      }
+      const found = ids.map((id) => known.get(id)).filter((row): row is LineupEncounter => !!row);
+      const access = await resolveLineupAccessForAll(user, found);
+      const byId = new Map(found.map((row, index) => [row.id, access[index]]));
+      return ids.map((id) => byId.get(id) ?? NO_ACCESS);
+    });
+    entry = { loader, known };
+    accessLoaders.set(user, entry);
+  }
+  return entry;
+}
 
 /**
  * Which side's line-up `user` may see for an encounter. Pass the encounter when it is at hand,
@@ -143,25 +208,10 @@ export function getLineupAccess(
 ): Promise<LineupAccess> {
   if (!user?.id) return Promise.resolve(NO_ACCESS);
 
-  const encounterId = typeof encounter === "string" ? encounter : encounter.id;
-  let perUser = accessCache.get(user);
-  if (!perUser) {
-    perUser = new Map();
-    accessCache.set(user, perUser);
-  }
-
-  let access = perUser.get(encounterId);
-  if (!access) {
-    access = (async () => {
-      const row =
-        typeof encounter === "string"
-          ? await EncounterCompetition.findByPk(encounter, { attributes: ENCOUNTER_ATTRIBUTES })
-          : encounter;
-      return row ? resolveLineupAccess(user, row) : NO_ACCESS;
-    })();
-    perUser.set(encounterId, access);
-  }
-  return access;
+  const { loader, known } = accessLoaderFor(user);
+  if (typeof encounter === "string") return loader.load(encounter);
+  if (!known.has(encounter.id)) known.set(encounter.id, encounter);
+  return loader.load(encounter.id);
 }
 
 /**

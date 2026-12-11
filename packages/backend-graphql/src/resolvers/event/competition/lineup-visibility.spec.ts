@@ -109,7 +109,7 @@ describe("line-up visibility", () => {
       ["listed as a substitute", { assembly: { subtitudes: ["guest"] } }],
       ["the captain of the day", { captainId: "guest", assembly: {} }],
     ])("shows a non-member %s of the away line-up only that line-up", async (_, lineup) => {
-      lineups = [{ teamId: "away-team", ...lineup } as Partial<Assembly>];
+      lineups = [{ encounterId: "enc-1", teamId: "away-team", ...lineup } as Partial<Assembly>];
 
       await expect(resolveLineupAccess(makeUser("guest"), encounter, before)).resolves.toEqual({
         home: false,
@@ -145,8 +145,38 @@ describe("line-up visibility", () => {
       ).resolves.toEqual({ home: true, away: false });
     });
 
+    it("shows the game leader nothing before the start", async () => {
+      await expect(
+        resolveLineupAccess(makeUser("game-leader"), encounter, before)
+      ).resolves.toEqual({ home: false, away: false });
+    });
+
+    it("shows a game leader who plays for the home team only that line-up before the start", async () => {
+      memberships = [{ teamId: "home-team" }];
+
+      await expect(
+        resolveLineupAccess(makeUser("game-leader"), encounter, before)
+      ).resolves.toEqual({ home: true, away: false });
+    });
+
+    it("shows the game leader both line-ups from the start", async () => {
+      await expect(resolveLineupAccess(makeUser("game-leader"), encounter, start)).resolves.toEqual(
+        { home: true, away: true }
+      );
+    });
+
+    it("does not count a line-up of another encounter", async () => {
+      lineups = [
+        { encounterId: "enc-other", teamId: "away-team", assembly: { subtitudes: ["guest"] } },
+      ] as Partial<Assembly>[];
+
+      await expect(resolveLineupAccess(makeUser("guest"), encounter, before)).resolves.toEqual({
+        home: false,
+        away: false,
+      });
+    });
+
     it.each([
-      ["the game leader", makeUser("game-leader")],
       ["an encounter admin", makeUser("admin", ["change-any:encounter"])],
       ["a global club admin", makeUser("admin", ["edit-any:club"])],
     ])("shows %s both line-ups before the start", async (_, user) => {
@@ -182,19 +212,32 @@ describe("line-up visibility", () => {
     });
 
     it("loads the encounter when only its id is given", async () => {
-      const findByPk = jest
-        .spyOn(EncounterCompetition, "findByPk")
-        .mockResolvedValue({ ...encounter, date: new Date(Date.now() + 24 * HOUR) } as never);
+      const findAll = jest
+        .spyOn(EncounterCompetition, "findAll")
+        .mockResolvedValue([{ ...encounter, date: new Date(Date.now() + 24 * HOUR) }] as never);
 
       await expect(getLineupAccess(makeUser("away-captain"), "enc-1")).resolves.toEqual({
         home: false,
         away: true,
       });
-      expect(findByPk).toHaveBeenCalledWith("enc-1", expect.anything());
+      expect(findAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers the encounters of one list together, with one query per kind", async () => {
+      const user = makeUser("home-captain");
+      const future = new Date(Date.now() + 24 * HOUR);
+      const list = ["enc-1", "enc-2", "enc-3"].map((id) => ({ ...encounter, id, date: future }));
+
+      const access = await Promise.all(list.map((row) => getLineupAccess(user, row)));
+
+      expect(access).toEqual(list.map(() => ({ home: true, away: false })));
+      expect(Team.findAll).toHaveBeenCalledTimes(1);
+      expect(TeamPlayerMembership.findAll).toHaveBeenCalledTimes(1);
+      expect(Assembly.findAll).toHaveBeenCalledTimes(1);
     });
 
     it("gives nothing for an encounter that does not exist", async () => {
-      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+      jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([]);
 
       await expect(getLineupAccess(makeUser("home-captain"), "gone")).resolves.toEqual({
         home: false,
@@ -214,7 +257,7 @@ describe("line-up visibility", () => {
       ["a home win", 1],
       ["an away forfeit", 5],
     ])("makes a game with %s public", async (_, winner) => {
-      const findByPk = jest.spyOn(EncounterCompetition, "findByPk");
+      const findByPk = jest.spyOn(EncounterCompetition, "findAll");
 
       await expect(
         getGameLineupAccess(makeUser(undefined), { ...unplayed, winner } as unknown as Game)
@@ -233,7 +276,7 @@ describe("line-up visibility", () => {
     });
 
     it("hides an unplayed competition game from an anonymous caller without a lookup", async () => {
-      const findByPk = jest.spyOn(EncounterCompetition, "findByPk");
+      const findByPk = jest.spyOn(EncounterCompetition, "findAll");
 
       await expect(getGameLineupAccess(makeUser(undefined), unplayed)).resolves.toEqual({
         home: false,
@@ -244,8 +287,8 @@ describe("line-up visibility", () => {
 
     it("applies the encounter's rule to an unplayed competition game", async () => {
       jest
-        .spyOn(EncounterCompetition, "findByPk")
-        .mockResolvedValue({ ...encounter, date: new Date(Date.now() + 24 * HOUR) } as never);
+        .spyOn(EncounterCompetition, "findAll")
+        .mockResolvedValue([{ ...encounter, date: new Date(Date.now() + 24 * HOUR) }] as never);
 
       await expect(getGameLineupAccess(makeUser("home-captain"), unplayed)).resolves.toEqual({
         home: true,
