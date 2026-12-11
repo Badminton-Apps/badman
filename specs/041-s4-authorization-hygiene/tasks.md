@@ -66,10 +66,10 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 6: Authentication plumbing (BAD-471, slice 5, US4)
 
-- [ ] T039 [P] [US4] Test, then select the JWKS key by the token's `kid` in BA/decorators/auth.decorator.ts
-- [ ] T040 [US4] Test, then a valid token without a player leaves `request.user` empty and sets `request.authPayload`; `claimAccount` reads the payload
-- [ ] T041 [US4] Test, then `AnonymousUser` in BA/decorators/user.decorator.ts that fails every check in every environment (dev bypass removed)
-- [ ] T042 [US4] Test, then locked roles only editable by `edit:claims` holders
+- [x] T039 [P] [US4] Test, then select the JWKS key by the token's `kid` in BA/decorators/auth.decorator.ts
+- [x] T040 [US4] Test, then a valid token without a player leaves `request.user` empty and sets `request.authPayload`; `claimAccount` reads the payload
+- [x] T041 [US4] Test, then `AnonymousUser` in BA/decorators/user.decorator.ts that fails every check in every environment (dev bypass removed)
+- [x] T042 [US4] Test, then locked roles only editable by `edit:claims` holders
 
 ## Phase 7: Convert every check to a policy (BAD-474, slice 6, US1)
 

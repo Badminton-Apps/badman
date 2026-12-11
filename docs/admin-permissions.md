@@ -233,8 +233,8 @@ npm run seed:admin
 
 ### How it works end-to-end
 
-1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS and loads the `Player` row. Does **not** block requests without a token — access control is entirely deferred to resolvers.
-2. The `@User()` decorator extracts `request.user`. If the DB lookup failed, returns a stub with `hasAnyPermission: () => false`.
+1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS, with the signing key named by the token's `kid`, puts the payload on `request.authPayload` and loads the `Player` row into `request.user`. A login without a player leaves `request.user` empty. Does **not** block requests without a token — access control is left to the operation's marker (`PolicyGuard`) or the resolver.
+2. The `@User()` decorator returns `request.user`, or an `AnonymousUser` that fails every permission check in every environment (BAD-471).
 3. Resolver calls `await user.hasAnyPermission([...])` — a simple `Array.includes` over a flat string array.
 4. That array is built by `getPermissions()` on the Player model:
    - Direct claims → their `.name` verbatim (e.g. `"edit:claims"`)
@@ -259,22 +259,14 @@ Claim strings are hardcoded across ~30 resolver files (`"edit:claims"`, `"edit:r
 **`canExecute` utility exists but is never used.**
 `libs/backend/graphql/src/utils/can-exexcute.ts` defines a structured permission-check helper. Zero imports. Every resolver re-implements the same inline `if (!(await user.hasAnyPermission([...]))) throw new UnauthorizedException(...)` pattern. Either adopt it everywhere or delete it.
 
-**Dev mode grants all permissions automatically.**
-`libs/backend/authorization/src/decorators/user.decorator.ts:16`:
-
-```typescript
-hasAnyPermission: () => env["NODE_ENV"] === "development" || false;
-```
-
-If `NODE_ENV` is misconfigured in a staging/production deployment, every unauthenticated request becomes superuser. Should be removed; use explicit permission mocking in tests instead.
+**~~Dev mode grants all permissions automatically.~~** Fixed in BAD-471: the anonymous user fails every check in every environment.
 
 #### 🟡 Moderate
 
 **Permission cache never invalidated.**
 `_cachedPermissions` is a Promise stored on the Player instance with no TTL and no event-based flush. If a role or claim is changed in the DB mid-session, the player retains stale permissions until a fresh Player is loaded. Fix: clear `_cachedPermissions` in the claim/role mutation resolvers after commit, or add a short TTL.
 
-**`Role.locked` is not enforced.**
-The field exists (`role.model.ts:73`) but is never checked before `deleteRole` or `updateRole`. It was presumably intended to protect system roles. Currently has no effect.
+**~~`Role.locked` is not enforced.~~** Fixed in BAD-471: a locked role (a predefined system role) is only changed or deleted by `edit:claims` holders; club admins may add and remove members, but not the last one.
 
 **Inconsistent fallback patterns.**
 Some resolvers check `[scoped, edit-any:X]` (correct), others check only the scoped form (incomplete). `claim.resolver.ts` has no `edit-any` fallback at all. No documented rule for when a global override should exist.
@@ -342,17 +334,13 @@ const scopedClaims = roles.flatMap(
 );
 ```
 
-#### 4. Remove dev auto-grant (Low effort)
+#### 4. Remove dev auto-grant
 
-Delete the `NODE_ENV === "development"` shortcut in `user.decorator.ts`. In tests, pass a mock Player with explicit `hasAnyPermission` stubs. This is what the resolver test convention already does.
+Done in BAD-471 (`AnonymousUser`).
 
-#### 5. Enforce `Role.locked` (Low effort)
+#### 5. Enforce `Role.locked`
 
-In `role.resolver.ts`, before any write:
-
-```typescript
-if (role.locked) throw new BadRequestException("Cannot modify a locked role");
-```
+Done in BAD-471 (`role.resolver.ts`, `assertLockedRoleEditable`).
 
 #### 6. Document and enforce the `edit-any` fallback rule (Medium effort)
 

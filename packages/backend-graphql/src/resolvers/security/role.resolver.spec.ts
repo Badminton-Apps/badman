@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Club, Player, Role } from "@badman/backend-database";
@@ -7,7 +7,7 @@ import { RoleResolver } from "./role.resolver";
 
 describe("RoleResolver", () => {
   let resolver: RoleResolver;
-  let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
+  let mockTransaction: { commit: jest.Mock; rollback: jest.Mock; LOCK: { UPDATE: string } };
 
   const buildUser = (allowed: boolean) =>
     ({
@@ -30,7 +30,7 @@ describe("RoleResolver", () => {
   } as unknown as Role;
 
   beforeEach(async () => {
-    mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
+    mockTransaction = { commit: jest.fn(), rollback: jest.fn(), LOCK: { UPDATE: "UPDATE" } };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -145,13 +145,13 @@ describe("RoleResolver", () => {
     });
 
     it("accepts the stored lock sent back unchanged", async () => {
-      const role = freshRole({ locked: true });
+      const role = freshRole({ locked: false });
       jest.spyOn(Role, "findByPk").mockResolvedValue(role);
 
       await resolver.updateRole(clubRoleAdmin(), {
         id: "role-uuid",
         name: "Board",
-        locked: true,
+        locked: false,
         claims: [],
       });
       expect(role.update).toHaveBeenCalledWith({ name: "Board" }, expect.anything());
@@ -178,6 +178,169 @@ describe("RoleResolver", () => {
       await resolver.updateRole(clubRoleAdmin(), { id: "role-uuid", name: "Board" });
       expect(role.setClaims).not.toHaveBeenCalled();
       expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+  });
+
+  describe("locked roles (BAD-471)", () => {
+    // A locked role is a predefined system role: only claim admins (`edit:claims`)
+    // change or delete it; club admins may add and remove members, but not the last.
+    const lockedRole = (members = 2) =>
+      ({
+        id: "role-uuid",
+        linkId: "club-uuid",
+        linkType: "club",
+        locked: true,
+        update: jest.fn().mockResolvedValue(undefined),
+        setClaims: jest.fn().mockResolvedValue(undefined),
+        destroy: jest.fn().mockResolvedValue(undefined),
+        addPlayer: jest.fn().mockResolvedValue(undefined),
+        removePlayer: jest.fn().mockResolvedValue(undefined),
+        countPlayer: jest.fn().mockResolvedValue(members),
+        hasPlayer: jest.fn().mockResolvedValue(true),
+      }) as unknown as Role & Record<string, jest.Mock>;
+    const clubAdmin = () => testPlayer(["club-uuid_edit:role"]) as unknown as Player;
+    const claimAdmin = () =>
+      testPlayer(["club-uuid_edit:role", "edit:claims"]) as unknown as Player;
+
+    it("refuses a club admin who renames a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(
+        resolver.updateRole(clubAdmin(), { id: "role-uuid", name: "Renamed" })
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(role.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses a club admin who changes the claims of a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(
+        resolver.updateRole(clubAdmin(), { id: "role-uuid", claims: [] })
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(role.setClaims).not.toHaveBeenCalled();
+    });
+
+    it("lets a claim admin change a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await resolver.updateRole(claimAdmin(), { id: "role-uuid", name: "Renamed", claims: [] });
+      expect(role.update).toHaveBeenCalledWith({ name: "Renamed" }, expect.anything());
+      expect(role.setClaims).toHaveBeenCalled();
+    });
+
+    it("refuses a club admin who deletes a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(resolver.deleteRole(clubAdmin(), "role-uuid")).rejects.toBeInstanceOf(
+        ForbiddenException
+      );
+      expect(role.destroy).not.toHaveBeenCalled();
+    });
+
+    it("lets a claim admin delete a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+
+      await expect(resolver.deleteRole(claimAdmin(), "role-uuid")).resolves.toBe(true);
+      expect(role.destroy).toHaveBeenCalled();
+    });
+
+    it("lets a club admin add a member to a locked role", async () => {
+      const role = lockedRole();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await expect(resolver.addPlayerToRole(clubAdmin(), "role-uuid", "p1")).resolves.toBe(true);
+      expect(role.addPlayer).toHaveBeenCalled();
+    });
+
+    it("lets a club admin remove a member while others remain", async () => {
+      const role = lockedRole(2);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await expect(resolver.removePlayerFromRole(clubAdmin(), "role-uuid", "p1")).resolves.toBe(
+        true
+      );
+      expect(role.removePlayer).toHaveBeenCalled();
+    });
+
+    it("refuses a club admin who removes the last member of a locked role", async () => {
+      const role = lockedRole(1);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await expect(
+        resolver.removePlayerFromRole(clubAdmin(), "role-uuid", "p1")
+      ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "playerId" } });
+      expect(role.removePlayer).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    it("locks the role row before counting its members", async () => {
+      const role = lockedRole(2);
+      const findByPk = jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await resolver.removePlayerFromRole(clubAdmin(), "role-uuid", "p1");
+      expect(findByPk).toHaveBeenCalledWith("role-uuid", {
+        transaction: mockTransaction,
+        lock: "UPDATE",
+      });
+    });
+
+    it("does nothing for a player who is not a member of the locked role", async () => {
+      const role = lockedRole(1);
+      (role.hasPlayer as jest.Mock).mockResolvedValue(false);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p2" } as Player);
+
+      await expect(resolver.removePlayerFromRole(clubAdmin(), "role-uuid", "p2")).resolves.toBe(
+        true
+      );
+      expect(role.removePlayer).not.toHaveBeenCalled();
+    });
+
+    it("refuses a club admin who creates a locked role", async () => {
+      const create = jest.spyOn(Role, "create");
+      await expect(
+        resolver.createRole(clubAdmin(), {
+          name: "Board",
+          linkId: "club-uuid",
+          linkType: "club",
+          locked: true,
+          claims: [],
+        } as never)
+      ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "locked" } });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("lets a claim admin create a locked role", async () => {
+      const created = { setClaims: jest.fn().mockResolvedValue(undefined) } as unknown as Role;
+      jest.spyOn(Role, "create").mockResolvedValue(created);
+      await expect(
+        resolver.createRole(claimAdmin(), {
+          name: "Board",
+          linkId: "club-uuid",
+          linkType: "club",
+          locked: true,
+          claims: [],
+        } as never)
+      ).resolves.toBe(created);
+    });
+
+    it("lets a claim admin remove the last member of a locked role", async () => {
+      const role = lockedRole(1);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await expect(resolver.removePlayerFromRole(claimAdmin(), "role-uuid", "p1")).resolves.toBe(
+        true
+      );
     });
   });
 

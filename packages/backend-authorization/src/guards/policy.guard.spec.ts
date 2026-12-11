@@ -69,8 +69,18 @@ class Resolver {
 describe("PolicyGuard", () => {
   const guard = new PolicyGuard(new Reflector());
 
-  const run = (handler: keyof Resolver, user: unknown, args: unknown = {}) =>
-    guard.canActivate(graphqlContext(Resolver.prototype[handler], Resolver, args, { user }));
+  /** A linked player comes with its token payload, as PermGuard sets both. */
+  const run = (handler: keyof Resolver, user: unknown, args: unknown = {}) => {
+    const sub = (user as { sub?: string } | undefined)?.sub;
+    const req = { user, authPayload: sub ? { sub } : undefined };
+    return guard.canActivate(graphqlContext(Resolver.prototype[handler], Resolver, args, req));
+  };
+
+  /** A valid token whose login has no player: PermGuard sets only the payload (BAD-471). */
+  const runLogin = (handler: keyof Resolver, sub: string) =>
+    guard.canActivate(
+      graphqlContext(Resolver.prototype[handler], Resolver, {}, { authPayload: { sub } })
+    );
 
   it("lets operations without a marker through (until every operation is converted)", async () => {
     await expect(run("unmarked", undefined)).resolves.toBe(true);
@@ -85,9 +95,7 @@ describe("PolicyGuard", () => {
   });
 
   it("refuses a login without a player on a logged-in operation", async () => {
-    await expect(run("own", { sub: "auth0|unknown" })).rejects.toBeInstanceOf(
-      UnauthorizedException
-    );
+    await expect(runLogin("own", "auth0|unknown")).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it("lets a linked player call a logged-in operation", async () => {
@@ -100,7 +108,7 @@ describe("PolicyGuard", () => {
   });
 
   it("lets a login without a player call an authenticated operation", async () => {
-    await expect(run("claim", { sub: "auth0|new" })).resolves.toBe(true);
+    await expect(runLogin("claim", "auth0|new")).resolves.toBe(true);
     await expect(run("claim", player([]))).resolves.toBe(true);
   });
 
