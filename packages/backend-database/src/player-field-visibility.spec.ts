@@ -15,13 +15,9 @@ const viewer = (id: string, permissions: string[] = []): PlayerFieldViewer => ({
 });
 
 describe.each([
-  [
-    "canSeePlayerDetails",
-    canSeePlayerDetails,
-    ["details-any:player", `${PLAYER_ID}_details:player`],
-  ],
+  ["canSeePlayerDetails", canSeePlayerDetails, ["details-any:player"]],
   ["canSeePlayerAccount", canSeePlayerAccount, ["edit:claims"]],
-  ["canSeePlayerSub", canSeePlayerSub, ["edit-any:player", `${PLAYER_ID}_edit:player`]],
+  ["canSeePlayerSub", canSeePlayerSub, ["edit-any:player"]],
 ] as const)("%s", (_name, rule, permissions) => {
   it.each([
     ["no viewer", undefined],
@@ -50,10 +46,9 @@ describe.each([
     await expect(rule(viewer("admin", [permission]), PLAYER_ID)).resolves.toBe(true);
   });
 
-  it("refuses a permission scoped to another player", async () => {
-    const scoped = permissions.map((permission) => permission.replace(PLAYER_ID, "player-2"));
-    const onlyScoped = scoped.filter((permission) => permission.startsWith("player-2"));
+  it("refuses a permission scoped by the player's id, which no role can grant", async () => {
+    const scoped = [`${PLAYER_ID}_details:player`, `${PLAYER_ID}_edit:player`];
 
-    await expect(rule(viewer("admin", onlyScoped), PLAYER_ID)).resolves.toBe(false);
+    await expect(rule(viewer("admin", scoped), PLAYER_ID)).resolves.toBe(false);
   });
 });

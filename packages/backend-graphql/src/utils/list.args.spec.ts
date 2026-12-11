@@ -74,6 +74,23 @@ describe("ListArgs.toFindOptions", () => {
     }
   );
 
+  it.each([
+    ["a location's phone number", { name: "Location" }, { phone: "03" }],
+    ["a column no model protects", { name: "Team" }, { birthDate: "2010-01-01" }],
+  ])("allows a filter on %s when the list names its model", (_what, model, where) => {
+    expect(() => ListArgs.toFindOptions(listArgs({ where }), model)).not.toThrow();
+  });
+
+  it.each([
+    ["its own protected column", { name: "Team" }, { email: "captain@example.com" }, "email"],
+    ["a joined player column", { name: "Location" }, { "$Player.phone$": "0470" }, "phone"],
+    ["a column under an unknown alias", { name: "Location" }, { "$players.email$": "x" }, "email"],
+  ])("still refuses %s when the list names its model", (_what, model, where, field) => {
+    expect(() => ListArgs.toFindOptions(listArgs({ where }), model)).toThrow(
+      expect.objectContaining({ extensions: { code: ErrorCode.BAD_USER_INPUT, field } })
+    );
+  });
+
   it("does not mistake a value for a column", () => {
     expect(() =>
       ListArgs.toFindOptions(listArgs({ where: { firstName: "email", lastName: ["phone"] } }))

@@ -31,11 +31,15 @@ const canSee = async (
   return viewer.hasAnyPermission(permissions);
 };
 
-/** Contact details and birth date: the player, or a holder of the details permission. */
+/**
+ * Contact details and birth date: the player, or a holder of the global details claim.
+ * The club claim `details:player` reaches a permission as `<clubId>_details:player`
+ * and is not checked here: no rule yet says which club's admins see which player.
+ */
 export const canSeePlayerDetails = (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined
-) => canSee(viewer, playerId, ["details-any:player", `${playerId}_details:player`]);
+) => canSee(viewer, playerId, ["details-any:player"]);
 
 /** Rights, roles and personal settings: the player, or whoever manages rights. */
 export const canSeePlayerAccount = (
@@ -47,7 +51,7 @@ export const canSeePlayerAccount = (
 export const canSeePlayerSub = (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined
-) => canSee(viewer, playerId, ["edit-any:player", `${playerId}_edit:player`]);
+) => canSee(viewer, playerId, ["edit-any:player"]);
 
 const viewerOf = (ctx: MiddlewareContext): PlayerFieldViewer | undefined => ctx.context?.req?.user;
 

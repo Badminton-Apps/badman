@@ -85,7 +85,7 @@ export class ClubsResolver {
 
   @ResolveField(() => [Location])
   async locations(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Location[]> {
-    return club.getLocations(ListArgs.toFindOptions(listArgs));
+    return club.getLocations(ListArgs.toFindOptions(listArgs, Location));
   }
 
   @ResolveField(() => [Comment])
