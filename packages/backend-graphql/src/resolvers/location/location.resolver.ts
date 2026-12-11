@@ -53,7 +53,7 @@ export class LocationResolver {
 
   @Query(() => [Location])
   async locations(@Args() listArgs: ListArgs): Promise<Location[]> {
-    return Location.findAll(ListArgs.toFindOptions(listArgs));
+    return Location.findAll(ListArgs.toFindOptions(listArgs, Location));
   }
 
   @ResolveField(() => Coordinates, { nullable: true })

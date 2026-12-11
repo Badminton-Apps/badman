@@ -1,3 +1,4 @@
+import { Authorize, globalClaim } from "@badman/backend-authorization";
 import { Player, RankingPlace } from "@badman/backend-database";
 import { Controller, Get, Logger, OnModuleDestroy, Query, Res } from "@nestjs/common";
 import { FastifyReply } from "fastify";
@@ -7,6 +8,8 @@ import { join } from "path";
 import { Op } from "sequelize";
 import { RankingSystemService } from "../services/system/ranking-system.service";
 
+// Every route here returns a file with player names and member ids.
+@Authorize(globalClaim("edit:ranking"))
 @Controller({
   path: "ranking",
 })

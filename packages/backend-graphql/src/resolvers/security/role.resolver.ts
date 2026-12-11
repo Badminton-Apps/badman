@@ -38,8 +38,26 @@ export class RoleResolver {
   }
 
   @ResolveField(() => [Player])
-  async players(@Parent() role: Role, @Args() listArgs: ListArgs): Promise<Player[]> {
+  async players(
+    @User() user: Player,
+    @Parent() role: Role,
+    @Args() listArgs: ListArgs
+  ): Promise<Player[]> {
+    // Who holds a role says what that player may do, so only the people who manage the role read it.
+    if (!(await user.hasAnyPermission(this.roleMemberReaders(role)))) {
+      return [];
+    }
     return role.getPlayers(ListArgs.toFindOptions(listArgs));
+  }
+
+  private roleMemberReaders(role: Role): string[] {
+    return [
+      "edit:claims",
+      `${role.linkId}_edit:role`,
+      `${role.linkId}_edit:${role.linkType}`,
+      "edit-any:club",
+      ...(role.linkType === SecurityType.COMPETITION ? ["edit:competition"] : []),
+    ];
   }
 
   @ResolveField(() => [Claim])

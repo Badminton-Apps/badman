@@ -96,7 +96,4 @@ export const UNMARKED_ALLOW_LIST: readonly string[] = [
   "packages/backend-graphql/src/resolvers/team/team.resolver.ts#TeamsResolver.removeLocationFromTeam",
   "packages/backend-graphql/src/resolvers/team/team.resolver.ts#TeamsResolver.removePlayerFromTeam",
   "packages/backend-graphql/src/resolvers/team/team.resolver.ts#TeamsResolver.updatePlayerMetaForSubEvent",
-  "packages/backend-ranking/src/controllers/ranking.controller.ts#RankingController.export",
-  "packages/backend-ranking/src/controllers/ranking.controller.ts#RankingController.exportNotVisual",
-  "packages/backend-ranking/src/controllers/ranking.controller.ts#RankingController.exportVisual",
 ];
