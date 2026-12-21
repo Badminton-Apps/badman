@@ -23,6 +23,7 @@ import { NotificationsModule } from "@badman/backend-notifications";
 import { OrchestratorModule } from "@badman/backend-orchestrator";
 import { PupeteerModule } from "@badman/backend-pupeteer";
 import { QueueModule } from "@badman/backend-queue";
+import { RankingRoutesModule } from "@badman/backend-ranking";
 import { SearchModule } from "@badman/backend-search";
 import { TransferLoanModule } from "@badman/backend-transfer-loan";
 import { TranslateModule } from "@badman/backend-translate";
@@ -93,6 +94,8 @@ const envFilePath = join(projectRoot, envFileName);
     PupeteerModule,
     SearchModule,
     QueueModule,
+    // Ranking upload and export routes; the workers only load the services (BAD-489).
+    RankingRoutesModule,
     HealthModule,
     TranslateModule,
     OrchestratorModule,

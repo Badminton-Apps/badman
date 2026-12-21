@@ -7,6 +7,8 @@
     // test results depend on the timezone these set up.
     "jest.global-setup.js",
     "jest.also-run-in-timezone.ts",
+    // shared spec helper; a change must rerun the specs that import it.
+    "jest.module-controllers.ts",
     ".nvmrc",
     // lint output depends on these; without them a config change
     // leaves every package's lint result cached and stale.

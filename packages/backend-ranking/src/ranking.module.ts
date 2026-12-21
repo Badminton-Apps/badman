@@ -1,7 +1,6 @@
 import { DatabaseModule } from "@badman/backend-database";
 import { QueueModule } from "@badman/backend-queue";
 import { Module } from "@nestjs/common";
-import { RankingController, UploadRankingController } from "./controllers";
 import {
   CalculationService,
   PlaceService,
@@ -13,8 +12,12 @@ import { BelgiumFlandersPlacesModule } from "@badman/belgium-flanders-places";
 import { BelgiumFlandersPointsModule } from "@badman/belgium-flanders-points";
 import { ConfigModule } from "@nestjs/config";
 
+/**
+ * The ranking services. Registers no routes, so the workers can load it
+ * without the API's authorization guards; the routes are in
+ * RankingRoutesModule (BAD-489).
+ */
 @Module({
-  controllers: [UploadRankingController, RankingController],
   imports: [
     DatabaseModule,
     QueueModule,
@@ -29,6 +32,12 @@ import { ConfigModule } from "@nestjs/config";
     RankingSystemService,
     UpdateRankingService,
   ],
-  exports: [CalculationService, PointsService, PlaceService, RankingSystemService],
+  exports: [
+    CalculationService,
+    PointsService,
+    PlaceService,
+    RankingSystemService,
+    UpdateRankingService,
+  ],
 })
 export class RankingModule {}

@@ -346,6 +346,9 @@ importers:
       '@badman/backend-queue':
         specifier: workspace:*
         version: link:../../packages/backend-queue
+      '@badman/backend-ranking':
+        specifier: workspace:*
+        version: link:../../packages/backend-ranking
       '@badman/backend-search':
         specifier: workspace:*
         version: link:../../packages/backend-search
