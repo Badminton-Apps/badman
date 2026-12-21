@@ -117,7 +117,7 @@ Badman keeps each team's line-up as it was at the planned start apart from the c
 | `assembly`, `captainId` | The current line-up, with the changes made after the start |
 | `startAssembly`, `startCaptainId` | The line-up and captain at the start. Set by the first change after the start |
 | `changedAfterStartAt` | When the first change after the start was saved. `null`: not changed since the start, so `assembly` is still the line-up from the start |
-| `rankingDate` | The date (`yyyy-MM-dd`) whose ranking orders the line-up from the start: the playing date of the encounter at the start. Saves before the start follow a moved encounter; changes after the start keep it (for BAD-456). `null` for an encounter without a date and for line-ups not saved since this field was added |
+| `rankingDate` | The date (`yyyy-MM-dd`) whose ranking orders the line-up from the start: the playing date the line-up was last checked against before the start. Saves before the start follow a moved encounter; changes after the start keep it, also when the encounter is moved later (for BAD-456). `null` for an encounter without a date and for line-ups not saved since this field was added |
 
 A line-up first saved after the start has `changedAfterStartAt` set and `startAssembly` `null`: no line-up existed at the start. The new fields follow the same visibility as the line-up itself ([`lineup-visibility-rules.md`](lineup-visibility-rules.md)).
 

@@ -122,8 +122,12 @@ export class AssemblyResolver {
       throw new BadRequestException(`Team ${team.id} does not play in encounter ${encounter.id}`);
     }
 
+    // One moment decides both who may save and whether the line-up from the start is kept.
+    const now = new Date();
+    const started = hasEncounterStarted(encounter, now);
+
     // Checked outside the try below: its catch swallows errors and returns null.
-    if (!(await this._canEditAssembly(user, encounter, team))) {
+    if (!(await this._canEditAssembly(user, encounter, team, now))) {
       throw new UnauthorizedException(`You do not have permission to edit this team's assembly`);
     }
 
@@ -131,10 +135,8 @@ export class AssemblyResolver {
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
 
-    const now = new Date();
-    const started = hasEncounterStarted(encounter, now);
     // The ranking date of the line-up from the start (BAD-494, for BAD-456): saves before the
-    // start follow the encounter's date, changes after the start keep it.
+    // start follow the encounter's date, changes after the start keep the last one checked.
     const rankingDate = encounter.date ? lineUpOrderRankingDate(encounter.date) : null;
 
     try {
@@ -193,7 +195,10 @@ export class AssemblyResolver {
           updateData.startAssembly = assemblyDb.assembly;
           updateData.startCaptainId = assemblyDb.captainId;
           updateData.changedAfterStartAt = now;
-          updateData.rankingDate = rankingDate;
+          // The date the line-up was last checked against before the start. The encounter's
+          // date may have moved since (e.g. finished on a later date), so only a line-up never
+          // saved since this field was added falls back to the current date.
+          updateData.rankingDate = assemblyDb.rankingDate ?? rankingDate;
         }
 
         // Handle assembly data - ensure all keys are always present
@@ -256,9 +261,10 @@ export class AssemblyResolver {
   private async _canEditAssembly(
     user: Player,
     encounter: EncounterCompetition,
-    team: Team
+    team: Team,
+    now: Date
   ): Promise<boolean> {
-    const started = hasEncounterStarted(encounter);
+    const started = hasEncounterStarted(encounter, now);
     const tempCaptainId =
       encounter.homeTeamId === team.id ? encounter.tempHomeCaptainId : encounter.tempAwayCaptainId;
     const isCaptain = user.id === team.captainId || user.id === tempCaptainId;
@@ -274,12 +280,12 @@ export class AssemblyResolver {
     if (hasClaim) return true;
 
     if (user.id === encounter.gameLeaderId) {
-      this._refuseLogged(user, encounter, team, () => assertGameLeaderWindowOpen(encounter));
+      this._refuseLogged(user, encounter, team, () => assertGameLeaderWindowOpen(encounter, now));
       return true;
     }
 
     if (started && (isCaptain || (await user.hasAnyPermission(clubClaims)))) {
-      this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter));
+      this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter, now));
     }
     return false;
   }

@@ -129,7 +129,7 @@ export class Assembly extends Model<Assembly> {
   @Field(() => String, {
     nullable: true,
     description:
-      "The date (yyyy-MM-dd) whose ranking orders the line-up from the start: the playing date of the encounter at the start. Saves before the start follow a moved encounter; changes after the start keep it. Null for an encounter without a date.",
+      "The date (yyyy-MM-dd) whose ranking orders the line-up from the start: the playing date the line-up was last checked against before the start. Saves before the start follow a moved encounter; changes after the start keep it, also when the encounter is moved later. Null for an encounter without a date.",
   })
   @Column(DataType.DATEONLY)
   rankingDate?: string | null;

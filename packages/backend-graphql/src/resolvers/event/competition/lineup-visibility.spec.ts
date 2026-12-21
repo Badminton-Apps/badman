@@ -116,7 +116,12 @@ describe("line-up visibility", () => {
       await expect(resolveLineupAccess(makeUser("guest"), encounter, before)).resolves.toEqual({
         home: false,
         away: true,
-      });
+      }); // The kept line-up is only checked when the query loads it.
+      expect(Assembly.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attributes: expect.arrayContaining(["startAssembly", "startCaptainId"]),
+        })
+      );
     });
 
     it.each([["home-club_edit:team"], ["home-club_enter:results"]])(

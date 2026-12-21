@@ -8,7 +8,7 @@
  * - startAssembly / startCaptainId: the line-up and captain at the start, copied by the first
  *   change after the start;
  * - changedAfterStartAt: when that first change was saved (null: unchanged since the start);
- * - rankingDate: the playing date whose ranking orders the line-up from the start.
+ * - rankingDate: the playing date the line-up was last checked against before the start.
  *
  * Nullable columns without a default, so adding them does not rewrite the table. Existing rows
  * are not backfilled: for an encounter already played the stored encounter date may no longer

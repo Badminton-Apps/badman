@@ -463,6 +463,28 @@ describe("AssemblyResolver", () => {
           );
         });
 
+        it("keeps the ranking date checked before the start when the encounter moved since", async () => {
+          // Saved before the start for 14 November; the sync later moved the encounter to 28 November.
+          encounterAt(new Date("2026-11-28T20:00:00+01:00"));
+          jest.useFakeTimers({ now: new Date("2026-11-28T20:30:00+01:00") });
+          const row = savedLineup({ rankingDate: "2026-11-14" });
+
+          await resolver.createAssembly(userWith("leader-uuid"), { ...input, single1: "p9" });
+
+          expect(row.update).toHaveBeenCalledWith(
+            expect.objectContaining({ startAssembly: startLineup, rankingDate: "2026-11-14" })
+          );
+        });
+
+        it("falls back to the playing date for a line-up saved before the ranking date existed", async () => {
+          jest.useFakeTimers({ now: at("20:30") });
+          const row = savedLineup({ rankingDate: null });
+
+          await resolver.createAssembly(userWith("leader-uuid"), { ...input, single1: "p9" });
+
+          expect(row.update.mock.calls[0][0].rankingDate).toBe("2026-11-14");
+        });
+
         it("does not overwrite the kept line-up on a second change", async () => {
           jest.useFakeTimers({ now: at("21:00") });
           const row = savedLineup({
