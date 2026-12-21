@@ -48,6 +48,7 @@ import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, WhereArgs, queryFixer } from "../../utils";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerAssociationService } from "./player-association.service";
+import { canSeeSide, getGameLineupAccess } from "../event/competition/lineup-visibility";
 
 const PLAYERS_DEFAULT_TAKE = 25;
 const PLAYERS_MAX_TAKE = 200;
@@ -258,8 +259,28 @@ export class PlayersResolver {
   }
 
   @ResolveField(() => [Game])
-  async games(@Parent() player: Player, @Args() listArgs: ListArgs): Promise<Game[]> {
-    return player.getGames(ListArgs.toFindOptions(listArgs));
+  async games(
+    @User() user: Player,
+    @Parent() player: Player,
+    @Args() listArgs: ListArgs
+  ): Promise<Game[]> {
+    const games = await player.getGames(ListArgs.toFindOptions(listArgs));
+    if (user?.id && user.id === player.id) {
+      return games;
+    }
+
+    // A game without a result is part of a line-up: leave it out unless the caller may see
+    // the side this player is placed on.
+    const visible = await Promise.all(
+      games.map(async (game) =>
+        canSeeSide(
+          await getGameLineupAccess(user, game),
+          (game as Game & { GamePlayerMembership?: GamePlayerMembership }).GamePlayerMembership
+            ?.team
+        )
+      )
+    );
+    return games.filter((_, index) => visible[index]);
   }
 
   @ResolveField(() => [TeamWithPlayerMembershipType])
