@@ -14,6 +14,7 @@ import {
   LocationRule,
   LocationRuleParams,
   SemesterRule,
+  StartHourRule,
   TeamClubRule,
 } from "./rules";
 
@@ -35,6 +36,7 @@ export class EncounterValidationService extends ValidationService<
     await this.registerRule(TeamClubRule);
     await this.registerRule(ExceptionRule);
     await this.registerRule(LocationRule, { activated: true });
+    await this.registerRule(StartHourRule);
 
     this._logger.log("Rules initialized");
   }
