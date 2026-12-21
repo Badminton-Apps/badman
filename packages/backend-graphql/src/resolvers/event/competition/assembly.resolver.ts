@@ -10,7 +10,7 @@ import {
 } from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { competitionLevels, sortPlayers } from "@badman/utils";
+import { competitionLevels, lineUpOrderRankingDate, sortPlayers } from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -131,6 +131,12 @@ export class AssemblyResolver {
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
 
+    const now = new Date();
+    const started = hasEncounterStarted(encounter, now);
+    // The ranking date of the line-up from the start (BAD-494, for BAD-456): saves before the
+    // start follow the encounter's date, changes after the start keep it.
+    const rankingDate = encounter.date ? lineUpOrderRankingDate(encounter.date) : null;
+
     try {
       const [assemblyDb, created] = await Assembly.findOrCreate({
         where: {
@@ -144,6 +150,9 @@ export class AssemblyResolver {
           isComplete: assembly.isComplete,
           teamId: assembly.teamId,
           playerId: user.id,
+          rankingDate,
+          // Saved for the first time after the start: there is no line-up from the start to keep.
+          changedAfterStartAt: started ? now : undefined,
           assembly: {
             single1: assembly?.single1 || undefined,
             single2: assembly?.single2 || undefined,
@@ -174,6 +183,18 @@ export class AssemblyResolver {
         if (assembly.encounterId !== undefined) updateData.encounterId = assembly.encounterId;
         if (assembly.teamId !== undefined) updateData.teamId = assembly.teamId;
         if (assembly.isComplete !== undefined) updateData.isComplete = assembly.isComplete;
+
+        if (!started) {
+          updateData.rankingDate = rankingDate;
+        } else if (!assemblyDb.changedAfterStartAt) {
+          // The first change after the start keeps the line-up as it was at the start
+          // (C320 art. 75§3, 76§1). Written in the same update as the change, so two
+          // concurrent first changes both keep the same original.
+          updateData.startAssembly = assemblyDb.assembly;
+          updateData.startCaptainId = assemblyDb.captainId;
+          updateData.changedAfterStartAt = now;
+          updateData.rankingDate = rankingDate;
+        }
 
         // Handle assembly data - ensure all keys are always present
         const currentAssembly = assemblyDb.assembly || {};

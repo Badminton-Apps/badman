@@ -401,6 +401,151 @@ describe("AssemblyResolver", () => {
           UnauthorizedException
         );
       });
+
+      describe("keeps the line-up from the start", () => {
+        const startLineup = {
+          single1: "p1",
+          single2: "p2",
+          double1: ["p1", "p3"],
+          subtitudes: ["p4"],
+        };
+
+        const savedLineup = (fields: Partial<Assembly> = {}) => {
+          const row = {
+            id: "a-existing",
+            encounterId: "enc-uuid",
+            teamId: "t-uuid",
+            captainId: "captain-uuid",
+            assembly: startLineup,
+            ...fields,
+          } as unknown as Assembly & { update: jest.Mock };
+          row.update = jest.fn().mockResolvedValue(row);
+          jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([row, false]);
+          return row;
+        };
+
+        it("keeps the original when the game leader changes the line-up after the start", async () => {
+          jest.useFakeTimers({ now: at("20:30") });
+          const row = savedLineup({ rankingDate: "2026-11-14" });
+
+          await resolver.createAssembly(userWith("leader-uuid"), {
+            ...input,
+            single1: "p9",
+            captainId: "p9",
+          });
+
+          expect(row.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+              assembly: expect.objectContaining({ single1: "p9", single2: "p2" }),
+              captainId: "p9",
+              startAssembly: startLineup,
+              startCaptainId: "captain-uuid",
+              changedAfterStartAt: at("20:30"),
+              rankingDate: "2026-11-14",
+            })
+          );
+        });
+
+        it("keeps the original also when an encounter admin changes it after the start", async () => {
+          jest.useFakeTimers({ now: at("21:00") });
+          const row = savedLineup();
+
+          await resolver.createAssembly(userWith("admin-uuid", ["change-any:encounter"]), {
+            ...input,
+            single1: "p9",
+          });
+
+          expect(row.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+              startAssembly: startLineup,
+              changedAfterStartAt: at("21:00"),
+            })
+          );
+        });
+
+        it("does not overwrite the kept line-up on a second change", async () => {
+          jest.useFakeTimers({ now: at("21:00") });
+          const row = savedLineup({
+            assembly: { ...startLineup, single1: "p9" },
+            startAssembly: startLineup,
+            startCaptainId: "captain-uuid",
+            changedAfterStartAt: at("20:30"),
+            rankingDate: "2026-11-14",
+          });
+
+          await resolver.createAssembly(userWith("leader-uuid"), { ...input, single2: "p8" });
+
+          const update = row.update.mock.calls[0][0];
+          expect(update.assembly).toEqual(
+            expect.objectContaining({ single1: "p9", single2: "p8" })
+          );
+          expect(update).not.toHaveProperty("startAssembly");
+          expect(update).not.toHaveProperty("startCaptainId");
+          expect(update).not.toHaveProperty("changedAfterStartAt");
+          expect(update).not.toHaveProperty("rankingDate");
+        });
+
+        it("stores the playing date as the ranking date on a save before the start", async () => {
+          jest.useFakeTimers({ now: at("19:59") });
+          const row = savedLineup();
+
+          await resolver.createAssembly(userWith("captain-uuid"), { ...input, single1: "p9" });
+
+          const update = row.update.mock.calls[0][0];
+          expect(update.rankingDate).toBe("2026-11-14");
+          expect(update).not.toHaveProperty("startAssembly");
+          expect(update).not.toHaveProperty("changedAfterStartAt");
+        });
+
+        it("follows a moved encounter's new date before the start", async () => {
+          encounterAt(new Date("2026-11-21T20:00:00+01:00"));
+          jest.useFakeTimers({ now: at("20:30") });
+          const row = savedLineup({ rankingDate: "2026-11-14" });
+
+          await resolver.createAssembly(userWith("captain-uuid"), { ...input, single1: "p9" });
+
+          expect(row.update.mock.calls[0][0].rankingDate).toBe("2026-11-21");
+        });
+
+        it("stores the ranking date on a new line-up before the start", async () => {
+          jest.useFakeTimers({ now: at("19:00") });
+          const findOrCreate = jest
+            .spyOn(Assembly, "findOrCreate")
+            .mockResolvedValue([saved, true]);
+
+          await resolver.createAssembly(userWith("captain-uuid"), { ...input, single1: "p1" });
+
+          const defaults = findOrCreate.mock.calls[0][0].defaults as Assembly;
+          expect(defaults.rankingDate).toBe("2026-11-14");
+          expect(defaults.changedAfterStartAt).toBeUndefined();
+        });
+
+        it("marks a line-up first saved after the start as having no start-time line-up", async () => {
+          jest.useFakeTimers({ now: at("20:30") });
+          const findOrCreate = jest
+            .spyOn(Assembly, "findOrCreate")
+            .mockResolvedValue([saved, true]);
+
+          await resolver.createAssembly(userWith("leader-uuid"), { ...input, single1: "p1" });
+
+          const defaults = findOrCreate.mock.calls[0][0].defaults as Assembly;
+          expect(defaults.startAssembly).toBeUndefined();
+          expect(defaults.changedAfterStartAt).toEqual(at("20:30"));
+          expect(defaults.rankingDate).toBe("2026-11-14");
+        });
+
+        it("stores no ranking date for an encounter without a date", async () => {
+          encounterAt(undefined);
+          jest.useFakeTimers({ now: at("20:30") });
+          const row = savedLineup();
+
+          await resolver.createAssembly(userWith("captain-uuid"), { ...input, single1: "p9" });
+
+          const update = row.update.mock.calls[0][0];
+          expect(update.rankingDate).toBeNull();
+          expect(update).not.toHaveProperty("startAssembly");
+        });
+      });
     });
 
     it("throws Error when assembly input is null", async () => {

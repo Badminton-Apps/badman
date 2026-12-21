@@ -108,6 +108,8 @@ describe("line-up visibility", () => {
       ["placed in a game", { assembly: { double2: ["someone", "guest"] } }],
       ["listed as a substitute", { assembly: { subtitudes: ["guest"] } }],
       ["the captain of the day", { captainId: "guest", assembly: {} }],
+      ["in the line-up kept from the start", { assembly: {}, startAssembly: { single3: "guest" } }],
+      ["the captain kept from the start", { assembly: {}, startCaptainId: "guest" }],
     ])("shows a non-member %s of the away line-up only that line-up", async (_, lineup) => {
       lineups = [{ encounterId: "enc-1", teamId: "away-team", ...lineup } as Partial<Assembly>];
 

@@ -1340,6 +1340,11 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       captainId: "away-captain",
       playerId: "away-captain",
       assembly: { single1: "away-player-1", subtitudes: [] },
+      // A line-up kept from the start (BAD-494) stays hidden with the rest of the content.
+      startAssembly: { single1: "away-player-0", subtitudes: [] },
+      startCaptainId: "away-captain",
+      changedAfterStartAt: new Date("2026-01-01T00:00:00Z"),
+      rankingDate: "2026-01-01",
     };
 
     type LineupGame = { winner: number; players: unknown[] };

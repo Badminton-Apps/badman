@@ -108,6 +108,21 @@ Code:
 - `packages/backend-graphql/src/resolvers/event/competition/assembly.resolver.ts` (`createAssembly`)
 - `packages/backend-graphql/src/resolvers/game/game.resolver.ts` (`createGame`, `updateGame`)
 
+## The line-up from the start
+
+Badman keeps each team's line-up as it was at the planned start apart from the changes made after it, like the paper line-ups and the encounter sheet (C320 art. 75§3, 76§1; Badminton Vlaanderen, S4-V2, BAD-494). The first `createAssembly` call from `date` onwards, by whoever may still make it (game leader or staff), copies the saved line-up before applying the change. Later changes leave the copy alone. On `Assembly`:
+
+| Field | Meaning |
+| --- | --- |
+| `assembly`, `captainId` | The current line-up, with the changes made after the start |
+| `startAssembly`, `startCaptainId` | The line-up and captain at the start. Set by the first change after the start |
+| `changedAfterStartAt` | When the first change after the start was saved. `null`: not changed since the start, so `assembly` is still the line-up from the start |
+| `rankingDate` | The date (`yyyy-MM-dd`) whose ranking orders the line-up from the start: the playing date of the encounter at the start. Saves before the start follow a moved encounter; changes after the start keep it (for BAD-456). `null` for an encounter without a date and for line-ups not saved since this field was added |
+
+A line-up first saved after the start has `changedAfterStartAt` set and `startAssembly` `null`: no line-up existed at the start. The new fields follow the same visibility as the line-up itself ([`lineup-visibility-rules.md`](lineup-visibility-rules.md)).
+
+Code: `packages/backend-graphql/src/resolvers/event/competition/assembly.resolver.ts` (`createAssembly`).
+
 ## Error codes
 
 | Code | When | `extensions` |
