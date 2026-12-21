@@ -46,6 +46,7 @@ export const ErrorCode = {
   // Result entry (packages/backend-graphql/src/resolvers/event/competition/result-edit-window.ts)
   RESULT_EDIT_WINDOW_CLOSED: "RESULT_EDIT_WINDOW_CLOSED",
   ENCOUNTER_NOT_STARTED: "ENCOUNTER_NOT_STARTED",
+  ENCOUNTER_FINISHED: "ENCOUNTER_FINISHED",
 
   // Encounter date change (packages/backend-graphql/src/resolvers/event/competition/encounter-change.resolver.ts)
   ENCOUNTER_NOT_FOUND: "ENCOUNTER_NOT_FOUND",

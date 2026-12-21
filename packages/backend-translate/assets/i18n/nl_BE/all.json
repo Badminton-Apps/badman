@@ -3558,7 +3558,8 @@
         "playersNotSaved": "De spelers zijn niet gewijzigd: de opstelling van {team} kon niet worden opgeslagen.",
         "playersNotSavedNoPermission": "De spelers zijn niet gewijzigd: je mag de opstelling van {team} niet wijzigen.",
         "playersNotSavedNotStarted": "De spelers zijn niet gewijzigd: de opstelling van {team} kan pas gewijzigd worden zodra de ontmoeting begonnen is.",
-        "playersNotSavedWindowClosed": "De spelers zijn niet gewijzigd: de periode om de opstelling van {team} te wijzigen is voorbij."
+        "playersNotSavedWindowClosed": "De spelers zijn niet gewijzigd: de periode om de opstelling van {team} te wijzigen is voorbij.",
+        "playersNotSavedFinished": "De spelers zijn niet gewijzigd: de ontmoeting is afgelopen, dus de opstelling van {team} kan enkel nog door de federatie gecorrigeerd worden."
       }
     },
     "settings": {
