@@ -1765,14 +1765,14 @@
               "successEdit": "Lidmaatschap bijgewerkt",
               "error": "Het opslaan van de clubgeschiedenis is mislukt. Probeer het opnieuw.",
               "confirmedNeedsTransferAdmin": "Alleen een transferbeheerder kan de bevestiging wijzigen.",
-              "clubNeedsGlobalAdmin": "Alleen een clubbeheerder van Badminton Vlaanderen kan een lidmaatschap naar een andere club verplaatsen.",
+              "clubNeedsGlobalAdmin": "Alleen een beheerder van Badminton Vlaanderen kan een lidmaatschap naar een andere club verplaatsen.",
               "permissionDenied": "Je mag deze clubgeschiedenis niet wijzigen.",
               "clubNotFound": "Deze club bestaat niet meer.",
               "membershipNotFound": "Dit lidmaatschap bestaat niet meer."
             },
             "hints": {
               "confirmedNeedsTransferAdmin": "Alleen een transferbeheerder kan dit wijzigen.",
-              "clubNeedsGlobalAdmin": "Alleen een clubbeheerder van Badminton Vlaanderen kan de club wijzigen."
+              "clubNeedsGlobalAdmin": "Alleen een beheerder van Badminton Vlaanderen kan de club wijzigen."
             },
             "warnings": {
               "losesConfirmation": "Door deze wijziging loopt het lidmaatschap langer. Het verliest zijn bevestiging tot een transferbeheerder het opnieuw bevestigt."
