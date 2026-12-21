@@ -182,6 +182,28 @@ describe("AssemblyResolver", () => {
         );
       });
 
+      it("refuses a finished encounter with ENCOUNTER_FINISHED and logs the refusal", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+          id: "enc-uuid",
+          date,
+          finished: true,
+          gameLeaderId: "leader-uuid",
+          homeTeamId: "t-uuid",
+          awayTeamId: "away-team-uuid",
+        } as unknown as EncounterCompetition);
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(
+          resolver.createAssembly(buildUser("leader-uuid", false), awayInput)
+        ).rejects.toMatchObject({
+          extensions: { code: ErrorCode.ENCOUNTER_FINISHED, encounterId: "enc-uuid" },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_FINISHED));
+      });
+
       it("refuses before the start with ENCOUNTER_NOT_STARTED and logs the refusal", async () => {
         jest.useFakeTimers({ now: new Date(date.getTime() - 1000) });
         const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();

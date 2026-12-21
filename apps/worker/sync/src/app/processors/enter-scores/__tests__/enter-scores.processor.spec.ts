@@ -876,6 +876,13 @@ describe("EnterScoresProcessor", () => {
       expect(encounter.update).not.toHaveBeenCalled();
     });
 
+    it("rolls back the entered games' row ids because nothing was saved", async () => {
+      await processor.enterScores(makeJob() as any);
+
+      expect(transactionManager.rollbackTransaction).toHaveBeenCalledWith("tx-1");
+      expect(transactionManager.commitTransaction).not.toHaveBeenCalled();
+    });
+
     it("still sends a dev success email", async () => {
       await processor.enterScores(makeJob() as any);
 
@@ -890,6 +897,30 @@ describe("EnterScoresProcessor", () => {
       formPage.enterGames.mockRejectedValue(new Error("game entry failed"));
 
       await expect(processor.enterScores(makeJob() as any)).rejects.toThrow("game entry failed");
+
+      expect(transactionManager.rollbackTransaction).toHaveBeenCalledWith("tx-1");
+      expect(transactionManager.commitTransaction).not.toHaveBeenCalled();
+    });
+
+    it("commits the entered games' row ids only after toernooi.nl confirmed the save", async () => {
+      await processor.enterScores(makeJob() as any);
+
+      expect(transactionManager.commitTransaction).toHaveBeenCalledWith("tx-1");
+      expect(formPage.waitForNavigation.mock.invocationCallOrder[0]).toBeLessThan(
+        transactionManager.commitTransaction.mock.invocationCallOrder[0]
+      );
+    });
+
+    it.each([
+      ["the save button is missing", () => formPage.clickSaveButton.mockResolvedValue(false)],
+      [
+        "row validation fails before the save",
+        () => formPage.getRowErrorMessages.mockResolvedValue(["Score missing"]),
+      ],
+    ])("rolls back the entered games' row ids when %s", async (_, arrange) => {
+      arrange();
+
+      await expect(processor.enterScores(makeJob() as any)).rejects.toThrow();
 
       expect(transactionManager.rollbackTransaction).toHaveBeenCalledWith("tx-1");
       expect(transactionManager.commitTransaction).not.toHaveBeenCalled();

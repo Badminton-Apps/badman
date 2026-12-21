@@ -2341,7 +2341,8 @@
         "playersNotSaved": "Les joueurs n'ont pas été modifiés : la composition de {team} n'a pas pu être enregistrée.",
         "playersNotSavedNoPermission": "Les joueurs n'ont pas été modifiés : vous n'êtes pas autorisé à modifier la composition de {team}.",
         "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
-        "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé."
+        "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
+        "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération."
       }
     }
   }

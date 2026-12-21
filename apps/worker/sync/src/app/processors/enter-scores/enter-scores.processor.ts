@@ -250,11 +250,16 @@ export class EnterScoresProcessor {
     this.logger.log("Row validation passed - no error messages found");
   }
 
+  /**
+   * Enters the games on the form. The row ids (and any mixed-doubles order fix) are written in a
+   * transaction that stays open: it is committed only once toernooi.nl confirmed the save, so a
+   * failed save never marks a game as being on toernooi.nl.
+   */
   private async enterGamesWithTransaction(
     encounter: EncounterCompetition,
     job: Job<{ encounterId: string }>,
     games?: Game[]
-  ): Promise<Game[]> {
+  ): Promise<{ entered: Game[]; transactionId: string }> {
     const transactionId = await this._transactionManager.transaction();
     const transaction = await this._transactionManager.getTransaction(transactionId);
     if (!transaction) {
@@ -267,9 +272,7 @@ export class EnterScoresProcessor {
       const entered = games
         ? await this.formPage.enterGames(encounter, transaction, games)
         : await this.formPage.enterGames(encounter, transaction);
-      await this._transactionManager.commitTransaction(transactionId);
-      this.logger.log("enter games transaction committed successfully");
-      return entered;
+      return { entered, transactionId };
     } catch (error) {
       this.logger.error(
         "Error during enterGames, rolling back transaction:",
@@ -629,14 +632,23 @@ export class EnterScoresProcessor {
     encounter: EncounterCompetition,
     job: Job<{ encounterId: string }>,
     shouldSave: boolean,
-    push: { mode: PushMode; enteredGames: Game[]; present: PresentGame[] }
+    push: { mode: PushMode; enteredGames: Game[]; present: PresentGame[] },
+    gamesTransactionId?: string
   ): Promise<void> {
     if (!shouldSave) {
       this.logger.log("Skipping save button because we are not in production");
+      if (gamesTransactionId) {
+        // Nothing was saved on toernooi.nl, so the entered games are not on it either.
+        await this._transactionManager.rollbackTransaction(gamesTransactionId);
+      }
       return;
     }
     if (push.mode !== "already_complete") {
       await this.waitForSaveResult();
+    }
+    if (gamesTransactionId) {
+      await this._transactionManager.commitTransaction(gamesTransactionId);
+      this.logger.log("enter games transaction committed after the save");
     }
     await encounter.update({ scoresSyncedAt: new Date() });
     await this.writeAuditLog(LoggingAction.ResultPushed, encounter, job, {
@@ -817,6 +829,7 @@ export class EnterScoresProcessor {
     const encounterId = job.data.encounterId;
     let encounter: EncounterCompetition | null = null;
     let enteredGames: Game[] = [];
+    let gamesTransactionId: string | undefined;
     const devEmailDestination = this.configService.get<string>("DEV_EMAIL_DESTINATION");
     try {
       await this.step("browser_open", () => this.openBrowser(preflight.headless));
@@ -857,9 +870,10 @@ export class EnterScoresProcessor {
 
       if (existing.kind === "empty") {
         await this.step("clear_fields", () => this.formPage.clearFields());
-        enteredGames = await this.step("enter_games", () =>
-          this.enterGamesWithTransaction(loaded, job)
-        );
+        ({ entered: enteredGames, transactionId: gamesTransactionId } = await this.step(
+          "enter_games",
+          () => this.enterGamesWithTransaction(loaded, job)
+        ));
         await this.step("optional_fields", () => this.enterOptionalFields(loaded));
       } else {
         // Completing: nothing on the form is cleared and the header fields already there stay.
@@ -867,25 +881,35 @@ export class EnterScoresProcessor {
           `Completing the result of encounter ${loaded.visualCode}: ${existing.missing.length} missing, ${existing.present.length} already present`
         );
         const missing = existing.missing;
-        enteredGames = await this.step("enter_games", () =>
-          this.enterGamesWithTransaction(loaded, job, missing)
-        );
+        ({ entered: enteredGames, transactionId: gamesTransactionId } = await this.step(
+          "enter_games",
+          () => this.enterGamesWithTransaction(loaded, job, missing)
+        ));
       }
       const present = existing.kind === "matches_badman" ? existing.present : [];
 
       await this.step("input_validation", () => this.formPage.enableInputValidation());
       await this.step("row_validation", () => this.validateRowMessages());
       await this.step("save", () =>
-        this.saveIfAllowed(loaded, job, preflight.shouldSave, {
-          mode: existing.kind === "empty" ? "fresh" : "completed",
-          enteredGames,
-          present,
-        })
+        this.saveIfAllowed(
+          loaded,
+          job,
+          preflight.shouldSave,
+          { mode: existing.kind === "empty" ? "fresh" : "completed", enteredGames, present },
+          gamesTransactionId
+        )
       );
       await this.step("notification", () =>
         this.sendNotificationEmail(loaded, devEmailDestination)
       );
     } catch (error: unknown) {
+      if (gamesTransactionId) {
+        // The save did not happen (or failed), so the entered games are not on toernooi.nl.
+        // A no-op when saveIfAllowed already committed or rolled back.
+        await this._transactionManager
+          .rollbackTransaction(gamesTransactionId)
+          .catch((e) => this.logger.error("Rolling back the enter games transaction failed", e));
+      }
       const normalizedError = this.normalizePageError(error);
       await this.handleFailure(normalizedError, job, encounter, encounterId, devEmailDestination);
       throw normalizedError;

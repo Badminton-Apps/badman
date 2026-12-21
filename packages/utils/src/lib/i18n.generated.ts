@@ -3864,6 +3864,7 @@ export type I18nTranslations = {
                     "playersNotSavedNoPermission": string;
                     "playersNotSavedNotStarted": string;
                     "playersNotSavedWindowClosed": string;
+                    "playersNotSavedFinished": string;
                 };
             };
             "settings": {

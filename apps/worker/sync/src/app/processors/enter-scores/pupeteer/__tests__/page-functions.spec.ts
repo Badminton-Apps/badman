@@ -1,5 +1,6 @@
 import { waitForSelectors } from "@badman/backend-pupeteer";
 import { clickSaveButton } from "../clickSaveButton";
+import { enableInputValidation } from "../enterExtra";
 import { getCurrentUrl } from "../getCurrentUrl";
 import { getRowErrorMessages } from "../getRowErrorMessages";
 import { waitForNavigation } from "../waitForNavigation";
@@ -205,5 +206,25 @@ describe("waitForNetworkIdle", () => {
     await expect(
       waitForNetworkIdle({ page: page as any }, { idleTime: 500, timeout: 5000 })
     ).rejects.toThrow("Network idle timeout");
+  });
+});
+
+// ── enableInputValidation ─────────────────────────────────────────────────────
+
+describe("enableInputValidation", () => {
+  it("blurs the last set field without clicking a position on the page", async () => {
+    const lastField = { click: jest.fn().mockResolvedValue(undefined) };
+    const page = makePage({
+      $$: jest.fn().mockResolvedValue([{ click: jest.fn() }, lastField]),
+      click: jest.fn(),
+      evaluate: jest.fn().mockResolvedValue("match_280_set_1"),
+    });
+
+    await enableInputValidation({ page: page as any });
+
+    expect(lastField.click).toHaveBeenCalledTimes(1);
+    // A click at the page's top-left corner hits the toernooi.nl logo and leaves the form.
+    expect(page.click).not.toHaveBeenCalled();
+    expect(page.evaluate).toHaveBeenCalledWith(expect.any(Function), lastField);
   });
 });
