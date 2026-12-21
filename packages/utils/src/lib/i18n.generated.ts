@@ -2062,6 +2062,19 @@ export type I18nTranslations = {
                             "messages": {
                                 "successAdd": string;
                                 "successEdit": string;
+                                "error": string;
+                                "confirmedNeedsTransferAdmin": string;
+                                "clubNeedsGlobalAdmin": string;
+                                "permissionDenied": string;
+                                "clubNotFound": string;
+                                "membershipNotFound": string;
+                            };
+                            "hints": {
+                                "confirmedNeedsTransferAdmin": string;
+                                "clubNeedsGlobalAdmin": string;
+                            };
+                            "warnings": {
+                                "losesConfirmation": string;
                             };
                             "buttons": {
                                 "cancel": string;
