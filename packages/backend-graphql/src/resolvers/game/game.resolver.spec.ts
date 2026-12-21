@@ -299,6 +299,7 @@ describe("GamesResolver — result rights", () => {
     beforeEach(() => {
       game = {
         id: "game-uuid",
+        linkId: "enc-uuid",
         playedAt: null,
         winner: 0,
         players: currentPlayers,
@@ -461,7 +462,13 @@ describe("GamesResolver — result rights", () => {
       let game: Game;
 
       beforeEach(() => {
-        game = { id: "game-uuid", playedAt: null, ...sets, winner: 1 } as unknown as Game;
+        game = {
+          id: "game-uuid",
+          linkId: "enc-uuid",
+          playedAt: null,
+          ...sets,
+          winner: 1,
+        } as unknown as Game;
         game.update = jest.fn().mockResolvedValue(game);
         jest.spyOn(Game, "findByPk").mockResolvedValue(game);
       });
