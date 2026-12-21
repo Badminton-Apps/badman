@@ -8,7 +8,7 @@ Who may see a team's line-up for a competition encounter, and from when.
 
 - A game with a result is public, like every other result.
 - Until then a team's line-up is visible to:
-  - that team: its captain, the temporary captain for the encounter, its players, and anyone in the saved line-up (a player on loan, the captain of the day);
+  - that team: its captain, the temporary captain for the encounter, its players, and anyone in the saved line-up or in the line-up kept from the start (a player on loan, the captain of the day);
   - the team admins of its club (`{clubId}_edit:team`, `{clubId}_enter:results`);
   - global admins (`change-any:encounter`, `edit-any:club`).
 - From the planned start of the encounter (`EncounterCompetition.date`) the opposing team and the encounter's game leader see it too. The home side appoints the game leader, so before the start the game leader only sees what their own team membership gives them. This matches the game leader's other line-up rights, which also open at the planned start ([`result-entry-rules.md`](result-entry-rules.md)).
@@ -27,7 +27,7 @@ Queries never fail because of this rule; the hidden part comes back empty.
 
 | Field or query | Caller may not see the line-up |
 | --- | --- |
-| `EncounterCompetition.assemblies` | Without login: empty list. Logged in: per hidden team only `id`, `teamId`, `isComplete`, `createdAt`, `updatedAt` |
+| `EncounterCompetition.assemblies` | Without login: empty list. Logged in: per hidden team only `id`, `teamId`, `isComplete`, `createdAt`, `updatedAt`; the line-up kept from the start (`startAssembly`, `startCaptainId`, `changedAfterStartAt`, `rankingDate`, BAD-494) stays hidden with the rest |
 | `Game.players` | Only the players of the sides the caller may see; the game itself is still returned |
 | `EncounterCompetition.isPlayerPlayed` | `false` while the player is only in a game without a result |
 | `Player.games` | Games without a result are left out, except for the player themself |

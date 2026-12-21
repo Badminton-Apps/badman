@@ -106,7 +106,14 @@ async function resolveLineupAccessForAll(
             },
           }),
           Assembly.findAll({
-            attributes: ["encounterId", "teamId", "captainId", "assembly"],
+            attributes: [
+              "encounterId",
+              "teamId",
+              "captainId",
+              "assembly",
+              "startCaptainId",
+              "startAssembly",
+            ],
             where: {
               encounterId: { [Op.in]: encounters.map((encounter) => encounter.id) },
               teamId: { [Op.in]: teamIds },
@@ -153,14 +160,16 @@ async function resolveLineupAccessForAll(
   );
 }
 
-function isInLineup(playerId: string, lineup: Pick<Assembly, "captainId" | "assembly">) {
-  if (lineup.captainId === playerId) return true;
-  const slots = Object.values((lineup.assembly ?? {}) as AssemblyData) as (
-    | string
-    | string[]
-    | undefined
-  )[];
-  return slots.flat().includes(playerId);
+/** In the saved line-up, or in the line-up from the start that a change after the start kept. */
+function isInLineup(
+  playerId: string,
+  lineup: Pick<Assembly, "captainId" | "assembly" | "startCaptainId" | "startAssembly">
+) {
+  if (lineup.captainId === playerId || lineup.startCaptainId === playerId) return true;
+  return [lineup.assembly, lineup.startAssembly].some((data) => {
+    const slots = Object.values((data ?? {}) as AssemblyData) as (string | string[] | undefined)[];
+    return slots.flat().includes(playerId);
+  });
 }
 
 // One loader per caller. The key is the request's user object, which is built per request, so

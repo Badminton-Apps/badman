@@ -98,6 +98,41 @@ export class Assembly extends Model<Assembly> {
   @Field(() => Boolean, { nullable: false })
   @Column(DataType.BOOLEAN)
   isComplete?: boolean;
+
+  // The line-up at the planned start (C320 art. 75§3, 76§1; BAD-494). From the start only the
+  // game leader changes the line-up; the first change keeps a copy of the line-up as it was.
+  // Keep in sync with database/migrations/20261221100000-keep_start_lineup.js
+
+  @Field(() => AssemblyType, {
+    nullable: true,
+    description:
+      "The line-up as it was at the planned start, kept by the first change after the start. Null while `changedAfterStartAt` is null: then `assembly` is still the line-up from the start. Also null when no line-up was saved before the start.",
+  })
+  @Column({ type: DataType.JSON })
+  startAssembly?: AssemblyData;
+
+  @Field(() => ID, {
+    nullable: true,
+    description: "The captain at the planned start, kept with `startAssembly`.",
+  })
+  @Column(DataTypes.UUIDV4)
+  startCaptainId?: string;
+
+  @Field(() => Date, {
+    nullable: true,
+    description:
+      "When the line-up was first changed after the planned start. Null when it was not changed since the start.",
+  })
+  @Column(DataType.DATE)
+  changedAfterStartAt?: Date;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "The date (yyyy-MM-dd) whose ranking orders the line-up from the start: the playing date the line-up was last checked against before the start. Saves before the start follow a moved encounter; changes after the start keep it, also when the encounter is moved later. Null for an encounter without a date.",
+  })
+  @Column(DataType.DATEONLY)
+  rankingDate?: string | null;
 }
 
 export interface AssemblyData {

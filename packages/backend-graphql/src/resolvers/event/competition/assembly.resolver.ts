@@ -10,7 +10,7 @@ import {
 } from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { competitionLevels, sortPlayers } from "@badman/utils";
+import { competitionLevels, lineUpOrderRankingDate, sortPlayers } from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -122,14 +122,22 @@ export class AssemblyResolver {
       throw new BadRequestException(`Team ${team.id} does not play in encounter ${encounter.id}`);
     }
 
+    // One moment decides both who may save and whether the line-up from the start is kept.
+    const now = new Date();
+    const started = hasEncounterStarted(encounter, now);
+
     // Checked outside the try below: its catch swallows errors and returns null.
-    if (!(await this._canEditAssembly(user, encounter, team))) {
+    if (!(await this._canEditAssembly(user, encounter, team, now))) {
       throw new UnauthorizedException(`You do not have permission to edit this team's assembly`);
     }
 
     this.logger.debug(
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
+
+    // The ranking date of the line-up from the start (BAD-494, for BAD-456): saves before the
+    // start follow the encounter's date, changes after the start keep the last one checked.
+    const rankingDate = encounter.date ? lineUpOrderRankingDate(encounter.date) : null;
 
     try {
       const [assemblyDb, created] = await Assembly.findOrCreate({
@@ -144,6 +152,9 @@ export class AssemblyResolver {
           isComplete: assembly.isComplete,
           teamId: assembly.teamId,
           playerId: user.id,
+          rankingDate,
+          // Saved for the first time after the start: there is no line-up from the start to keep.
+          changedAfterStartAt: started ? now : undefined,
           assembly: {
             single1: assembly?.single1 || undefined,
             single2: assembly?.single2 || undefined,
@@ -174,6 +185,21 @@ export class AssemblyResolver {
         if (assembly.encounterId !== undefined) updateData.encounterId = assembly.encounterId;
         if (assembly.teamId !== undefined) updateData.teamId = assembly.teamId;
         if (assembly.isComplete !== undefined) updateData.isComplete = assembly.isComplete;
+
+        if (!started) {
+          updateData.rankingDate = rankingDate;
+        } else if (!assemblyDb.changedAfterStartAt) {
+          // The first change after the start keeps the line-up as it was at the start
+          // (C320 art. 75§3, 76§1). Written in the same update as the change, so two
+          // concurrent first changes both keep the same original.
+          updateData.startAssembly = assemblyDb.assembly;
+          updateData.startCaptainId = assemblyDb.captainId;
+          updateData.changedAfterStartAt = now;
+          // The date the line-up was last checked against before the start. The encounter's
+          // date may have moved since (e.g. finished on a later date), so only a line-up never
+          // saved since this field was added falls back to the current date.
+          updateData.rankingDate = assemblyDb.rankingDate ?? rankingDate;
+        }
 
         // Handle assembly data - ensure all keys are always present
         const currentAssembly = assemblyDb.assembly || {};
@@ -235,9 +261,10 @@ export class AssemblyResolver {
   private async _canEditAssembly(
     user: Player,
     encounter: EncounterCompetition,
-    team: Team
+    team: Team,
+    now: Date
   ): Promise<boolean> {
-    const started = hasEncounterStarted(encounter);
+    const started = hasEncounterStarted(encounter, now);
     const tempCaptainId =
       encounter.homeTeamId === team.id ? encounter.tempHomeCaptainId : encounter.tempAwayCaptainId;
     const isCaptain = user.id === team.captainId || user.id === tempCaptainId;
@@ -253,12 +280,12 @@ export class AssemblyResolver {
     if (hasClaim) return true;
 
     if (user.id === encounter.gameLeaderId) {
-      this._refuseLogged(user, encounter, team, () => assertGameLeaderWindowOpen(encounter));
+      this._refuseLogged(user, encounter, team, () => assertGameLeaderWindowOpen(encounter, now));
       return true;
     }
 
     if (started && (isCaptain || (await user.hasAnyPermission(clubClaims)))) {
-      this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter));
+      this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter, now));
     }
     return false;
   }
