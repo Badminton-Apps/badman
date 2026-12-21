@@ -8,6 +8,7 @@ import {
   Logging,
   Player,
 } from "@badman/backend-database";
+import { ExceptionRule } from "@badman/backend-change-encounter";
 import { ChangeEncounterDateStatus, ChangeEncounterParty } from "@badman/utils";
 import { ErrorCode } from "../../../utils/error-codes";
 import { EncounterChangeService } from "./encounter-change.service";
@@ -954,6 +955,40 @@ describe("EncounterChangeService returns the rule warnings (BAD-463)", () => {
     expect(encounter.date).toEqual(newDate);
     expect(tx.commit).toHaveBeenCalled();
     expect(result.warnings).toEqual(sameHalf);
+  });
+
+  it("propose does not warn about a blocked day the encounter is leaving", async () => {
+    // The encounter's current date is on a day the event blocks; the proposed
+    // date is not. Runs the real exception rule over the dates the service sends.
+    const blockedToday = {
+      name: "Blocked",
+      start: at("2026-11-13T23:00:00.000Z"),
+      end: at("2026-11-13T23:00:00.000Z"),
+      allowCompetition: false,
+    };
+    validate.mockImplementation(
+      async ({ suggestedDates }: { suggestedDates: { date: Date; locationId: string }[] }) =>
+        new ExceptionRule().validate({
+          encounter,
+          draw: { subEventCompetition: { eventCompetition: { infoEvents: [blockedToday] } } },
+          suggestedDates,
+        } as never)
+    );
+    jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+    jest.spyOn(EncounterChange, "create").mockResolvedValue({
+      id: "change-1",
+      getDates: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    jest.spyOn(EncounterChangeDate, "create").mockResolvedValue({} as never);
+
+    const result = await service.propose(userWith("club-home"), {
+      encounterId: "encounter-1",
+      dates: [{ date: newDate }],
+    } as never);
+
+    expect(tx.commit).toHaveBeenCalled();
+    expect(result.warnings).toEqual([]);
   });
 });
 

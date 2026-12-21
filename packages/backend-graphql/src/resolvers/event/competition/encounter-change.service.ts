@@ -106,7 +106,7 @@ export class EncounterChangeService {
       }
     }
 
-    const warnings = await this._assertDatesPassValidation(encounter, input.dates, "propose");
+    const warnings = await this._validateDates(encounter, input.dates, "propose");
 
     const transaction = await this._sequelize.transaction();
     let encounterChange: EncounterChange | null = null;
@@ -255,7 +255,7 @@ export class EncounterChangeService {
     const endorsedDates = endorsed.flatMap((d) =>
       d.date ? [{ date: d.date, locationId: d.locationId }] : []
     );
-    const warnings = await this._assertDatesPassValidation(
+    const warnings = await this._validateDates(
       encounter,
       [...endorsedDates, ...(input.newDates ?? [])],
       "triage"
@@ -426,7 +426,7 @@ export class EncounterChangeService {
       });
     }
 
-    const warnings = await this._assertDatesPassValidation(
+    const warnings = await this._validateDates(
       encounter,
       [{ date: changeDate.date, locationId: changeDate.locationId }],
       "finalize"
@@ -635,10 +635,9 @@ export class EncounterChangeService {
    * (BAD-464)) refuse the whole call; warnings (halves) do not. They run when a date is proposed,
    * accepted by the away team and confirmed by the home team, so a date that
    * cannot work is refused at the first step (BAD-466). A date without a hall
-   * uses the encounter's. Returns the warnings, so the club sees them while
-   * the move goes through (BAD-463).
+   * uses the encounter's.
    */
-  private async _assertDatesPassValidation(
+  private async _validateDates(
     encounter: EncounterCompetition,
     dates: { date: Date; locationId?: string | null }[],
     context: string

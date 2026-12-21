@@ -17,7 +17,7 @@ export type ExceptionRuleParams = {
 };
 
 /**
- * Checks if encounters against the same team are in a different semester
+ * Checks that encounters are not on a day the event blocks for competition
  */
 export class ExceptionRule extends Rule {
   static override readonly description = "all.rules.change-encounter.exceptions";
@@ -29,9 +29,11 @@ export class ExceptionRule extends Rule {
     const { suggestedDates, encounter, draw } = changeEncounter;
     const infoEvents = draw?.subEventCompetition?.eventCompetition?.infoEvents ?? [];
 
-    // Current encounter date on a blocked day → warning only (the encounter is being moved away from it).
+    // Without suggested dates the encounter's current date is checked: on a
+    // blocked day it is a warning only. With suggested dates only those count,
+    // since the encounter is being moved away from its current date (BAD-463).
     // An encounter without a date skips this; its suggested dates are still checked (BAD-466).
-    if (encounter?.date) {
+    if (!suggestedDates?.length && encounter?.date) {
       const currentDateIssues = this.findEncountersOnExceptionDays(
         encounter.date,
         encounter.id,
