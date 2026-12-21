@@ -5,6 +5,7 @@ import {
   EncounterChangeDate,
   EncounterCompetition,
   EventCompetition,
+  Location,
   Logging,
   Player,
 } from "@badman/backend-database";
@@ -989,6 +990,76 @@ describe("EncounterChangeService returns the rule warnings (BAD-463)", () => {
 
     expect(tx.commit).toHaveBeenCalled();
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("EncounterChangeService.hallCapacity (BAD-464)", () => {
+  let service: EncounterChangeService;
+  let hallCapacity: jest.Mock;
+  const from = at("2026-11-01T00:00:00.000Z");
+  const to = at("2026-12-31T23:00:00.000Z");
+  const encounter = {
+    id: "encounter-1",
+    date: at("2026-11-14T19:00:00.000Z"),
+    locationId: "shared-hall",
+    home: { clubId: "club-home" },
+    getDrawCompetition: jest.fn().mockResolvedValue({ subEventCompetition: { eventId: "e" } }),
+  };
+
+  beforeEach(() => {
+    hallCapacity = jest.fn().mockResolvedValue([{ locationId: "hall-1", slots: [] }]);
+    service = new EncounterChangeService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { hallCapacity } as never
+    );
+    jest
+      .spyOn(EncounterCompetition, "findByPk")
+      .mockResolvedValue(encounter as unknown as EncounterCompetition);
+    jest
+      .spyOn(EventCompetition, "findByPk")
+      .mockResolvedValue({ season: 2026 } as EventCompetition);
+    jest
+      .spyOn(Location, "findAll")
+      .mockResolvedValue([{ id: "hall-1" }, { id: "hall-2" }] as Location[]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("reads the home club's halls and the encounter's own hall for the event's season", async () => {
+    const result = await service.hallCapacity({ encounterId: "encounter-1", from, to });
+
+    expect(Location.findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: "club-home" } })
+    );
+    expect(hallCapacity).toHaveBeenCalledWith({
+      locationIds: ["shared-hall", "hall-1", "hall-2"],
+      season: 2026,
+      from,
+      to,
+    });
+    expect(result).toEqual([{ locationId: "hall-1", slots: [] }]);
+  });
+
+  it("refuses an unknown encounter", async () => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+    await expect(service.hallCapacity({ encounterId: "x", from, to })).rejects.toMatchObject({
+      extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
+    });
+  });
+
+  it("refuses a range that ends before it starts or is longer than a year", async () => {
+    await expect(
+      service.hallCapacity({ encounterId: "encounter-1", from: to, to: from })
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    await expect(
+      service.hallCapacity({
+        encounterId: "encounter-1",
+        from,
+        to: at("2027-11-03T00:00:00.000Z"),
+      })
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    expect(hallCapacity).not.toHaveBeenCalled();
   });
 });
 

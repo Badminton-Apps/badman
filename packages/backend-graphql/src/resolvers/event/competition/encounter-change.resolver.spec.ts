@@ -2,7 +2,8 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
-import { EncounterChange, Player } from "@badman/backend-database";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { EncounterChange, EncounterCompetition, Player } from "@badman/backend-database";
 import { SyncQueue } from "@badman/backend-queue";
 import { EncounterValidationService } from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
@@ -303,5 +304,58 @@ describe("EncounterChangeCompetitionResolver", () => {
       const result = await resolver.dates(fakeChange);
       expect(result).toHaveLength(0);
     });
+  });
+});
+
+describe("EncounterChangeCompetitionResolver.encounterHallCapacity (BAD-464)", () => {
+  const args = {
+    encounterId: "9b6f2f8e-3c1a-4d55-9a1e-2f4c8d7b6a10",
+    from: new Date("2026-11-01T00:00:00.000Z"),
+    to: new Date("2026-12-31T00:00:00.000Z"),
+  };
+  const outcome = (user?: ReturnType<typeof testPlayer>) =>
+    authorizationOutcome(EncounterChangeCompetitionResolver, "encounterHallCapacity", {
+      args,
+      user,
+    });
+
+  beforeEach(() => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+      id: "9b6f2f8e-3c1a-4d55-9a1e-2f4c8d7b6a10",
+      home: { clubId: "club-home" },
+      away: { clubId: "club-away" },
+    } as unknown as EncounterCompetition);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("lets both clubs of the encounter and Badminton Vlaanderen read the hall capacity", async () => {
+    await expect(outcome(testPlayer(["club-home_change:encounter"]))).resolves.toBe("allowed");
+    await expect(outcome(testPlayer(["club-away_change:encounter"]))).resolves.toBe("allowed");
+    await expect(outcome(testPlayer(["change-any:encounter"]))).resolves.toBe("allowed");
+  });
+
+  it("refuses another club and anonymous callers", async () => {
+    await expect(outcome(testPlayer(["club-other_change:encounter"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome()).resolves.toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses everyone but Badminton Vlaanderen for an unknown encounter", async () => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+    await expect(outcome(testPlayer(["club-home_change:encounter"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome(testPlayer(["change-any:encounter"]))).resolves.toBe("allowed");
+  });
+
+  it("returns what the service gives", async () => {
+    const hallCapacity = jest.fn().mockResolvedValue([{ locationId: "location-1", slots: [] }]);
+    const resolver = new EncounterChangeCompetitionResolver({ hallCapacity } as never, {} as never);
+
+    await expect(
+      resolver.encounterHallCapacity(args.encounterId, args.from, args.to)
+    ).resolves.toEqual([{ locationId: "location-1", slots: [] }]);
+    expect(hallCapacity).toHaveBeenCalledWith(args);
   });
 });

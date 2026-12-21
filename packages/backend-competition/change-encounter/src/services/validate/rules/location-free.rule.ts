@@ -21,6 +21,43 @@ export type LocationRuleParams = {
 };
 
 /**
+ * The time slot the club entered for the hall at this date and time, on the
+ * Brussels clock: the first availability with a slot on that weekday and start
+ * time, skipping an availability that has an exception (closure) on that day.
+ * `null` when the hall has no such slot. The full-hall check and the capacity
+ * query both use this, so they always pick the same slot (BAD-464).
+ */
+export function findHallTimeSlot(
+  date: Date,
+  location: Pick<Location, "availabilities"> | undefined
+): { slot: AvailabilityDay | null; day: string; time: string } {
+  const tzDate = moment(date).tz("Europe/Brussels").locale("en");
+  const day = tzDate.format("dddd").toLowerCase();
+  const time = tzDate.format("HH:mm");
+
+  for (const availability of location?.availabilities ?? []) {
+    const slot = availability.days?.find((r) => r.day === day && r.startTime === time);
+    const closed = (availability.exceptions ?? []).some((exception) =>
+      moment(date).isBetween(exception.start, exception.end, "day", "[]")
+    );
+    if (slot && !closed) {
+      return { slot, day, time };
+    }
+  }
+
+  return { slot: null, day, time };
+}
+
+/**
+ * C320: an encounter needs 2 courts, so a slot holds floor(courts / 2)
+ * encounters. A slot without a number of courts (older hall data) cannot be
+ * counted: `null`, no capacity check rather than refusing every move to it.
+ */
+export function slotCapacity(slot: Pick<AvailabilityDay, "courts">): number | null {
+  return slot.courts ? Math.floor(slot.courts / 2) : null;
+}
+
+/**
  * Checks that the hall has a time slot for the date and room for the encounter.
  *
  * C320: an encounter needs 2 courts, so a slot holds floor(courts / 2)
@@ -139,35 +176,10 @@ export class LocationRule extends Rule {
     const count = otherEncounters.length + 1;
 
     const location = locations.find((r) => r.id === locationId);
-
-    let slot: AvailabilityDay | null = null;
-    let tzDay = "";
-    let tzTime = "";
-
-    for (const availability of location?.availabilities ?? []) {
-      const tzDate = moment(encounterDate).tz("Europe/Brussels").locale("en");
-      tzDay = tzDate.format("dddd").toLowerCase();
-      tzTime = tzDate.format("HH:mm");
-
-      const filteredDays = availability.days?.filter((r) => r.day === tzDay);
-      const filteredSlots = filteredDays?.find((r) => r.startTime === tzTime);
-
-      let isOnExceptionDay = false;
-      for (const exception of availability.exceptions ?? []) {
-        if (moment(encounterDate).isBetween(exception.start, exception.end, "day", "[]")) {
-          isOnExceptionDay = true;
-        }
-      }
-
-      if (filteredSlots != null && !slot && !isOnExceptionDay) {
-        slot = filteredSlots;
-      }
-    }
+    const { slot, day: tzDay, time: tzTime } = findHallTimeSlot(encounterDate, location);
 
     if (slot) {
-      // A slot without a number of courts (older hall data) cannot be counted:
-      // no capacity check rather than refusing every move to it.
-      const capacity = slot.courts ? Math.floor(slot.courts / 2) : null;
+      const capacity = slotCapacity(slot);
       if (capacity !== null && count > capacity) {
         (isSuggested ? err : warn).push({
           message: "all.competition.change-encounter.errors.location-not-free",

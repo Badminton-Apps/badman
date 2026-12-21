@@ -3,6 +3,7 @@ import {
   EncounterChangeDate,
   EncounterCompetition,
   EventCompetition,
+  Location,
   Logging,
   Player,
   SubEventCompetition,
@@ -10,6 +11,7 @@ import {
 import {
   EncounterValidationError,
   EncounterValidationService,
+  HallCapacity,
 } from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
 import { Sync, SyncQueue } from "@badman/backend-queue";
@@ -40,6 +42,9 @@ import {
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
 import { assertMovingEncountersOpen } from "./moving-encounters-window";
+
+/** The longest range the hall capacity query reads: a year. */
+const MAX_CAPACITY_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class EncounterChangeService {
@@ -584,6 +589,52 @@ export class EncounterChangeService {
       include: [{ model: SubEventCompetition, attributes: ["id", "eventId"] }],
     });
     return EventCompetition.findByPk(draw?.subEventCompetition?.eventId);
+  }
+
+  /**
+   * The free places per time slot in the halls the encounter can move to
+   * (BAD-464): the home club's halls and the encounter's own hall, for the
+   * event's season. The counting is the full-hall check's. Who may read it is
+   * declared on the query.
+   */
+  async hallCapacity(input: {
+    encounterId: string;
+    from: Date;
+    to: Date;
+  }): Promise<HallCapacity[]> {
+    const from = new Date(input.from);
+    const to = new Date(input.to);
+    if (to < from || to.getTime() - from.getTime() > MAX_CAPACITY_RANGE_MS) {
+      throw new GraphQLError("The range must end after it starts and span at most a year", {
+        extensions: { code: ErrorCode.BAD_USER_INPUT },
+      });
+    }
+
+    const encounter = await EncounterCompetition.findByPk(input.encounterId, {
+      attributes: ["id", "date", "locationId", "drawId"],
+      include: [{ association: "home", attributes: ["id", "clubId"] }],
+    });
+    if (!encounter) {
+      throw new GraphQLError(`Encounter not found: ${input.encounterId}`, {
+        extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
+      });
+    }
+
+    const event = await this._loadEvent(encounter);
+    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+
+    const clubHalls = encounter.home?.clubId
+      ? await Location.findAll({ attributes: ["id"], where: { clubId: encounter.home.clubId } })
+      : [];
+    const locationIds = [
+      ...new Set(
+        [encounter.locationId, ...clubHalls.map((hall) => hall.id)].filter(
+          (id): id is string => !!id
+        )
+      ),
+    ];
+
+    return this.encounterValidationService.hallCapacity({ locationIds, season, from, to });
   }
 
   /**

@@ -14,7 +14,8 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { User } from "@badman/backend-authorization";
+import { Authorize, clubClaim, globalClaim, User } from "@badman/backend-authorization";
+import { HallCapacity } from "@badman/backend-change-encounter";
 import {
   FinalizeEncounterChangeInput,
   ProposeEncounterChangeDatesInput,
@@ -26,6 +27,7 @@ import {
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
 import { EncounterChangeService } from "./encounter-change.service";
+import { awayClubOfEncounter, homeClubOfEncounter } from "./encounter-change.policies";
 
 @ObjectType()
 export class PagedEncounterChange {
@@ -62,6 +64,25 @@ export class EncounterChangeCompetitionResolver {
   @ResolveField(() => [EncounterChangeDate])
   async dates(@Parent() encounterChange: EncounterChange): Promise<EncounterChangeDate[]> {
     return this.encounterLoader.changeDates(encounterChange.id);
+  }
+
+  /**
+   * The free places per time slot and date in the halls the encounter can move
+   * to (BAD-464). For both clubs of the encounter, like proposing a date, and
+   * for Badminton Vlaanderen.
+   */
+  @Authorize(
+    clubClaim("change:encounter", homeClubOfEncounter),
+    clubClaim("change:encounter", awayClubOfEncounter),
+    globalClaim("change-any:encounter")
+  )
+  @Query(() => [HallCapacity])
+  async encounterHallCapacity(
+    @Args("encounterId", { type: () => ID }) encounterId: string,
+    @Args("from", { type: () => Date }) from: Date,
+    @Args("to", { type: () => Date }) to: Date
+  ): Promise<HallCapacity[]> {
+    return this.encounterChangeService.hallCapacity({ encounterId, from, to });
   }
 
   @Mutation(() => ProposeEncounterChangeDatesResult)
