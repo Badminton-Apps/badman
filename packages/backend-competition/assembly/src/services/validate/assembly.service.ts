@@ -4,21 +4,22 @@ import {
   EntryCompetitionPlayer,
   EventCompetition,
   EventEntry,
+  findEnrollmentRankingPlaces,
   findLatestRankingPlaces,
   MetaEntry,
   Player,
-  RankingLastPlace,
   RankingSystem,
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
 import {
-  CalendarRange,
+  competitionLevels,
+  DisciplineLevels,
   getBestPlayers,
   getBestPlayersFromTeam,
   IsUUID,
-  lineUpRankingWindow,
+  lineUpOrderRankingDate,
   SubEventTypeEnum,
 } from "@badman/utils";
 import { Logger, OnModuleDestroy } from "@nestjs/common";
@@ -44,8 +45,8 @@ export class AssemblyValidationService
   private readonly _logger = new Logger(AssemblyValidationService.name);
 
   // OPTIMIZATION: Simple player cache to avoid refetching same players.
-  // Keyed on player, ranking system and window: the cached player carries the
-  // snapshot ranking of that system and window (BAD-392).
+  // Keyed on player, ranking system and season: the cached player carries the
+  // May ranking of that system and season (BAD-392, BAD-407).
   private playerCache = new Map<string, Player>();
 
   // OPTIMIZATION: Cache for heavy database queries
@@ -166,27 +167,14 @@ export class AssemblyValidationService
   }
 
   /**
-   * Get snapshot ranking from player's rankingPlaces
-   *
-   * rankingPlaces[0] is the newest update publication of the system within the
-   * line-up window (findLatestRankingPlaces), or absent when there is none.
-   *
-   * @param player Player with rankingPlaces loaded
-   * @param system Ranking system for fallback default
-   * @returns Snapshot ranking or system default if not available
+   * A player's May levels, the ones that decide who may play in the team and
+   * the titular index (C320 art. 51§1; Badminton Vlaanderen, BAD-407, A4).
+   * rankingPlaces[0] is the enrollment ranking place (newest evaluation up to
+   * and including 7 May); a missing discipline or player gets the C700
+   * fallback (`competitionLevels`, BAD-408).
    */
-  private getSnapshotRanking(
-    player: Player,
-    system: RankingSystem
-  ): { single: number; double: number; mix: number } {
-    // rankingPlaces[0] is the snapshot ranking from the line-up window
-    const snapshot = player.rankingPlaces?.[0];
-
-    return {
-      single: snapshot?.single ?? system.amountOfLevels,
-      double: snapshot?.double ?? system.amountOfLevels,
-      mix: snapshot?.mix ?? system.amountOfLevels,
-    };
+  private getSnapshotRanking(player: Player, system: RankingSystem): DisciplineLevels {
+    return competitionLevels(player.rankingPlaces?.[0], system);
   }
 
   /**
@@ -197,13 +185,13 @@ export class AssemblyValidationService
    *
    * @param playerIds Array of player IDs to fetch
    * @param system Ranking system for filtering rankings
-   * @param window Calendar dates of the snapshot ranking window, both included
+   * @param season Season whose May ranking the players get as rankingPlaces[0]
    * @returns Array of players with rankings loaded
    */
   private async batchFetchPlayersWithCache(
     playerIds: string[],
     system: RankingSystem,
-    window: CalendarRange
+    season: number
   ): Promise<Player[]> {
     const normalizedPlayerIds = (playerIds ?? [])
       .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
@@ -218,7 +206,7 @@ export class AssemblyValidationService
     const results: Player[] = [];
     const missingIds: string[] = [];
 
-    const cacheKey = (playerId: string) => `${playerId}|${system.id}|${window.from}|${window.to}`;
+    const cacheKey = (playerId: string) => `${playerId}|${system.id}|${season}`;
 
     // Check cache first
     for (const playerId of uniquePlayerIds) {
@@ -245,23 +233,13 @@ export class AssemblyValidationService
           "firstName",
           "lastName",
         ],
-        include: [
-          {
-            attributes: ["id", "single", "double", "mix"],
-            required: false,
-            model: RankingLastPlace,
-            where: { systemId: system.id },
-          },
-        ],
       });
 
-      // Snapshot ranking: newest update publication of the system in the window
-      const places = await findLatestRankingPlaces({
+      // The May ranking: the enrollment ranking of the season (BAD-407, A4)
+      const places = await findEnrollmentRankingPlaces({
         playerIds: missingIds,
         systemId: system.id,
-        onOrAfter: window.from,
-        onOrBefore: window.to,
-        updatePossibleOnly: true,
+        season,
       });
       attachRankingPlaces(fetchedPlayers, places);
 
@@ -440,15 +418,11 @@ export class AssemblyValidationService
     }
 
     const event = await subEvent.getEventCompetition({
-      attributes: ["id", "usedRankingUnit", "usedRankingAmount", "season"],
+      attributes: ["id", "season"],
     });
 
     if (!event) {
       throw new Error("Event not found");
-    }
-
-    if (!event.usedRankingUnit || !event.usedRankingAmount) {
-      throw new Error("EventCompetition usedRankingUnit is not set");
     }
 
     // Parallelize complex data fetching with caching
@@ -494,21 +468,30 @@ export class AssemblyValidationService
       .filter((m) => m.teamId !== args.teamId)
       .map((m) => m.meta) ?? []) as MetaEntry[];
 
-    // Calendar month of the snapshot ranking, from the event's line-up setting
-    const rankingWindow = lineUpRankingWindow(event);
+    // The ranking on the playing date orders the players (BAD-407, A4)
+    const orderRankingDate = lineUpOrderRankingDate(encounter?.date);
 
     // Parallelize player data fetching
-    const [players, subs] = await Promise.all([
+    const [players, subs, orderPlaces] = await Promise.all([
       idPlayers.length > 0
-        ? this.fetchPlayersWithRankings(idPlayers, system, rankingWindow)
+        ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
         : Promise.resolve([]),
       idSubs && idSubs.length > 0
-        ? this.fetchSubstitutePlayers(idSubs, system, rankingWindow)
+        ? this.fetchSubstitutePlayers(idSubs, system, event.season)
         : Promise.resolve([]),
+      idPlayers.length + idSubs.length > 0
+        ? findLatestRankingPlaces({
+            playerIds: [...idPlayers, ...idSubs],
+            systemId: system.id,
+            onOrBefore: orderRankingDate,
+          })
+        : Promise.resolve(new Map()),
     ]);
+    const orderLevels = new Map<string, DisciplineLevels>(
+      [...players, ...subs].map((p) => [p.id, competitionLevels(orderPlaces.get(p.id), system)])
+    );
 
-    // Use snapshot rankings (from season start) for titular index calculation
-    // This ensures team formation uses historical rankings, not current live rankings
+    // The May levels decide the titular index, not the ranking on the playing date
     const playersWithRankings = players.map((p) => {
       const snapshotRanking = this.getSnapshotRanking(p, system);
       return {
@@ -539,28 +522,30 @@ export class AssemblyValidationService
       event,
       team,
       system,
+      orderLevels,
+      orderRankingDate,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),
       single3: players.find((p) => p.id === args.single3),
       single4: players.find((p) => p.id === args.single4),
       double1: this.sortPlayersByRanking(
         players.filter((p) => args.double1?.flat(1)?.includes(p.id)),
-        system,
+        orderLevels,
         "double"
       ) as [Player, Player],
       double2: this.sortPlayersByRanking(
         players.filter((p) => args.double2?.flat(1)?.includes(p.id)),
-        system,
+        orderLevels,
         "double"
       ) as [Player, Player],
       double3: this.sortPlayersByRanking(
         players.filter((p) => args.double3?.flat(1)?.includes(p.id)),
-        system,
+        orderLevels,
         team.type === SubEventTypeEnum.MX ? "mix" : "double"
       ) as [Player, Player],
       double4: this.sortPlayersByRanking(
         players.filter((p) => args.double4?.flat(1)?.includes(p.id)),
-        system,
+        orderLevels,
         team.type === SubEventTypeEnum.MX ? "mix" : "double"
       ) as [Player, Player],
       subtitudes: subs,
@@ -596,14 +581,14 @@ export class AssemblyValidationService
   private async fetchPlayersWithRankings(
     idPlayers: string[],
     system: RankingSystem,
-    rankingWindow: CalendarRange
+    season: number
   ): Promise<Player[]> {
     if (!idPlayers || idPlayers.length === 0) {
       return [];
     }
 
     // Batch fetch all players (checks cache internally)
-    return this.batchFetchPlayersWithCache(idPlayers, system, rankingWindow);
+    return this.batchFetchPlayersWithCache(idPlayers, system, season);
   }
 
   /**
@@ -612,46 +597,27 @@ export class AssemblyValidationService
   private async fetchSubstitutePlayers(
     idSubs: string[],
     system: RankingSystem,
-    rankingWindow: CalendarRange
+    season: number
   ): Promise<Player[]> {
     if (!idSubs || idSubs.length === 0) {
       return [];
     }
 
     // Batch fetch all substitute players (checks cache internally)
-    return this.batchFetchPlayersWithCache(idSubs, system, rankingWindow);
+    return this.batchFetchPlayersWithCache(idSubs, system, season);
   }
 
   /**
-   * Sort players by ranking for display/ordering purposes within doubles pairs
-   *
-   * IMPORTANT: This method uses CURRENT rankings (rankingLastPlaces) for informational
-   * display and ordering, NOT snapshot rankings. This is intentional:
-   *
-   * - Team index calculations use snapshot rankings (via getSnapshotRanking())
-   * - Player ordering/display uses current rankings (this method)
-   *
-   * This aligns with the requirement: "Match views show current rankings,
-   * without influencing team indices"
-   *
-   * Used to order players within doubles pairs (double1, double2, double3, double4)
-   * for display purposes in the assembly lineup.
-   *
-   * @param players Players to sort
-   * @param system Ranking system for fallback default
-   * @param rankingType Type of ranking to use for sorting
-   * @returns Sorted array of players
+   * Orders the two players of a doubles pair, best first, by the ranking on
+   * the playing date (BAD-407, A4), the same levels `PlayerOrderRule` checks.
    */
   private sortPlayersByRanking(
     players: Player[],
-    system: RankingSystem,
+    orderLevels: Map<string, DisciplineLevels>,
     rankingType: "single" | "double" | "mix"
   ): Player[] {
-    return players.sort((a, b) => {
-      const rankingA = a.rankingLastPlaces?.[0]?.[rankingType] ?? system.amountOfLevels;
-      const rankingB = b.rankingLastPlaces?.[0]?.[rankingType] ?? system.amountOfLevels;
-      return rankingA - rankingB;
-    });
+    const level = (player: Player) => orderLevels.get(player.id)?.[rankingType] ?? 12;
+    return players.sort((a, b) => level(a) - level(b));
   }
 
   /**

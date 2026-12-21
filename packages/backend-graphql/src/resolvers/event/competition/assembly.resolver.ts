@@ -5,14 +5,12 @@ import {
   EncounterCompetition,
   Player,
   PlayerRankingType,
-  RankingLastPlace,
-  RankingPlace,
   RankingSystem,
   Team,
 } from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { getRankingProtected, sortPlayers } from "@badman/utils";
+import { competitionLevels, sortPlayers } from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -42,65 +40,61 @@ export class AssemblyResolver {
     return this.assemblyService.validate(assembly, { playerId: user.id, teamId: assembly.teamId });
   }
 
+  /**
+   * The titulars with the May levels their index was calculated from (C320
+   * art. 51§1; Badminton Vlaanderen, BAD-407, A4), with the C700 fallback
+   * (BAD-408).
+   */
   @ResolveField(() => [PlayerRankingType])
   async titularsPlayers(@Parent() assembly: AssemblyOutput): Promise<PlayerRankingType[]> {
     if (!assembly.titularsPlayerData) return [];
 
-    const p = await Player.findAll({
-      where: {
-        id: assembly?.titularsPlayerData
-          ?.filter((player) => player != null || player != undefined)
-          ?.map((player) => player.id),
-      },
-      include: [RankingLastPlace],
-    });
-
     const system = await this.rankingSystemService.getById(assembly.systemId);
-
     if (!system) {
       throw new NotFoundException(`${RankingSystem.name}: ${assembly.systemId}`);
     }
 
-    const results = await Promise.all(
-      p.map(async (player) => {
-        const ranking = await player.getCurrentRanking(assembly.systemId ?? "");
-        const place = getRankingProtected(ranking as RankingPlace, system);
-
+    return assembly.titularsPlayerData
+      .filter((player): player is Player => player != null)
+      .map((player) => {
+        const { rankingPlaces, ...rest } = (
+          typeof player.toJSON === "function" ? player.toJSON() : player
+        ) as Player;
         return {
-          ...player.toJSON(),
-          single: place?.single,
-          double: place?.double,
-          mix: place?.mix,
-        };
+          ...rest,
+          ...competitionLevels(rankingPlaces?.[0] ?? player.rankingPlaces?.[0], system),
+        } as PlayerRankingType;
       })
-    );
-
-    return results.sort(sortPlayers);
+      .sort(sortPlayers);
   }
 
+  /**
+   * The base players with the enrollment levels stored on the entry, the ones
+   * the base index was calculated from (BAD-401), with the C700 fallback for
+   * a discipline an older entry left empty (BAD-408).
+   */
   @ResolveField(() => [PlayerRankingType])
   async baseTeamPlayers(@Parent() assembly: AssemblyOutput): Promise<PlayerRankingType[]> {
     if (!assembly.basePlayersData) return [];
 
-    const basePlayers = await Player.findAll({
-      where: {
-        id: (assembly.basePlayersData?.map((player) => player.id) ?? []) as string[],
-      },
-      include: [RankingLastPlace],
-    });
-
-    const playersWithRankings = await Promise.all(
-      basePlayers.map(async (player) => {
-        const ranking = await player.getCurrentRanking(assembly.systemId ?? "");
-        return {
-          ...player.toJSON(),
-          single: ranking?.single,
-          double: ranking?.double,
-          mix: ranking?.mix,
-        };
-      })
+    const system = await this.rankingSystemService.getById(assembly.systemId);
+    // Keyed in lower case: Postgres compares uuids without case, a Map does not.
+    const stored = new Map(
+      assembly.basePlayersData
+        .filter((player) => !!player.id)
+        .map((player) => [`${player.id}`.toLowerCase(), player])
     );
-    return (playersWithRankings || []).sort(sortPlayers);
+    const basePlayers = await Player.findAll({ where: { id: [...stored.keys()] } });
+
+    return basePlayers
+      .map(
+        (player) =>
+          ({
+            ...player.toJSON(),
+            ...competitionLevels(stored.get(player.id.toLowerCase()), system ?? undefined),
+          }) as PlayerRankingType
+      )
+      .sort(sortPlayers);
   }
 
   @Mutation(() => Assembly)

@@ -1,12 +1,16 @@
 import { parse } from "date-fns";
-import { isPublicationUsedForUpdate, parsePublicationDate } from "../ranking-utils";
+import {
+  evaluationMonths,
+  isPublicationUsedForUpdate,
+  parsePublicationDate,
+} from "../ranking-utils";
 
 /**
  * Tests for isPublicationUsedForUpdate.
  *
  * The rule: a publication is used for ranking updates when its date falls on or
  * within 2 days after the first Monday of an "update month"
- * (updateMonths = [0, 2, 4, 6, 8, 10] by default — odd months are skipped).
+ * (the months from `evaluationMonths`; these tests use every two months).
  *
  * Individual dates can be force-included (goodDates) or force-excluded (badDates).
  */
@@ -207,5 +211,41 @@ describe("parsePublicationDate", () => {
 
   it("returns null for an invalid Date instance", () => {
     expect(parsePublicationDate(new Date("nope"))).toBeNull();
+  });
+});
+
+/**
+ * Which months have an evaluation (C700 art. 713.1). Since 2024 the evaluation
+ * is every month (Badminton Vlaanderen, BAD-406, S3-V5); before, every two
+ * months. The ranking system's update interval says which: 1 month for the
+ * current system, 2 months for the one used before 1 July 2024.
+ */
+describe("evaluationMonths (BAD-406)", () => {
+  it("gives every month for a monthly evaluation", () => {
+    expect(evaluationMonths({ amount: 1, unit: "months" })).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+    ]);
+  });
+
+  it("gives January, March, May, July, September and November every two months", () => {
+    expect(evaluationMonths({ amount: 2, unit: "months" })).toEqual([0, 2, 4, 6, 8, 10]);
+  });
+
+  it("gives every month without a monthly interval", () => {
+    expect(evaluationMonths({ amount: undefined, unit: undefined })).toHaveLength(12);
+    expect(evaluationMonths({ amount: 1, unit: "weeks" })).toHaveLength(12);
+  });
+
+  it("makes the first Monday of a month the old schedule skipped an evaluation (C700 art. 713.1, C-20)", () => {
+    const monthly = evaluationMonths({ amount: 1, unit: "months" });
+    // 5 October and 7 December 2026, both the first Monday of the month.
+    expect(isPublicationUsedForUpdate(make("2026-10-05"), monthly, [], [])).toBe(true);
+    expect(isPublicationUsedForUpdate(make("2026-12-07"), monthly, [], [])).toBe(true);
+    expect(isPublicationUsedForUpdate(make("2026-12-14"), monthly, [], [])).toBe(false);
+  });
+
+  it("takes the Tuesday when the first Monday is a holiday (C-21: Easter Monday 1 April 2024)", () => {
+    const monthly = evaluationMonths({ amount: 1, unit: "months" });
+    expect(isPublicationUsedForUpdate(make("2024-04-02"), monthly, [], [])).toBe(true);
   });
 });

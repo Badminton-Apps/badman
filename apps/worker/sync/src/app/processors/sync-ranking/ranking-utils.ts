@@ -43,6 +43,24 @@ export function parsePublicationDate(raw: unknown): Date | null {
 }
 
 /**
+ * The months (0-indexed) in which the federation evaluates the levels, from
+ * the ranking system's update interval: every `amount` months, starting in
+ * January. C700 art. 713.1 evaluates every month since 2024 (Badminton
+ * Vlaanderen, BAD-406, S3-V5); the system used before 1 July 2024 has an
+ * interval of 2 months. Without a monthly interval, every month counts.
+ */
+export function evaluationMonths(interval: {
+  amount?: number | null;
+  unit?: "months" | "weeks" | "days" | null;
+}): number[] {
+  const months = Array.from({ length: 12 }, (_, month) => month);
+  if (interval.unit !== "months" || !interval.amount || interval.amount < 1) {
+    return months;
+  }
+  return months.filter((month) => month % (interval.amount as number) === 0);
+}
+
+/**
  * Determines whether a ranking publication should be used to update player rankings.
  *
  * Publications are used for updates only when they fall on or just after the first
@@ -52,7 +70,7 @@ export function parsePublicationDate(raw: unknown): Date | null {
  * Individual dates can be overridden via the goodDates / badDates lists.
  *
  * @param date         The publication date as a Date object.
- * @param updateMonths 0-indexed months in which updates are expected (e.g. [0,2,4,6,8,10]).
+ * @param updateMonths 0-indexed months in which updates are expected (see `evaluationMonths`).
  * @param goodDates    ISO date strings that are always treated as update-worthy.
  * @param badDates     ISO date strings that are always excluded from updates.
  */

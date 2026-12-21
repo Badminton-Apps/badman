@@ -27,7 +27,7 @@ import {
   TeamWithPlayerMembershipType,
   Role,
 } from "@badman/backend-database";
-import { IsUUID, enrollmentSeason, getRankingProtected } from "@badman/utils";
+import { IsUUID, competitionLevels, enrollmentSeason, getRankingProtected } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import {
   Args,
@@ -357,23 +357,24 @@ export class PlayersResolver {
 
     const system = await RankingSystem.findOne({
       where: { primary: true },
-      attributes: ["id", "amountOfLevels"],
+      attributes: ["id", "amountOfLevels", "maxDiffLevels"],
     });
 
-    // Manually created players start at the lowest level (12) unless the caller overrides it.
     const lowestLevel = system?.amountOfLevels ?? 12;
-    const startLevels = {
-      single: levels?.single ?? lowestLevel,
-      double: levels?.double ?? lowestLevel,
-      mix: levels?.mix ?? lowestLevel,
-    };
-    for (const [field, value] of Object.entries(startLevels)) {
+    const given = { single: levels?.single, double: levels?.double, mix: levels?.mix };
+    for (const [field, value] of Object.entries(given)) {
+      if (value == null) continue;
       if (!Number.isInteger(value) || value < 1 || value > lowestLevel) {
         throw new GraphQLError(`${field} must be an integer between 1 and ${lowestLevel}`, {
           extensions: { code: ErrorCode.BAD_USER_INPUT, field, value },
         });
       }
     }
+    // A manually created player starts at 12 unless the caller gives levels;
+    // a missing one gets the best plus two, and given levels further apart
+    // are brought within two of the best one (C700 art. 707.3 and 712;
+    // BAD-408).
+    const startLevels = competitionLevels(given, system ?? undefined);
 
     // Do transaction
     const transaction = await this._sequelize.transaction();

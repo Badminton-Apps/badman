@@ -1,6 +1,7 @@
 import { Player, RankingPlace, RankingSystem } from "@badman/backend-database";
 import { Badminton, Simulation } from "@badman/backend-queue";
 import { BelgiumFlandersPlacesService } from "@badman/belgium-flanders-places";
+import { isFederationRankingSystem } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Queue } from "bull";
@@ -41,6 +42,13 @@ export class PlaceService {
 
     if (!system) {
       throw new NotFoundException(`${RankingSystem.name}`);
+    }
+    // This deletes and rewrites the places of a date: never in the system the
+    // ranking sync fills from the federation's publications (BAD-405, S3-V2).
+    if (isFederationRankingSystem(system)) {
+      throw new Error(
+        `Not calculating places for ${system.name}: its rankings come from the federation's publications`
+      );
     }
     this._logger.log(`Calculatting places for ${system.name}, ${calcDate}`);
 
