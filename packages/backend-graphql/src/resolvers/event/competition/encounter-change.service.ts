@@ -7,7 +7,10 @@ import {
   Player,
   SubEventCompetition,
 } from "@badman/backend-database";
-import { EncounterValidationService } from "@badman/backend-change-encounter";
+import {
+  EncounterValidationError,
+  EncounterValidationService,
+} from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import {
@@ -103,7 +106,7 @@ export class EncounterChangeService {
       }
     }
 
-    await this._assertDatesPassValidation(encounter, input.dates, "propose");
+    const warnings = await this._assertDatesPassValidation(encounter, input.dates, "propose");
 
     const transaction = await this._sequelize.transaction();
     let encounterChange: EncounterChange | null = null;
@@ -183,7 +186,7 @@ export class EncounterChangeService {
       );
     }
 
-    return { encounterChange };
+    return { encounterChange, warnings };
   }
 
   async triage(
@@ -252,7 +255,7 @@ export class EncounterChangeService {
     const endorsedDates = endorsed.flatMap((d) =>
       d.date ? [{ date: d.date, locationId: d.locationId }] : []
     );
-    await this._assertDatesPassValidation(
+    const warnings = await this._assertDatesPassValidation(
       encounter,
       [...endorsedDates, ...(input.newDates ?? [])],
       "triage"
@@ -345,7 +348,7 @@ export class EncounterChangeService {
       this.notificationService.notifyEncounterChange(encounterForNotification, false, action);
     }
 
-    return { encounterChange };
+    return { encounterChange, warnings };
   }
 
   async finalize(
@@ -423,7 +426,7 @@ export class EncounterChangeService {
       });
     }
 
-    await this._assertDatesPassValidation(
+    const warnings = await this._assertDatesPassValidation(
       encounter,
       [{ date: changeDate.date, locationId: changeDate.locationId }],
       "finalize"
@@ -519,7 +522,7 @@ export class EncounterChangeService {
       this.notificationService.notifyEncounterChangeFinished(updatedEncounter, locationHasChanged);
     }
 
-    return { encounter: updatedEncounter ?? encounter, encounterChange };
+    return { encounter: updatedEncounter ?? encounter, encounterChange, warnings };
   }
 
   /**
@@ -632,16 +635,17 @@ export class EncounterChangeService {
    * (BAD-464)) refuse the whole call; warnings (halves) do not. They run when a date is proposed,
    * accepted by the away team and confirmed by the home team, so a date that
    * cannot work is refused at the first step (BAD-466). A date without a hall
-   * uses the encounter's.
+   * uses the encounter's. Returns the warnings, so the club sees them while
+   * the move goes through (BAD-463).
    */
   private async _assertDatesPassValidation(
     encounter: EncounterCompetition,
     dates: { date: Date; locationId?: string | null }[],
     context: string
-  ): Promise<void> {
+  ): Promise<EncounterValidationError<unknown>[]> {
     // Nothing to check, e.g. a triage that only rejects dates
     if (dates.length === 0) {
-      return;
+      return [];
     }
     this.logger.debug(`[${context}] running validation for encounterId=${encounter.id}`);
     const validationResult = await this.encounterValidationService.validate({
@@ -662,5 +666,7 @@ export class EncounterChangeService {
         extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
       });
     }
+
+    return validationResult.warnings ?? [];
   }
 }
