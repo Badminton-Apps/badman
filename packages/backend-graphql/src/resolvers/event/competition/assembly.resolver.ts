@@ -18,7 +18,11 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { GraphQLError } from "graphql";
-import { assertGameLeaderWindowOpen } from "./result-edit-window";
+import {
+  assertEncounterNotStarted,
+  assertGameLeaderWindowOpen,
+  hasEncounterStarted,
+} from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
 @Resolver(() => AssemblyOutput)
@@ -222,40 +226,58 @@ export class AssemblyResolver {
   }
 
   /**
-   * The team's captain, its temporary captain for this encounter, and club or encounter
-   * admins may save an assembly, and the encounter's game leader from the planned start until
-   * the end of the result edit window. Expects `team` to play in `encounter`.
+   * Badminton Vlaanderen staff (`change-any:encounter`, `edit-any:club`) may always save an
+   * assembly. The team's captain, its temporary captain for this encounter and the club's team
+   * or result admins only before the planned start (C320 art. 75§3, BAD-494). The encounter's
+   * game leader from the planned start until the end of the result edit window. Expects `team`
+   * to play in `encounter`.
    */
   private async _canEditAssembly(
     user: Player,
     encounter: EncounterCompetition,
     team: Team
   ): Promise<boolean> {
+    const started = hasEncounterStarted(encounter);
     const tempCaptainId =
       encounter.homeTeamId === team.id ? encounter.tempHomeCaptainId : encounter.tempAwayCaptainId;
-    if (user.id === team.captainId || user.id === tempCaptainId) {
+    const isCaptain = user.id === team.captainId || user.id === tempCaptainId;
+    if (isCaptain && !started) {
       return true;
     }
 
-    const hasClaim = await user.hasAnyPermission([
-      "change-any:encounter",
-      "edit-any:club",
-      `${team.clubId}_edit:team`,
-      `${team.clubId}_enter:results`,
-    ]);
+    const staffClaims = ["change-any:encounter", "edit-any:club"];
+    const clubClaims = [`${team.clubId}_edit:team`, `${team.clubId}_enter:results`];
+    const hasClaim = await user.hasAnyPermission(
+      started ? staffClaims : [...staffClaims, ...clubClaims]
+    );
     if (hasClaim) return true;
 
-    if (user.id !== encounter.gameLeaderId) return false;
+    if (user.id === encounter.gameLeaderId) {
+      this._refuseLogged(user, encounter, team, () => assertGameLeaderWindowOpen(encounter));
+      return true;
+    }
 
+    if (started && (isCaptain || (await user.hasAnyPermission(clubClaims)))) {
+      this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter));
+    }
+    return false;
+  }
+
+  /** Runs a period check and logs the refusal before rethrowing it. */
+  private _refuseLogged(
+    user: Player,
+    encounter: EncounterCompetition,
+    team: Team,
+    check: () => void
+  ): void {
     try {
-      assertGameLeaderWindowOpen(encounter);
+      check();
     } catch (error) {
       this.logger.warn(
-        `Game leader ${user.id} refused to save the assembly of team ${team.id} in encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
+        `User ${user.id} refused to save the assembly of team ${team.id} in encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
       );
       throw error;
     }
-    return true;
   }
 
   private async _refreshEncounterGames(encounterId: string): Promise<void> {

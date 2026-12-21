@@ -38,8 +38,10 @@ import {
 import { GraphQLError } from "graphql";
 import {
   assertEncounterNotFinished,
+  assertEncounterNotStarted,
   assertGameLeaderWindowOpen,
   assertResultEditWindowOpen,
+  hasEncounterStarted,
 } from "./result-edit-window";
 import { Sync, SyncQueue } from "@badman/backend-queue";
 import { requestResultPush } from "./result-push";
@@ -781,7 +783,7 @@ export class EncounterCompetitionResolver {
       }
 
       // The home side appoints the game leader.
-      if (!(await this._canManageSide(user, encounter, "home", { boundGameLeader: false }))) {
+      if (!(await this._canManageSide(user, encounter, "home", { bound: false }))) {
         throw new UnauthorizedException(
           `You do not have permission to change the game leader of this encounter`
         );
@@ -837,42 +839,66 @@ export class EncounterCompetitionResolver {
   }
 
   /**
-   * Whether the user may manage one side's encounter staff: encounter admins, that club's
-   * result enterers, that team's (temporary) captain, and the game leader, who sets both
-   * captains on the encounter form. Unless `boundGameLeader` is false, the game leader only
-   * qualifies from the planned start until the end of the result edit window. Expects `home` and `away` to be included.
+   * Whether the user may manage one side's encounter staff: encounter admins always; that
+   * club's result enterers and that team's (temporary) captain before the planned start
+   * (C320 art. 75§3, BAD-494); and the game leader, who sets both captains on the encounter
+   * form, from the planned start until the end of the result edit window. With `bound` false
+   * (appointing the game leader) neither period applies. Expects `home` and `away` to be included.
    */
   private async _canManageSide(
     user: Player,
     encounter: EncounterCompetition,
     side: "home" | "away",
-    options: { boundGameLeader: boolean } = { boundGameLeader: true }
+    options: { bound: boolean } = { bound: true }
   ): Promise<boolean> {
     const team = encounter[side];
+    const started = options.bound && hasEncounterStarted(encounter);
     const staffIds = [team?.captainId, encounter[tempCaptainKey[side]]];
-    if (user?.id && staffIds.includes(user.id)) {
+    const isCaptain = !!user?.id && staffIds.includes(user.id);
+    if (isCaptain && !started) {
       return true;
     }
 
-    if (!options.boundGameLeader && user?.id && user.id === encounter.gameLeaderId) {
+    const isGameLeader = !!user?.id && user.id === encounter.gameLeaderId;
+    if (!options.bound && isGameLeader) {
       return true;
     }
 
-    if (await user.hasAnyPermission(["change-any:encounter", `${team?.clubId}_enter:results`])) {
+    const clubClaim = `${team?.clubId}_enter:results`;
+    if (
+      await user.hasAnyPermission(
+        started ? ["change-any:encounter"] : ["change-any:encounter", clubClaim]
+      )
+    ) {
       return true;
     }
 
-    if (!user?.id || user.id !== encounter.gameLeaderId) return false;
+    if (isGameLeader) {
+      this._refuseLogged(user, encounter, side, () => assertGameLeaderWindowOpen(encounter));
+      return true;
+    }
 
+    if (started && (isCaptain || (await user.hasAnyPermission([clubClaim])))) {
+      this._refuseLogged(user, encounter, side, () => assertEncounterNotStarted(encounter));
+    }
+    return false;
+  }
+
+  /** Runs a period check and logs the refusal before rethrowing it. */
+  private _refuseLogged(
+    user: Player,
+    encounter: EncounterCompetition,
+    side: "home" | "away",
+    check: () => void
+  ): void {
     try {
-      assertGameLeaderWindowOpen(encounter);
+      check();
     } catch (error) {
       this.logger.warn(
-        `Game leader ${user.id} refused to change the ${side} captain (team ${team?.id}) of encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
+        `User ${user.id} refused to change the ${side} captain (team ${encounter[side]?.id}) of encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
       );
       throw error;
     }
-    return true;
   }
 
   private _tempCaptainSides(data: { tempHomeCaptainId?: string; tempAwayCaptainId?: string }) {

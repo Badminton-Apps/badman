@@ -6,6 +6,7 @@ import { EncounterGamesGenerationService } from "@badman/backend-encounter-games
 import { RankingSystemService } from "@badman/backend-ranking";
 import { AssemblyResolver } from "./assembly.resolver";
 import { ErrorCode } from "../../../utils/error-codes";
+import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 
 describe("AssemblyResolver", () => {
   let resolver: AssemblyResolver;
@@ -288,6 +289,120 @@ describe("AssemblyResolver", () => {
       });
     });
 
+    describe("after the start only the game leader changes the line-up (BAD-494)", () => {
+      // 20:00 in Brussels, written with its offset so the test does not depend on the server timezone.
+      const date = new Date("2026-11-14T20:00:00+01:00");
+      const at = (time: string) => new Date(`2026-11-14T${time}:00+01:00`);
+      const saved = { id: "a-new" } as unknown as Assembly;
+
+      const userWith = (id: string, claims: string[] = []) =>
+        ({
+          id,
+          fullName: "Test User",
+          hasAnyPermission: jest.fn(async (permissions: string[]) =>
+            permissions.some((permission) => claims.includes(permission))
+          ),
+        }) as unknown as Player;
+
+      const encounterAt = (encounterDate: Date | undefined) =>
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+          id: "enc-uuid",
+          date: encounterDate,
+          gameLeaderId: "leader-uuid",
+          homeTeamId: "t-uuid",
+          awayTeamId: "other-team-uuid",
+          tempHomeCaptainId: "temp-home-uuid",
+        } as unknown as EncounterCompetition);
+
+      beforeEach(() => {
+        encounterAt(date);
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+      });
+
+      afterEach(() => jest.useRealTimers());
+
+      it.each([
+        ["the team captain", userWith("captain-uuid")],
+        ["the temporary captain", userWith("temp-home-uuid")],
+        ["a club team admin", userWith("club-admin-uuid", ["club-uuid_edit:team"])],
+        ["a club result enterer", userWith("club-results-uuid", ["club-uuid_enter:results"])],
+      ])("refuses %s at 20:30 for a 20:00 start with ENCOUNTER_STARTED", async (_role, user) => {
+        jest.useFakeTimers({ now: at("20:30") });
+        const warn = jest.spyOn(resolver["logger"], "warn").mockImplementation();
+
+        await expect(resolver.createAssembly(user, input)).rejects.toMatchObject({
+          extensions: {
+            code: ErrorCode.ENCOUNTER_STARTED,
+            encounterId: "enc-uuid",
+            startsAt: date.toISOString(),
+          },
+        });
+        expect(Assembly.findOrCreate).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(ErrorCode.ENCOUNTER_STARTED));
+      });
+
+      it("refuses the captain at the planned start itself", async () => {
+        jest.useFakeTimers({ now: date });
+
+        await expect(
+          resolver.createAssembly(userWith("captain-uuid"), input)
+        ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_STARTED } });
+      });
+
+      it.each([
+        ["the team captain", userWith("captain-uuid")],
+        ["a club team admin", userWith("club-admin-uuid", ["club-uuid_edit:team"])],
+      ])("allows %s at 19:59", async (_role, user) => {
+        jest.useFakeTimers({ now: at("19:59") });
+
+        await expect(resolver.createAssembly(user, input)).resolves.toBe(saved);
+      });
+
+      it.each([
+        ["the game leader", userWith("leader-uuid")],
+        ["an encounter admin", userWith("admin-uuid", ["change-any:encounter"])],
+        ["a Badminton Vlaanderen club admin", userWith("bv-uuid", ["edit-any:club"])],
+      ])("allows %s at 20:30", async (_role, user) => {
+        jest.useFakeTimers({ now: at("20:30") });
+
+        await expect(resolver.createAssembly(user, input)).resolves.toBe(saved);
+      });
+
+      it("keeps the encounter admin's right after the game leader's period", async () => {
+        jest.useFakeTimers({ now: new Date(date.getTime() + 40 * 60 * 60 * 1000) });
+
+        await expect(
+          resolver.createAssembly(userWith("admin-uuid", ["change-any:encounter"]), input)
+        ).resolves.toBe(saved);
+      });
+
+      it("lets a captain who is the game leader save within the game leader's period", async () => {
+        jest.useFakeTimers({ now: at("20:30") });
+        jest.spyOn(Team, "findByPk").mockResolvedValue({
+          id: "t-uuid",
+          clubId: "club-uuid",
+          captainId: "leader-uuid",
+        } as unknown as Team);
+
+        await expect(resolver.createAssembly(userWith("leader-uuid"), input)).resolves.toBe(saved);
+      });
+
+      it("allows the captain for an encounter without a date", async () => {
+        encounterAt(undefined);
+        jest.useFakeTimers({ now: at("20:30") });
+
+        await expect(resolver.createAssembly(userWith("captain-uuid"), input)).resolves.toBe(saved);
+      });
+
+      it("keeps refusing a stranger with UnauthorizedException after the start", async () => {
+        jest.useFakeTimers({ now: at("20:30") });
+
+        await expect(resolver.createAssembly(userWith("stranger-uuid"), input)).rejects.toThrow(
+          UnauthorizedException
+        );
+      });
+    });
+
     it("throws Error when assembly input is null", async () => {
       await expect(resolver.createAssembly(buildUser(), null as any)).rejects.toThrow(
         "Assembly is required"
@@ -454,3 +569,5 @@ describe("AssemblyResolver", () => {
     });
   });
 });
+
+alsoRunInTimezone(__filename, "UTC");

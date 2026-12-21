@@ -772,18 +772,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       });
 
       it.each([
-        ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "x" }],
-        ["the away captain", "away-captain-uuid", { tempAwayCaptainId: "x" }],
-        ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: null }],
+        // Captains before the start (BAD-494), the game leader an hour after it.
+        ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "x" }, -1],
+        ["the away captain", "away-captain-uuid", { tempAwayCaptainId: "x" }, -1],
+        ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: null }, -1],
         // The encounter form lets the game leader set both captains.
         [
           "the game leader on both sides",
           "leader-uuid",
           { tempHomeCaptainId: "x", tempAwayCaptainId: "y" },
+          1,
         ],
-      ])("allows %s without any permission", async (_role, userId, data) => {
-        // Started an hour ago, so the game leader is inside the period.
-        const encounter = makeDbEncounter({ date: new Date(Date.now() - 60 * 60 * 1000) });
+      ])("allows %s without any permission", async (_role, userId, data, startedHoursAgo) => {
+        const encounter = makeDbEncounter({
+          date: new Date(Date.now() - startedHoursAgo * 60 * 60 * 1000),
+        });
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
         const user = buildUser(userId);
 
@@ -871,17 +874,79 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           );
         });
 
-        it.each([
-          ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "z" }],
-          ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: "z" }],
-        ])("does not limit %s by the period", async (_role, userId, own) => {
-          jest.useFakeTimers({ now: new Date(date.getTime() + 100 * HOUR) });
-          const encounter = makeDbEncounter({ date });
-          jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        describe("after the start only the game leader changes the captains (BAD-494)", () => {
+          const userWith = (id: string, claims: string[] = []) =>
+            ({
+              id,
+              hasAnyPermission: jest.fn(async (permissions: string[]) =>
+                permissions.some((permission) => claims.includes(permission))
+              ),
+            }) as unknown as Player;
 
-          await expect(
-            resolver.updateTempTeamCaptain(buildUser(userId), "enc-uuid", own)
-          ).resolves.toBe(true);
+          const call = (now: Date, user: Player, own: object) => {
+            jest.useFakeTimers({ now });
+            const encounter = makeDbEncounter({ date });
+            jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+            jest.spyOn(resolver["logger"], "warn").mockImplementation();
+            return { encounter, result: resolver.updateTempTeamCaptain(user, "enc-uuid", own) };
+          };
+
+          it.each([
+            ["the home captain", userWith("home-captain-uuid"), { tempHomeCaptainId: "z" }],
+            ["the away temporary captain", userWith("temp-away-uuid"), { tempAwayCaptainId: "z" }],
+            [
+              "the home club's result enterer",
+              userWith("club-uuid", ["home-club_enter:results"]),
+              { tempHomeCaptainId: "z" },
+            ],
+          ])("refuses %s from the start with ENCOUNTER_STARTED", async (_role, user, own) => {
+            const { encounter, result } = call(new Date(date.getTime() + HOUR / 2), user, own);
+
+            await expect(result).rejects.toMatchObject({
+              extensions: {
+                code: ErrorCode.ENCOUNTER_STARTED,
+                encounterId: "enc-uuid",
+                startsAt: "2026-10-24T18:00:00.000Z",
+              },
+            });
+            expect(encounter.update).not.toHaveBeenCalled();
+            expect((await transaction()).rollback).toHaveBeenCalled();
+          });
+
+          it.each([
+            ["the home captain", userWith("home-captain-uuid"), { tempHomeCaptainId: "z" }],
+            [
+              "the home club's result enterer",
+              userWith("club-uuid", ["home-club_enter:results"]),
+              { tempHomeCaptainId: "z" },
+            ],
+          ])("allows %s before the start", async (_role, user, own) => {
+            const { result } = call(new Date(date.getTime() - 60 * 1000), user, own);
+
+            await expect(result).resolves.toBe(true);
+          });
+
+          it("allows an encounter admin after the game leader's period", async () => {
+            const { result } = call(
+              new Date(date.getTime() + 100 * HOUR),
+              userWith("admin-uuid", ["change-any:encounter"]),
+              data
+            );
+
+            await expect(result).resolves.toBe(true);
+          });
+
+          it("allows the captain for an encounter without a date", async () => {
+            jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+            const encounter = makeDbEncounter({ date: undefined });
+            jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+
+            await expect(
+              resolver.updateTempTeamCaptain(userWith("home-captain-uuid"), "enc-uuid", {
+                tempHomeCaptainId: "z",
+              })
+            ).resolves.toBe(true);
+          });
         });
 
         it("does not limit a game leader holding a claim by the period", async () => {
@@ -1207,6 +1272,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
             tempAwayCaptainId: "home-admin-uuid",
           })
         ).rejects.toThrow(UnauthorizedException);
+        expect(encounter.update).not.toHaveBeenCalled();
+      });
+
+      it("refuses the home club a temporary captain after the start, but not the result (BAD-494)", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow() });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        jest.spyOn(resolver["logger"], "warn").mockImplementation();
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(homeClubAdmin, "enc-uuid", {
+            ...confirm,
+            tempHomeCaptainId: "p1",
+          })
+        ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_STARTED } });
         expect(encounter.update).not.toHaveBeenCalled();
       });
 

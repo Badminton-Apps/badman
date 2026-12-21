@@ -50,6 +50,9 @@ export const ErrorCode = {
   RESULT_EDIT_WINDOW_CLOSED: "RESULT_EDIT_WINDOW_CLOSED",
   ENCOUNTER_NOT_STARTED: "ENCOUNTER_NOT_STARTED",
   ENCOUNTER_FINISHED: "ENCOUNTER_FINISHED",
+  // From the planned start only the game leader changes the line-up and the temporary captains
+  // (C320 art. 75§3, BAD-494); extensions { encounterId, startsAt }. See docs/result-entry-rules.md.
+  ENCOUNTER_STARTED: "ENCOUNTER_STARTED",
 
   // Encounter date change (packages/backend-graphql/src/resolvers/event/competition/encounter-change.resolver.ts)
   ENCOUNTER_NOT_FOUND: "ENCOUNTER_NOT_FOUND",
