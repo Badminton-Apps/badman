@@ -57,7 +57,7 @@ export class StartHourRule extends Rule {
       // "HH:mm" strings compare in time order
       if (startTime < hours.from || startTime > hours.to) {
         warnings.push({
-          message: "all.competition.change-encounter.errors.start-hour" as any,
+          message: "all.competition.change-encounter.errors.start-hour",
           params: {
             encounterId: encounter.id,
             date: suggestedDate.date,

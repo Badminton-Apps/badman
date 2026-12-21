@@ -140,6 +140,7 @@ export type I18nTranslations = {
                     "same-date": string;
                     "same-semester": string;
                     "same-semester-date": string;
+                    "start-hour": string;
                     "team-conflict": string;
                     "select-one-date": string;
                     "select-one-date-or-comment": string;
