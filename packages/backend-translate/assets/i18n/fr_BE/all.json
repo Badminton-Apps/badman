@@ -2360,6 +2360,27 @@
         "claimAccountRefused": "Ce profil ne peut pas être revendiqué. Il se peut que votre connexion soit déjà liée à un profil, que le profil appartienne à quelqu'un d'autre ou que vous ayez encore une demande en cours pour un autre profil.",
         "claimAccountNotFound": "Ce profil de joueur n'existe plus.",
         "claimAccountFailed": "La revendication du profil a échoué. Veuillez réessayer plus tard."
+      },
+      "crud": {
+        "clubHistory": {
+          "editDialog": {
+            "messages": {
+              "error": "L'enregistrement de l'historique du club a échoué. Veuillez réessayer.",
+              "confirmedNeedsTransferAdmin": "Seul un administrateur des transferts peut modifier la confirmation.",
+              "clubNeedsGlobalAdmin": "Seul un administrateur des clubs de Badminton Vlaanderen peut déplacer une affiliation vers un autre club.",
+              "permissionDenied": "Vous n'êtes pas autorisé à modifier cet historique de club.",
+              "clubNotFound": "Ce club n'existe plus.",
+              "membershipNotFound": "Cette affiliation n'existe plus."
+            },
+            "hints": {
+              "confirmedNeedsTransferAdmin": "Seul un administrateur des transferts peut modifier ceci.",
+              "clubNeedsGlobalAdmin": "Seul un administrateur des clubs de Badminton Vlaanderen peut modifier le club."
+            },
+            "warnings": {
+              "losesConfirmation": "Cette modification prolonge l'affiliation. Elle perd sa confirmation jusqu'à ce qu'un administrateur des transferts la confirme à nouveau."
+            }
+          }
+        }
       }
     },
     "profileClaims": {

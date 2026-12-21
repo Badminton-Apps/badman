@@ -2043,7 +2043,20 @@
             },
             "messages": {
               "successAdd": "Club membership added",
-              "successEdit": "Club membership updated"
+              "successEdit": "Club membership updated",
+              "error": "Saving the club history failed. Please try again.",
+              "confirmedNeedsTransferAdmin": "Only a transfer admin can change the confirmation.",
+              "clubNeedsGlobalAdmin": "Only a Badminton Vlaanderen club admin can move a membership to another club.",
+              "permissionDenied": "You may not change this club history.",
+              "clubNotFound": "This club no longer exists.",
+              "membershipNotFound": "This membership no longer exists."
+            },
+            "hints": {
+              "confirmedNeedsTransferAdmin": "Only a transfer admin can change this.",
+              "clubNeedsGlobalAdmin": "Only a Badminton Vlaanderen club admin can change the club."
+            },
+            "warnings": {
+              "losesConfirmation": "This change makes the membership run longer. It loses its confirmation until a transfer admin confirms it again."
             },
             "buttons": {
               "cancel": "Cancel",
