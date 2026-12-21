@@ -9,7 +9,7 @@
 
 ## Status (2026-11-25)
 
-US1–US3 are implemented: #1178 (BAD-390), #1179 (BAD-391), #1180 (BAD-392), stacked on #1181, which makes the tests run in Europe/Brussels like production (research R1); T037/T038 are in #1182. The task texts below are updated to what was built. Open: T040 (coverage after the merges).
+US1–US3 are implemented: #1178 (BAD-390), #1179 (BAD-391), #1180 (BAD-392), stacked on #1181, which makes the tests run in Europe/Brussels like production (research R1); T037/T038 are in #1182. The task texts below are updated to what was built. T040 done on 2026-12-07 (49.6% lines).
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -130,7 +130,7 @@ US1–US3 are implemented: #1178 (BAD-390), #1179 (BAD-391), #1180 (BAD-392), st
 - [x] T037 [P] Update `AGENTS.md` (architecture and testing notes) to point at the season module and `findLatestRankingPlaces` as the only place for season and ranking-date rules
 - [x] T038 [P] Add an entry to `docs/tech-debt.md` for the storage-convention assumption in `storedInstant` (midnight in Brussels, research R3), and bump its version line
 - [x] T039 Run the read-only production checks from research.md (R1 Render `TZ`: done, Europe/Brussels on the API and both workers; R3 time of day of `RankingPlaces.rankingDate` and `ClubPlayerMemberships.start`; R7 line-up units) and record the results in the BAD-392 PR description; open a follow-up if stored times are not mostly 22:00/23:00 UTC
-- [ ] T040 Run `pnpm test:coverage:report` on the merged `feat/refactor` commit and compare with the BAD-409 number (44.3% lines)
+- [x] T040 Run `pnpm test:coverage:report` on the merged `feat/refactor` commit and compare with the BAD-409 number (44.3% lines): 49.6% lines (10,417 / 21,016), 35.2% branches, 2,338 tests on `feat/refactor` at 729a823a9 (2026-12-07, after S2 and the develop merge)
 
 ---
 

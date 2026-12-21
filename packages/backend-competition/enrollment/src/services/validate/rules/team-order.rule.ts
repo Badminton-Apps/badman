@@ -1,8 +1,13 @@
 import { SubEventTypeEnum, isFirstHigher } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 export class TeamOrderRule extends Rule {
+  /**
+   * Team numbering is session 2 (BAD-404); until then it warns.
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 

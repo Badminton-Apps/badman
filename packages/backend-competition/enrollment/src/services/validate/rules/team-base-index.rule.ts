@@ -1,7 +1,13 @@
 import { EnrollmentValidationData, RuleResult, EnrollmentValidationError } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 export class TeamBaseIndexRule extends Rule {
+  /**
+   * Team index rules are session 2 (BAD-401 to BAD-404); until then they
+   * warn.
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
 

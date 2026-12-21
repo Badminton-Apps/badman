@@ -1,11 +1,19 @@
 import { SubEventTypeEnum } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks if the min level of the subEvent is not crossed
  */
 export class PlayerMinLevelRule extends Rule {
+  /**
+   * A base player may not be stronger than the division allows without an
+   * exception (C320 art. 25§6, 51§6). Badminton Vlaanderen blocks this with
+   * a button to request an exception, or warns with the address to request
+   * one. Badman has no request button yet, so it warns (BAD-398, S1-V4 g).
+   */
+  readonly onSubmit: SubmitBehaviour = "warn";
+
   async validate(enrollment: EnrollmentValidationData) {
     const results = [] as RuleResult[];
     for (const { system, team, teamPlayers, basePlayers, subEvent } of enrollment.teams) {

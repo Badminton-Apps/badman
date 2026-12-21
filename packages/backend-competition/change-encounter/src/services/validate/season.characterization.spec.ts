@@ -13,9 +13,9 @@ import { TeamClubRule } from "./rules/team-club.rule";
  *
  * The halves are calendar years: every encounter in the season's start year is
  * "semester 1", every encounter in the next calendar year (including May and
- * June) is "semester 2". The season itself is the earliest enrollment season of
- * the team's dated encounters, so when all of them fall in May or June they
- * count as semester 1 of the next season (current behaviour, fixed in
+ * June) is "semester 2". The season itself is the earliest encounter season of
+ * the team's dated encounters, which switches on 1 July, so May and June
+ * encounters stay in the season that ended in April (Badminton Vlaanderen,
  * BAD-397). Since BAD-391 the season module reads dates on the Brussels
  * calendar, whatever the server timezone. Tests run with
  * TZ=Europe/Brussels, as production does (jest.global-setup.js).
@@ -124,19 +124,32 @@ describe("change-encounter season handling (characterization)", () => {
       expect(data.semseter1).toBe(false);
     });
 
-    it("gives a team whose dated encounters all fall in May or June the next season (current behaviour, fixed in BAD-397)", async () => {
-      // enrollmentSeason switches on 1 May, so May 2027 resolves to season
-      // 2027 and both encounters land in its first half. Badminton Vlaanderen
-      // confirmed (BAD-397) that an encounter moved to May still belongs to
-      // the season that ended in April, i.e. 2026, second half.
+    it("keeps May and June encounters in the season that ended in April, second half (BAD-397)", async () => {
+      // Badminton Vlaanderen confirmed (BAD-397) that an encounter moved to
+      // May still belongs to the season that ended in April.
       const data = await fetchFor("may", [
         row("may", at("2027-05-15T19:00:00.000Z")),
         row("jun", at("2027-06-05T19:00:00.000Z")),
       ]);
 
-      expect(data.season).toBe(2027);
-      expect(ids(data.encountersSem1)).toEqual(["may", "jun"]);
-      expect(ids(data.encountersSem2)).toEqual([]);
+      expect(data.season).toBe(2026);
+      expect(ids(data.encountersSem1)).toEqual([]);
+      expect(ids(data.encountersSem2)).toEqual(["may", "jun"]);
+      expect(data.semseter1).toBe(false);
+      // the locations' availability is read for the same season
+      expect(locationWhere).toEqual({ season: 2026 });
+    });
+
+    it("puts an encounter on 31 August in the season that starts in September, first half (BAD-397)", async () => {
+      // Badminton Vlaanderen confirmed (BAD-397) that an encounter played on
+      // 31 August counted for the season starting in September.
+      const data = await fetchFor("aug", [
+        row("aug", at("2026-08-31T17:00:00.000Z")),
+        row("oct", at("2026-10-04T13:00:00.000Z")),
+      ]);
+
+      expect(data.season).toBe(2026);
+      expect(ids(data.encountersSem1)).toEqual(["aug", "oct"]);
       expect(data.semseter1).toBe(true);
     });
 
@@ -158,6 +171,13 @@ describe("change-encounter season handling (characterization)", () => {
       expect(data.season).toBe(2026);
       expect(data.index).toBe(-1);
       expect(data.semseter1).toBe(false);
+    });
+
+    it("falls back to the season of today's encounters in May, not the enrollment season (BAD-397)", async () => {
+      jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at("2027-05-20T12:00:00.000Z"));
+      const data = await fetchFor("undated", [row("undated", undefined)]);
+
+      expect(data.season).toBe(2026);
     });
   });
 
@@ -204,8 +224,16 @@ describe("change-encounter season handling (characterization)", () => {
     });
 
     it("uses the current season when the data has no season", async () => {
-      // 15 August 2026 → enrollmentSeason() = 2026 → window 1 Sep 2026 – 30 Apr 2027
+      // 15 August 2026 → encounterSeason() = 2026 → window 1 Sep 2026 – 30 Apr 2027
       const result = await rule.validate(data(at("2026-10-01T19:00:00.000Z"), undefined));
+      expect(result.errors).toHaveLength(0);
+    });
+
+    it("uses today's encounter season, not the enrollment season, in May (BAD-397)", async () => {
+      // On 20 May 2027 the encounters still belong to season 2026, so a March
+      // 2027 encounter is in its period.
+      jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at("2027-05-20T12:00:00.000Z"));
+      const result = await rule.validate(data(at("2027-03-06T19:00:00.000Z"), undefined));
       expect(result.errors).toHaveLength(0);
     });
 

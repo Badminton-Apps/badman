@@ -1,8 +1,9 @@
+import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
 import { Test, TestingModule } from "@nestjs/testing";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { SettingResolver } from "./setting.resolver";
-import { AdminSetting, Player } from "@badman/backend-database";
+import { AdminSetting, AdminSettingUpdateInput, Player } from "@badman/backend-database";
 
 describe("SettingResolver", () => {
   let resolver: SettingResolver;
@@ -180,6 +181,52 @@ describe("SettingResolver", () => {
       expect(mockTransaction.rollback).not.toHaveBeenCalled();
     });
 
+    // The admin panel sends the picked day as an instant: midnight in Brussels,
+    // the evening before in UTC. The `date` column would keep the UTC day, one
+    // day early, so the resolver stores the Brussels calendar date (BAD-399).
+    it("stores the day the admin picked in Brussels, not the UTC day", async () => {
+      const user = mockUser(true);
+      const updateData = {
+        id: "some-uuid",
+        enabled: true,
+        startDate: new Date("2027-04-30T22:00:00.000Z"), // 1 May 2027 00:00 Brussels
+        endDate: new Date("2027-05-21T22:00:00.000Z"), // 22 May 2027 00:00 Brussels
+      } as unknown as AdminSettingUpdateInput;
+      const mockSettingInstance = {
+        key: "enrollment",
+        update: jest.fn().mockImplementation(async (data) => data),
+      };
+      jest
+        .spyOn(AdminSetting, "findByPk")
+        .mockResolvedValue(mockSettingInstance as unknown as AdminSetting);
+
+      await resolver.updateAdminSetting(user, updateData);
+
+      expect(mockSettingInstance.update).toHaveBeenCalledWith(
+        { id: "some-uuid", enabled: true, startDate: "2027-05-01", endDate: "2027-05-22" },
+        { transaction: mockTransaction }
+      );
+    });
+
+    it("clears a date that is sent as null and keeps a date that is not sent", async () => {
+      const user = mockUser(true);
+      const updateData = { id: "some-uuid", endDate: null } as unknown as AdminSettingUpdateInput;
+      const mockSettingInstance = {
+        key: "enrollment",
+        update: jest.fn().mockImplementation(async (data) => data),
+      };
+      jest
+        .spyOn(AdminSetting, "findByPk")
+        .mockResolvedValue(mockSettingInstance as unknown as AdminSetting);
+
+      await resolver.updateAdminSetting(user, updateData);
+
+      expect(mockSettingInstance.update).toHaveBeenCalledWith(
+        { id: "some-uuid", endDate: null },
+        { transaction: mockTransaction }
+      );
+    });
+
     it("should rollback on unexpected errors", async () => {
       const user = mockUser(true);
       const updateData = { id: "some-uuid", enabled: true } as any;
@@ -198,3 +245,6 @@ describe("SettingResolver", () => {
     });
   });
 });
+
+// The Brussels calendar date of the picked day, whatever the server timezone.
+alsoRunInTimezone(__filename, "UTC");

@@ -2,16 +2,16 @@ import { CalendarDate, storedInstant } from "./calendar";
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
 import {
   competitionSeasonWindow,
+  encounterSeason,
+  encounterSeasonWindow,
   enrollmentSeason,
   isInCompetitionSeason,
   isScoreEntrySeasonOpen,
   membershipCheckInstant,
   membershipPeriod,
   membershipWindow,
-  nextSeason,
   oldestOpenScoreEntrySeason,
   seasonHalf,
-  twizzitExportWindow,
 } from "./season";
 
 /** An instant written as Brussels wall-clock time with its UTC offset. */
@@ -64,6 +64,90 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
     });
   });
 
+  describe("encounterSeason (switches on 1 July)", () => {
+    it.each([
+      // Badminton Vlaanderen (BAD-397): an encounter that exceptionally moves
+      // to May still counts for the season that ended in April.
+      ["20 May (exceptional late encounter)", brussels("2027-05-20T20:00:00.000", "+02:00"), 2026],
+      ["30 June 23:59:59.999", brussels("2027-06-30T23:59:59.999", "+02:00"), 2026],
+      ["1 July 00:00", brussels("2027-07-01T00:00:00.000", "+02:00"), 2027],
+      // Badminton Vlaanderen (BAD-397): an encounter played on 31 August
+      // counted for the season starting in September.
+      [
+        "31 August (exceptional early encounter)",
+        brussels("2026-08-31T20:00:00.000", "+02:00"),
+        2026,
+      ],
+      ["1 September", brussels("2026-09-01T00:00:00.000", "+02:00"), 2026],
+      ["31 December 23:59", brussels("2026-12-31T23:59:00.000", "+01:00"), 2026],
+      ["1 January 00:00", brussels("2027-01-01T00:00:00.000", "+01:00"), 2026],
+      ["30 April", brussels("2027-04-30T20:00:00.000", "+02:00"), 2026],
+    ])("%s (Brussels time)", (_label, at, expected) => {
+      expect(encounterSeason(at)).toBe(expected);
+    });
+
+    it("differs from the enrollment season in May and June only", () => {
+      expect(encounterSeason("2027-04-30")).toBe(enrollmentSeason("2027-04-30"));
+      expect(encounterSeason("2027-05-01")).toBe(2026);
+      expect(enrollmentSeason("2027-05-01")).toBe(2027);
+      expect(encounterSeason("2027-06-30")).toBe(2026);
+      expect(encounterSeason("2027-07-01")).toBe(enrollmentSeason("2027-07-01"));
+    });
+
+    it("uses the Brussels date of an instant, whatever the server timezone", () => {
+      // 30 June 22:30 UTC is already 1 July 00:30 in Brussels.
+      expect(encounterSeason(new Date("2027-06-30T22:30:00.000Z"))).toBe(2027);
+    });
+
+    it("uses another timezone when asked", () => {
+      expect(encounterSeason(new Date("2027-06-30T22:30:00.000Z"), "UTC")).toBe(2026);
+    });
+
+    it("accepts a calendar date", () => {
+      expect(encounterSeason("2027-06-30")).toBe(2026);
+      expect(encounterSeason("2027-07-01")).toBe(2027);
+    });
+
+    it("uses the current moment without input", () => {
+      jest.useFakeTimers().setSystemTime(new Date("2027-06-30T21:59:59.999Z"));
+      expect(encounterSeason()).toBe(2026);
+
+      jest.setSystemTime(new Date("2027-06-30T22:00:00.000Z"));
+      expect(encounterSeason()).toBe(2027);
+    });
+
+    it("throws for an invalid date", () => {
+      expect(() => encounterSeason(new Date("not a date"))).toThrow(RangeError);
+      expect(() => encounterSeason("2027-02-30")).toThrow(RangeError);
+    });
+  });
+
+  describe("encounterSeasonWindow (1 July – 30 June, midnight in Brussels)", () => {
+    it("returns the stored window, end included", () => {
+      const { start, end } = encounterSeasonWindow(2026);
+      expect(start.toISOString()).toBe("2026-06-30T22:00:00.000Z");
+      expect(end.toISOString()).toBe("2027-06-30T21:59:59.999Z");
+    });
+
+    it("holds exactly the instants whose encounterSeason is the season", () => {
+      for (const iso of [
+        "2026-06-30T21:59:59.999Z",
+        "2026-06-30T22:00:00.000Z",
+        "2027-05-20T18:00:00.000Z",
+        "2027-06-30T21:59:59.999Z",
+        "2027-06-30T22:00:00.000Z",
+      ]) {
+        const at = new Date(iso);
+        const { start, end } = encounterSeasonWindow(2026);
+        expect(at >= start && at <= end).toBe(encounterSeason(at) === 2026);
+      }
+    });
+
+    it.each([2026.5, Number.NaN])("throws for season %p", (season) => {
+      expect(() => encounterSeasonWindow(season)).toThrow(RangeError);
+    });
+  });
+
   describe("competitionSeasonWindow (1 September – 30 April)", () => {
     it("returns the window of the season", () => {
       expect(competitionSeasonWindow(2026)).toEqual({ from: "2026-09-01", to: "2027-04-30" });
@@ -100,9 +184,16 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
   });
 
   describe("seasonHalf (calendar year = season → first, season + 1 → second)", () => {
+    // Badminton Vlaanderen (BAD-397): 1 January is the first day of the second
+    // half, and the date the encounter is actually played decides its half.
     it.each([
       ["31 December 23:59", brussels("2026-12-31T23:59:59.999", "+01:00"), "first"],
       ["1 January 00:00", brussels("2027-01-01T00:00:00.000", "+01:00"), "second"],
+      [
+        "31 August of the season year (early encounter)",
+        brussels("2026-08-31T20:00:00.000", "+02:00"),
+        "first",
+      ],
       [
         "15 May of the next year (late encounters)",
         brussels("2027-05-15T20:00:00.000", "+02:00"),
@@ -138,8 +229,17 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
       expect(end.toISOString()).toBe("2027-06-30T21:59:59.999Z");
     });
 
-    it("checks membership at 1 July 00:00 Brussels time", () => {
-      expect(membershipCheckInstant(2026).toISOString()).toBe("2026-06-30T22:00:00.000Z");
+    it("checks membership at midday on 1 July, Brussels time", () => {
+      expect(membershipCheckInstant(2026).toISOString()).toBe("2026-07-01T10:00:00.000Z");
+    });
+
+    it("counts a membership that starts on 1 July and not one that ends on 30 June, stored either way", () => {
+      const at = membershipCheckInstant(2026);
+      // Midnight in Brussels (the convention) and midnight UTC (older rows).
+      expect(new Date("2026-06-30T22:00:00.000Z") <= at).toBe(true);
+      expect(new Date("2026-07-01T00:00:00.000Z") <= at).toBe(true);
+      expect(new Date("2026-06-30T21:59:59.999Z") < at).toBe(true);
+      expect(new Date("2026-06-30T23:59:59.999Z") < at).toBe(true);
     });
 
     it("places 30 June in the previous season and 1 July in the new one", () => {
@@ -190,30 +290,16 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
         expect(isScoreEntrySeasonOpen(at, oldest - 1)).toBe(false);
       }
     });
-  });
 
-  describe("nextSeason (switches on 1 October)", () => {
-    it.each([
-      ["30 September 23:59", brussels("2026-09-30T23:59:59.999", "+02:00"), 2026],
-      ["1 October 00:00", brussels("2026-10-01T00:00:00.000", "+02:00"), 2027],
-      ["31 December", brussels("2026-12-31T23:59:00.000", "+01:00"), 2027],
-      ["1 January", brussels("2027-01-01T00:00:00.000", "+01:00"), 2027],
-      ["1 May", brussels("2027-05-01T00:00:00.000", "+02:00"), 2027],
-    ])("%s (Brussels time)", (_label, at, expected) => {
-      expect(nextSeason(at)).toBe(expected);
-    });
-
-    it("uses the current moment without input", () => {
-      jest.useFakeTimers().setSystemTime(new Date("2026-09-30T22:00:00.000Z"));
-      expect(nextSeason()).toBe(2027);
-    });
-  });
-
-  describe("twizzitExportWindow (1 September – 1 September, midnight in Brussels)", () => {
-    it("returns the stored window, both ends included", () => {
-      const { start, end } = twizzitExportWindow(2026);
-      expect(start.toISOString()).toBe("2026-08-31T22:00:00.000Z");
-      expect(end.toISOString()).toBe("2027-08-31T22:00:00.000Z");
+    it("keeps a season open for results as long as its encounters belong to it", () => {
+      for (const at of [
+        brussels("2027-05-20T20:00:00.000", "+02:00"),
+        brussels("2027-06-30T23:59:59.999", "+02:00"),
+        brussels("2027-07-01T00:00:00.000", "+02:00"),
+      ]) {
+        expect(oldestOpenScoreEntrySeason(at)).toBe(encounterSeason(at));
+        expect(isScoreEntrySeasonOpen(at, encounterSeason(at))).toBe(true);
+      }
     });
   });
 });

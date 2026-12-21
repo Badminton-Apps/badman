@@ -159,6 +159,86 @@ describe("TransferService", () => {
       expect(existingMembership.save).toHaveBeenCalled();
     });
 
+    // Badminton Vlaanderen's list is what counts (BAD-400): a membership the
+    // club entered itself for the new season becomes confirmed, and the old
+    // membership ends on 30 June.
+    it("confirms a membership the club entered and ends the old one", async () => {
+      mockXlsxRows([makeTransferRow(1001, 42)]);
+
+      // The frontend stores 1 July as midnight UTC, 02:00 in Brussels.
+      const entered = makeMembership({
+        id: "m-entered",
+        playerId: "p1",
+        clubId: "c1",
+        start: new Date("2025-07-01T00:00:00.000Z"),
+        confirmed: false,
+      });
+      const old = makeMembership({ id: "m-old", playerId: "p1", clubId: "old-club" });
+
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      (ClubPlayerMembership.findAll as jest.Mock)
+        .mockResolvedValueOnce([old]) // open memberships
+        .mockResolvedValueOnce([entered]); // this-season check
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(ClubPlayerMembership as unknown as jest.Mock).not.toHaveBeenCalled();
+      expect(entered.confirmed).toBe(true);
+      // The transfer takes effect on 1 July 00:00, Brussels time.
+      expect(entered.start).toEqual(new Date("2025-06-30T22:00:00.000Z"));
+      expect(entered.save).toHaveBeenCalled();
+      expect(old.end).toEqual(new Date("2025-06-30T21:59:59.999Z"));
+      expect(old.save).toHaveBeenCalled();
+    });
+
+    it("confirms an open membership of the new club and ends the one at the old club", async () => {
+      mockXlsxRows([makeTransferRow(1001, 42)]);
+
+      const atNewClub = makeMembership({
+        id: "m-new-club",
+        playerId: "p1",
+        clubId: "c1",
+        confirmed: false,
+      });
+      const old = makeMembership({ id: "m-old", playerId: "p1", clubId: "old-club" });
+
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      (ClubPlayerMembership.findAll as jest.Mock)
+        .mockResolvedValueOnce([old, atNewClub]) // open memberships
+        .mockResolvedValueOnce([]); // this-season check
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(ClubPlayerMembership as unknown as jest.Mock).not.toHaveBeenCalled();
+      expect(atNewClub.confirmed).toBe(true);
+      expect(atNewClub.end).toBeNull();
+      expect(old.end).toEqual(new Date("2025-06-30T21:59:59.999Z"));
+    });
+
+    it("does not end a membership that starts after the transfer", async () => {
+      mockXlsxRows([makeTransferRow(1001, 42)]);
+
+      const later = makeMembership({
+        id: "m-later",
+        playerId: "p1",
+        clubId: "third-club",
+        start: new Date("2025-09-01T00:00:00.000+02:00"),
+      });
+
+      (Player.findAll as jest.Mock).mockResolvedValue([makePlayer("p1", "1001")]);
+      (Club.findAll as jest.Mock).mockResolvedValue([makeClub("c1", 42)]);
+      (ClubPlayerMembership.findAll as jest.Mock)
+        .mockResolvedValueOnce([later])
+        .mockResolvedValueOnce([]);
+
+      await service.process(Buffer.from(""), SEASON);
+
+      expect(later.end).toBeNull();
+      expect(later.save).not.toHaveBeenCalled();
+    });
+
     it("keeps latest and destroys older when multiple same-season memberships exist", async () => {
       mockXlsxRows([makeTransferRow(1001, 42)]);
 
@@ -188,6 +268,12 @@ describe("TransferService", () => {
       expect(older.destroy).toHaveBeenCalled();
       expect(newer.destroy).not.toHaveBeenCalled();
       expect(newer.save).toHaveBeenCalled();
+      // The kept membership moves to 1 July, so the duplicate goes first:
+      // (playerId, clubId, start) is unique.
+      expect(newer.start).toEqual(new Date("2025-06-30T22:00:00.000Z"));
+      expect((older.destroy as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (newer.save as jest.Mock).mock.invocationCallOrder[0]
+      );
     });
   });
 });
@@ -243,10 +329,13 @@ describe("TransferService membership dates (characterization)", () => {
     );
   });
 
-  it("ends the old membership on the moment the file is processed", async () => {
+  // Changed on purpose in BAD-400: the transfer takes effect on 1 July, so the
+  // old membership runs until 30 June, not until the day the list is processed
+  // (C925 art. 3§1; Badminton Vlaanderen in BAD-400).
+  it("ends the old membership on 30 June 23:59:59.999 before the season, Brussels time", async () => {
     const { oldMembership } = await processOneTransfer();
     expect((oldMembership as unknown as { end: Date }).end.toISOString()).toBe(
-      "2025-05-20T14:30:00.000Z"
+      "2025-06-30T21:59:59.999Z"
     );
   });
 });
