@@ -27,6 +27,7 @@ import {
   TeamBaseIndexRule,
   TeamOrderRule,
   TeamSubeventIndexRule,
+  divisionLimitsExempt,
   TeamRiserFallerRule,
   TeamSubEventRule,
   TeamMaxBasePlayersRule,
@@ -303,8 +304,9 @@ export class EnrollmentValidationService {
           this.hydrateRanks(sk.backupPlayers, backupRes.resolvedPlayers);
         }
 
-        const baseIndex = baseRes && isSuccess(baseRes) ? baseRes.index : undefined;
-        const teamIndex = teamRes && isSuccess(teamRes) ? teamRes.index : undefined;
+        // No index until the team has its four base players (BAD-401).
+        const baseIndex = (baseRes && isSuccess(baseRes) ? baseRes.index : null) ?? undefined;
+        const teamIndex = (teamRes && isSuccess(teamRes) ? teamRes.index : null) ?? undefined;
 
         return {
           team: sk.team,
@@ -378,7 +380,9 @@ export class EnrollmentValidationService {
           ?.map((r) => r?.warnings)
           ?.flat(1)
           ?.filter((e) => !!e) ?? [];
-      const valid = ruleResults?.every((r) => r?.valid);
+      // A rule without a result for the team did not check it, so it did not
+      // fail it (BAD-403).
+      const valid = ruleResults?.every((r) => !r || r.valid);
 
       const uniqueErrors = errors
         ?.map((r) => ({
@@ -411,6 +415,7 @@ export class EnrollmentValidationService {
         maxLevel: team.subEvent?.maxLevel,
         minBaseIndex: team.subEvent?.minBaseIndex,
         maxBaseIndex: team.subEvent?.maxBaseIndex,
+        divisionLimitsExempt: divisionLimitsExempt(team),
         errors: uniqueErrors,
         warnings: uniqueWarnings,
         valid,

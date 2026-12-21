@@ -28,10 +28,10 @@ export interface IndexCalculationInput {
   /**
    * Optional sub-event competition UUID. Used to derive `type` and/or `season`
    * when the caller does not supply them. Does NOT influence the ranking-date
-   * cutoff — that is always `<= June 10 of season` (validator's rule).
+   * cutoff — that is always the enrollment ranking of the season (7 May).
    */
   subEventCompetitionId?: string;
-  /** Player inputs. Empty array is valid — produces only the missing-player penalty. */
+  /** Player inputs. Empty array is valid — the index is then `null`. */
   players: IndexCalculationPlayerInput[];
 }
 
@@ -51,11 +51,14 @@ export interface IndexCalculationSuccess {
   readonly _tag: "success";
   /** Matches the input key for correlation */
   key: string;
-  /** Canonical index value (lower = stronger) */
-  index: number;
+  /**
+   * Team index of the base players (lower = stronger). `null` until the team
+   * has four base players, two men and two women for a mixed team (BAD-401).
+   */
+  index: number | null;
   /** The best-N subset used in the sum */
   contributingPlayers: IndexCalculationContributingPlayer[];
-  /** 0..4 — drives the (4-n)*24 / *36 penalty already included in `index` */
+  /** 0..4 — base players still missing for an index */
   missingPlayerCount: number;
   /**
    * Fully resolved per-player components (including non-contributing players).

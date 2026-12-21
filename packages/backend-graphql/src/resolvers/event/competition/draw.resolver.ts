@@ -11,7 +11,7 @@ import {
   SubEventCompetition,
 } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
-import { sortStanding } from "@badman/utils";
+import { promotionFlags, sortStanding } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -105,21 +105,15 @@ export class DrawCompetitionResolver {
         // sort the standings by place
         standings.sort(sortStanding);
 
-        // reset the risers and fallers
-        for (const standing of standings) {
-          standing.riser = false;
-          standing.faller = false;
-        }
-
-        // calculate the risers and fallers
-
-        standings
-          .slice(0, updateDrawCompetitionData.risers)
-          .forEach((standing) => (standing.riser = true));
-
-        standings
-          .slice(standings.length - (updateDrawCompetitionData.fallers ?? 0), standings.length)
-          .forEach((standing) => (standing.faller = true));
+        // Promoted or relegated by the new numbers (C320 art. 31; BAD-403).
+        // A number left out of the update keeps its stored value.
+        const risers = updateDrawCompetitionData.risers ?? drawCompetitionDb.risers;
+        const fallers = updateDrawCompetitionData.fallers ?? drawCompetitionDb.fallers;
+        standings.forEach((standing, i) => {
+          const { riser, faller } = promotionFlags(i + 1, standings.length, risers, fallers);
+          standing.riser = riser;
+          standing.faller = faller;
+        });
 
         // save the standings
         for (const standing of standings) {
@@ -129,10 +123,15 @@ export class DrawCompetitionResolver {
         }
       }
 
-      // Update db
-      const result = await drawCompetitionDb.update(updateDrawCompetitionData, {
-        transaction,
-      });
+      // Update db. A missing or null number keeps the stored one.
+      const result = await drawCompetitionDb.update(
+        {
+          ...updateDrawCompetitionData,
+          risers: updateDrawCompetitionData.risers ?? drawCompetitionDb.risers,
+          fallers: updateDrawCompetitionData.fallers ?? drawCompetitionDb.fallers,
+        },
+        { transaction }
+      );
 
       // Commit transaction
       await transaction.commit();

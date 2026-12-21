@@ -1,15 +1,14 @@
 import {
-  findLatestRankingPlaces,
+  findEnrollmentRankingPlaces,
   Player,
   RankingPlace,
   RankingSystem,
   SubEventCompetition,
 } from "@badman/backend-database";
 import {
-  CalendarDate,
-  enrollmentRankingDate,
-  getBestPlayersFromTeam,
-  getIndexFromPlayers,
+  baseTeamIndex,
+  enrollmentLevels,
+  getBestPlayers,
   IndexPlayer,
   SubEventTypeEnum,
 } from "@badman/utils";
@@ -25,18 +24,15 @@ import {
 } from "./index-calculation.types";
 
 /**
- * Resolves a team's strength index using the EnrollmentValidationService's
- * canonical rule:
+ * Resolves the team index of the base players (C320 art. 51, BAD-401):
  *
- *   • The newest RankingPlace per player on or before
- *     `enrollmentRankingDate(season)` (June 10 of season), looked up with
- *     `findLatestRankingPlaces`
- *   • No `updatePossible` filter — both confirmed and in-progress rows count,
- *     same as the validator.
- *   • Missing per-discipline values fall back to
- *     `min(single, double, mix) + 2` (validator's "min+2" penalty).
- *     A player with no RankingPlace at all therefore gets
- *     `amountOfLevels + 2` per discipline.
+ *   • The enrollment ranking: the newest update publication per player up to
+ *     and including 7 May of the season (`findEnrollmentRankingPlaces`).
+ *   • A missing discipline gets the player's best level + 2, never weaker
+ *     than the lowest level; a player without a ranking has the lowest level
+ *     (`enrollmentLevels`, C700 art. 707.3 and 712).
+ *   • The index needs four base players, two men and two women for a mixed
+ *     team; until then it is `null` (`baseTeamIndex`).
  *
  * `subEventCompetitionId` does NOT influence the cutoff — it is consulted only
  * to derive `type` (M / F / MX / NATIONAL) and/or `season` when the caller
@@ -328,10 +324,7 @@ export class IndexCalculationService {
   // Private helpers
   // ---------------------------------------------------------------------------
 
-  /**
-   * Validator's exact rule: most-recent RankingPlace per player whose
-   * `rankingDate` is <= June 10 of `season`.
-   */
+  /** The enrollment ranking place per player for `season`. */
   private async fetchPlaceMap(
     playerIds: string[],
     systemId: string,
@@ -340,12 +333,7 @@ export class IndexCalculationService {
   ): Promise<Map<string, RankingPlace>> {
     if (playerIds.length === 0) return new Map();
 
-    const rows = await this._fetchLatestPlacesPerPlayer(
-      playerIds,
-      systemId,
-      enrollmentRankingDate(season),
-      transaction
-    );
+    const rows = await this._fetchLatestPlacesPerPlayer(playerIds, systemId, season, transaction);
 
     const map = new Map<string, RankingPlace>();
     for (const row of rows) {
@@ -357,21 +345,21 @@ export class IndexCalculationService {
   }
 
   /**
-   * Returns one row per player — the most-recent RankingPlace on or before
-   * `onOrBefore` for the given `systemId` — from the shared ranking lookup
-   * (`findLatestRankingPlaces`, one query for all players).
+   * Returns one row per player — the enrollment ranking place of `season` for
+   * the given `systemId` — from the shared lookup (`findEnrollmentRankingPlaces`,
+   * one query for all players). Players without one are absent.
    *
    * Kept as a seam so unit tests can mock the DB boundary.
    */
   protected async _fetchLatestPlacesPerPlayer(
     playerIds: string[],
     systemId: string,
-    onOrBefore: CalendarDate,
+    season: number,
     transaction?: Transaction
   ): Promise<
     Array<{ playerId: string; single: number | null; double: number | null; mix: number | null }>
   > {
-    const places = await findLatestRankingPlaces({ playerIds, systemId, onOrBefore, transaction });
+    const places = await findEnrollmentRankingPlaces({ playerIds, systemId, season, transaction });
     return [...places.values()].map(({ playerId, single, double, mix }) => ({
       playerId,
       single,
@@ -417,12 +405,7 @@ export class IndexCalculationService {
     return { genderMap, notFoundIds };
   }
 
-  /**
-   * Compute a single IndexCalculationResult given pre-fetched data.
-   * Mirrors `EnrollmentValidationService.getPlayers` per-discipline fallback:
-   *   bestRankingMin2 = min(s, d, m) + 2  (each component defaults to amountOfLevels first)
-   *   missing components default to bestRankingMin2.
-   */
+  /** Compute a single IndexCalculationResult given pre-fetched data. */
   private computeResult(
     input: IndexCalculationInput,
     type: SubEventTypeEnum,
@@ -443,24 +426,8 @@ export class IndexCalculationService {
     }
 
     const resolvedPlayers: IndexCalculationContributingPlayer[] = input.players.map((p) => {
-      const place = placeMap.get(p.id);
       const gender = genderMap.get(p.id) as "M" | "F";
-      const rawSingle = place?.single;
-      const rawDouble = place?.double;
-      const rawMix = place?.mix;
-      const bestRankingMin2 =
-        Math.min(
-          rawSingle ?? amountOfLevels,
-          rawDouble ?? amountOfLevels,
-          rawMix ?? amountOfLevels
-        ) + 2;
-      return {
-        id: p.id,
-        gender,
-        single: rawSingle ?? bestRankingMin2,
-        double: rawDouble ?? bestRankingMin2,
-        mix: rawMix ?? bestRankingMin2,
-      };
+      return { id: p.id, gender, ...enrollmentLevels(placeMap.get(p.id), amountOfLevels) };
     });
 
     const indexPlayers: Partial<IndexPlayer>[] = resolvedPlayers.map((p) => ({
@@ -473,9 +440,9 @@ export class IndexCalculationService {
       mix: p.mix,
     }));
 
-    const index = getIndexFromPlayers(type, indexPlayers, amountOfLevels);
-    const bestResult = getBestPlayersFromTeam(type, indexPlayers, amountOfLevels);
-    const contributingIds = new Set(bestResult.players.map((p) => p.id));
+    const index = baseTeamIndex(type, resolvedPlayers);
+    // The strongest players so far, also while the team is incomplete.
+    const contributingIds = new Set(getBestPlayers(type, indexPlayers).map((p) => p.id));
 
     const contributingPlayers = resolvedPlayers.filter((p) => contributingIds.has(p.id));
     const missingPlayerCount = Math.max(0, 4 - contributingPlayers.length);

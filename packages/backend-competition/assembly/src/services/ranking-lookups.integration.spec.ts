@@ -15,7 +15,8 @@ import { AssemblyValidationService } from "./validate/assembly.service";
 /**
  * Integration test (BAD-409): pins which ranking place the line-up export and
  * the line-up check use today, against the dev Postgres.
- * - Export: newest update publication of the system at or before 10 June.
+ * - Export: the enrollment ranking, the newest update publication of the
+ *   system at or before 7 May (BAD-401).
  * - Check: newest update publication of the system within the month set on
  *   the event (in practice May of the season year).
  *
@@ -55,7 +56,7 @@ describeOrSkip("line-up ranking lookups (integration)", () => {
       singles = await exportFor(fixture.systemA);
     });
 
-    it("includes an update publication dated exactly on 10 June 00:00", () => {
+    it("includes an update publication dated exactly on 7 May 00:00", () => {
       expect(singles.get(fixture.exact.id)).toBe(6);
     });
 
@@ -96,6 +97,7 @@ describeOrSkip("line-up ranking lookups (integration)", () => {
     };
 
     it("uses the newest update publication in May, not the June ones", async () => {
+      // 25 May (10), after the 7 May enrollment cutoff (6) and before June (8).
       const singles = await checkFor(fixture.systemA, [fixture.exact.id]);
       expect(singles.get(fixture.exact.id)).toBe(10);
     });

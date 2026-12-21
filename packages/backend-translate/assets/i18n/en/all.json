@@ -292,6 +292,7 @@
         "players-above-lower": "Pair with higher lineup index is lined up in front of this pair.",
         "team-index": "Team index titulars equals <strong>{teamIndex}</strong> and is allowed to mimimally be <strong>{baseIndex}</strong>",
         "team-to-strong": "Team index titulars equals <strong>{teamIndex}</strong> cannot be lower then allowed in the division <strong>{minIndex}</strong>",
+        "team-to-strong-base": "Team index of the line-up is <strong>{teamIndex}</strong> and may not be lower than the team's base index <strong>{baseIndex}</strong>. The base index is stronger than the division limit (<strong>{divisionMinIndex}</strong>), so it is the limit.",
         "title": "Errors",
         "to-much": "Player may play a maximum of 2 (mixed) doubles and 1 single."
       },
@@ -1578,6 +1579,7 @@
         "baseIndex": {
           "loading": "Loading team..."
         },
+        "divisionLimitsExempt": "Promoted or relegated: the division limits do not apply",
         "categories": {
           "M": "Men",
           "F": "Women",
@@ -3160,7 +3162,7 @@
           "base-other-team": "{playerFullName} can only be specified as a base player once per league",
           "comp-status-base": "Base player {playerFullName} is not marked as a competition player",
           "comp-status-team": "{playerFullName} is not marked as a competition player",
-          "faller": "The team should be degrade, but is not enrolled in a lower series",
+          "faller": "The team was relegated last season and should be enrolled exactly one division lower.",
           "first-team-index": "A first team dropped may not field a team with team index lower than their base index during the season",
           "no-subevent": "No division found",
           "none": "No errors found",
@@ -3169,7 +3171,7 @@
           "player-gender": "{playerFullName} is a {playerGender} but a {gender} was expected",
           "player-min-level": "{playerFullName} has an index of {playerRanking} in {rankingType} and may be at least {minLevel} .",
           "player-subevent": "{playerFullName} is part of the base team {teamName} that also plays in {subEventName} ",
-          "riser": "The team should promote, but is not enrolled in a higher series",
+          "riser": "The team was promoted last season and should be enrolled exactly one division higher.",
           "team-index": "Strongest setup setup is not possible. The team index is {teamIndex} and the base team index is {baseIndex}.",
           "team-order": "Team {teamName} is in a lower series but has a lower team number",
           "team-order-same-subevent": "Team {teamName} has a better index in the same range, but has a lower team number",

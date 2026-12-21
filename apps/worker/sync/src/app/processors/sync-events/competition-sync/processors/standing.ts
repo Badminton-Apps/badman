@@ -9,7 +9,7 @@ import {
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { DrawStepData } from "./draw";
 import { EncounterStepData } from "./encounter";
-import { runParallel, sortStanding } from "@badman/utils";
+import { promotionFlags, runParallel, sortStanding } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 
 export interface StandingStepOptions {
@@ -193,15 +193,16 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
         acc.position = position;
         acc.size = standings.size;
 
-        acc.riser = false;
-        acc.faller = false;
-
-        // Calculate if the team is promoted or relegated based on the position and the draw's amount of risers/fallers
-        if (position <= (draw.risers ?? 0)) {
-          acc.riser = true;
-        } else if (position > standings.size - (draw.fallers ?? 0)) {
-          acc.faller = true;
-        }
+        // Promoted or relegated by the position and the draw's numbers of
+        // risers and fallers (C320 art. 31; BAD-403).
+        const { riser, faller } = promotionFlags(
+          position,
+          standings.size,
+          draw.risers,
+          draw.fallers
+        );
+        acc.riser = riser;
+        acc.faller = faller;
 
         // Finally increment the position
         position++;

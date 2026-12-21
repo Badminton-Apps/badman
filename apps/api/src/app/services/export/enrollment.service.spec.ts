@@ -53,7 +53,7 @@ function makeTeam(name = "Club A 1H") {
 function makeEntry(overrides: {
   team?: Team | null;
   players?: { id: string; single?: number; double?: number; mix?: number }[];
-  teamIndex?: number;
+  teamIndex?: number | null;
   drawCompetition?: Partial<DrawCompetition> | null;
 }): EventEntry {
   return {
@@ -62,7 +62,7 @@ function makeEntry(overrides: {
     drawCompetition: overrides.drawCompetition !== undefined ? overrides.drawCompetition : null,
     meta: {
       competition: {
-        teamIndex: overrides.teamIndex ?? 1,
+        teamIndex: overrides.teamIndex === null ? undefined : (overrides.teamIndex ?? 1),
         players: overrides.players ?? [{ id: PLAYER_ID, single: 5, double: 4, mix: 3 }],
       },
     },
@@ -119,6 +119,19 @@ describe("EnrollmentService", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0][0]).toBe("Janssen");
     expect(rows[0][1]).toBe("Jan");
+  });
+
+  it("shows the team index after the team name, or only the name without one (BAD-401)", async () => {
+    const withIndex = makeEntry({ teamIndex: 52 });
+    const withoutIndex = makeEntry({ teamIndex: null, team: makeTeam("Club A 2H") });
+    const subEvent = makeSubEvent(SubEventTypeEnum.M, [withIndex, withoutIndex]);
+
+    jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(makeEvent("Test", [subEvent]));
+    jest.spyOn(Player, "findAll").mockResolvedValue([makePlayer()]);
+
+    const { rows } = await service.getEnrollment(EVENT_ID);
+
+    expect(rows.map((r) => r[4])).toEqual(["Club A 1H (52)", "Club A 2H"]);
   });
 
   it("skips entry with no team and logs a warning", async () => {

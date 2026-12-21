@@ -1,3 +1,4 @@
+import { LevelSources, mergeBaseLevels, SubEventTypeEnum } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
@@ -52,8 +53,14 @@ interface IIndexCalculationService {
   ): Promise<
     | {
         _tag: "success";
-        index: number;
-        resolvedPlayers: { id: string; single: number; double: number; mix: number }[];
+        index: number | null;
+        resolvedPlayers: {
+          id: string;
+          gender?: "M" | "F" | null;
+          single: number;
+          double: number;
+          mix: number;
+        }[];
       }
     | { _tag: "failure"; error: { code: string; message: string } }
   >;
@@ -253,7 +260,11 @@ export class EventEntry extends Model<
         // `season` intentionally omitted: the service derives it from the
         // sub-event's linked EventCompetition when subEventCompetitionId is set.
         subEventCompetitionId: instance.subEventId ?? undefined,
-        players: (instance.meta.competition.players ?? []).map((p) => ({ id: p.id! })),
+        // A player the sync could not find in Badman has no id; it keeps
+        // what the sync stored.
+        players: (instance.meta.competition.players ?? []).flatMap((p) =>
+          p.id ? [{ id: p.id }] : []
+        ),
       },
       { transaction: options?.transaction, caller: "EventEntry.recalculateCompetitionIndex" }
     );
@@ -264,13 +275,16 @@ export class EventEntry extends Model<
       );
     }
 
-    const resolvedMap = new Map(result.resolvedPlayers.map((p) => [p.id, p]));
-    instance.meta.competition.players = (instance.meta.competition.players ?? []).map((p) => {
-      const resolved = resolvedMap.get(p.id!);
-      if (!resolved) return p;
-      return { ...p, single: resolved.single, double: resolved.double, mix: resolved.mix };
-    });
-    instance.meta.competition.teamIndex = result.index;
+    // Levels from the ranking are refreshed, a correction Badminton
+    // Vlaanderen made stays when the team changes later (BAD-401,
+    // `keepStoredLevels`).
+    const { players, teamIndex } = mergeBaseLevels(
+      team.type as SubEventTypeEnum,
+      instance.meta.competition.players ?? [],
+      new Map(result.resolvedPlayers.map((p) => [p.id, p]))
+    );
+    instance.meta.competition.players = players;
+    instance.meta.competition.teamIndex = teamIndex ?? undefined;
   }
 }
 
@@ -372,5 +386,7 @@ export interface EntryCompetitionPlayer {
   levelException?: boolean;
   levelExceptionRequested?: boolean;
   levelExceptionReason?: string;
+  /** Where each level comes from (BAD-401); not exposed in GraphQL. */
+  levelSource?: LevelSources;
   player?: Relation<Player>;
 }

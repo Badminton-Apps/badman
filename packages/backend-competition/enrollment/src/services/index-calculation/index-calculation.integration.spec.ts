@@ -9,8 +9,9 @@ import { IndexCalculationService } from "./index-calculation.service";
 
 /**
  * Integration test (BAD-409): pins which ranking place the enrollment index
- * uses today, against the dev Postgres. Rule today: the newest place of the
- * given ranking system at or before 10 June of the season, any publication.
+ * uses, against the dev Postgres. Rule since BAD-401: the newest update
+ * publication of the given ranking system at or before 7 May of the season
+ * (C320 art. 51§1).
  *
  * Opt-in: RUN_INTEGRATION_TESTS=1 with the docker dev database running.
  */
@@ -43,7 +44,7 @@ describeOrSkip("IndexCalculationService ranking lookup (integration)", () => {
     await sequelize?.close();
   });
 
-  it("includes a place dated exactly on 10 June 00:00", async () => {
+  it("includes an update publication dated exactly on 7 May 00:00", async () => {
     expect(await singleFor(fixture.exact.id, fixture.systemA.id)).toBe(6);
   });
 
@@ -52,8 +53,8 @@ describeOrSkip("IndexCalculationService ranking lookup (integration)", () => {
     expect(await singleFor(fixture.twoSystems.id, fixture.systemB.id)).toBe(3);
   });
 
-  it("counts weekly (non-update) publications", async () => {
-    expect(await singleFor(fixture.weeklyOnly.id, fixture.systemA.id)).toBe(7);
+  it("ignores weekly (non-update) publications", async () => {
+    expect(await singleFor(fixture.weeklyOnly.id, fixture.systemA.id)).toBeUndefined();
   });
 
   it("returns no place when the player has none before the cutoff", async () => {
