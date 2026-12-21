@@ -17,14 +17,12 @@ import {
   encounterSeason,
   isInCompetitionSeason,
   LoggingAction,
-  seasonHalf,
 } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { Queue } from "bull";
-import { isAfter } from "date-fns";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode } from "../../../utils/error-codes";
 import {
@@ -37,6 +35,7 @@ import {
   ProposeEncounterChangeDatesResult,
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
+import { assertMovingEncountersOpen } from "./moving-encounters-window";
 
 @Injectable()
 export class EncounterChangeService {
@@ -89,9 +88,9 @@ export class EncounterChangeService {
     const party = isHome ? ChangeEncounterParty.HOME : ChangeEncounterParty.AWAY;
     this.logger.debug(`[propose] party=${party} encounterId=${encounter.id}`);
 
-    const event = await this._loadEvent(encounter);
+    await assertMovingEncountersOpen();
 
-    this._assertDeadlineNotPassed(encounter, event, "propose");
+    const event = await this._loadEvent(encounter);
 
     const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
     for (const d of input.dates) {
@@ -228,9 +227,9 @@ export class EncounterChangeService {
       });
     }
 
-    const event = await this._loadEvent(encounter);
+    await assertMovingEncountersOpen();
 
-    this._assertDeadlineNotPassed(encounter, event, "triage");
+    const event = await this._loadEvent(encounter);
 
     const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
 
@@ -407,8 +406,7 @@ export class EncounterChangeService {
       );
     }
 
-    const event = await this._loadEvent(encounter);
-    this._assertDeadlineNotPassed(encounter, event, "finalize");
+    await assertMovingEncountersOpen();
 
     if (!changeDate.date) {
       throw new GraphQLError("This proposal has no date and cannot be finalized", {
@@ -599,27 +597,6 @@ export class EncounterChangeService {
       const firstError = validationResult.errors?.[0];
       throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
         extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
-      });
-    }
-  }
-
-  private _assertDeadlineNotPassed(
-    encounter: EncounterCompetition,
-    event: EventCompetition | null,
-    context: string
-  ): void {
-    if (!event?.changeCloseRequestDatePeriod1 || !event?.changeCloseRequestDatePeriod2) {
-      return;
-    }
-    // First half → period-1 deadline. Second half, and anything we cannot place
-    // (no season, no date, outside the season's two years) → period-2 deadline.
-    const half = event.season && encounter.date ? seasonHalf(encounter.date, event.season) : null;
-    const closedDate =
-      half === "first" ? event.changeCloseRequestDatePeriod1 : event.changeCloseRequestDatePeriod2;
-    if (isAfter(new Date(), closedDate)) {
-      this.logger.warn(`[${context}] deadline passed encounterId=${encounter.id}`);
-      throw new GraphQLError("The deadline for requesting date changes has passed", {
-        extensions: { code: ErrorCode.DEADLINE_PASSED },
       });
     }
   }

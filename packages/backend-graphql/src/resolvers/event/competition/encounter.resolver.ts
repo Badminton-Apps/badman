@@ -28,7 +28,6 @@ import {
   LoggingAction,
 } from "@badman/utils";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
-import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
 import {
   gamePlayerFilterAsSubquery,
@@ -113,7 +112,6 @@ export class EncounterCompetitionResolver {
     private readonly rankingSystemService: RankingSystemService,
     private readonly teamLoader: TeamLoaderService,
     private readonly drawLoader: DrawCompetitionLoaderService,
-    private readonly notificationService: NotificationService,
     private readonly encounterChangeService: EncounterChangeService,
     private readonly encounterLoader: EncounterListLoaderService,
     private readonly playerLoader: PlayerLoaderService
@@ -696,8 +694,8 @@ export class EncounterCompetitionResolver {
         this.logger.error(`[adminChangeEncounterDate] rollback encounterId=${encounter.id}`, e);
         throw e;
       }
-
-      this.notificationService.notifyEncounterChangeFinished(encounter, locationChanged);
+      // No notification: Badminton Vlaanderen contacts the clubs itself when it
+      // moves an encounter (S5-V18, BAD-423).
     }
 
     if (updateVisual) {

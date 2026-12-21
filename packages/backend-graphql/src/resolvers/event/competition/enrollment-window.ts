@@ -1,7 +1,7 @@
 import { AdminSetting, Player } from "@badman/backend-database";
-import { CalendarDate, brusselsDayRange, storedInstant } from "@badman/utils";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
+import { SettingPeriod, settingPeriod } from "../../setting/setting-period";
 
 /** The `AdminSetting` row that opens and closes the enrollment. */
 export const ENROLLMENT_SETTING_KEY = "enrollment";
@@ -17,16 +17,11 @@ export const ENROLLMENT_AFTER_DEADLINE_CLAIMS = [
   "edit-any:club",
 ];
 
-export interface EnrollmentPeriod {
-  open: boolean;
-  /** Midnight in Brussels of the first day, or null without a start date. */
-  opensAt: Date | null;
-  /** Midnight in Brussels after the last day, or null without an end date. */
-  closesAt: Date | null;
-}
+export type EnrollmentPeriod = SettingPeriod;
 
 /**
- * Whether the enrollment is open at `now`, from the enrollment setting.
+ * Whether the enrollment is open at `now`, from the enrollment setting
+ * (`settingPeriod`).
  *
  * - The switch (`enabled`) opens the enrollment whatever the dates. Admins use
  *   it that way (decided in BAD-399, 2026-12-07); the frontend reads the
@@ -41,15 +36,7 @@ export function enrollmentPeriod(
   setting: Pick<AdminSetting, "enabled" | "startDate" | "endDate"> | null,
   now: Date = new Date()
 ): EnrollmentPeriod {
-  const opensAt = setting?.startDate ? storedInstant(setting.startDate as CalendarDate) : null;
-  const endDate = setting?.endDate as CalendarDate | null | undefined;
-  const closesAt = endDate ? brusselsDayRange({ from: endDate, to: endDate }).endExclusive : null;
-
-  const betweenTheDates =
-    (!!opensAt || !!closesAt) && (!opensAt || now >= opensAt) && (!closesAt || now < closesAt);
-  const open = !!setting && (!!setting.enabled || betweenTheDates);
-
-  return { open, opensAt, closesAt };
+  return settingPeriod(setting, now);
 }
 
 /**

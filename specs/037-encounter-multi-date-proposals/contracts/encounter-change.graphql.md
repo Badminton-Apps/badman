@@ -160,7 +160,7 @@ Frontend must drop reads of `accepted`/`selected` and adopt `status`/`lastAction
 ## `proposeEncounterChangeDates` Behavior
 
 1. Resolve actor party — HOME if `user.hasAnyPermission([homeClubId + '_change:encounter'])`, else AWAY
-2. Reject if `event.changeCloseRequestDatePeriodN` has passed → `DEADLINE_PASSED`
+2. Reject when the moving window is closed → `DEADLINE_PASSED` (BAD-423). One window for all competitions, the `movingEncounters` admin setting: open while its switch (`enabled`) is on, or from `startDate` 00:00 up to and including `endDate` 23:59, Brussels time; closed without the setting. `extensions.opensAt` / `extensions.closesAt` are ISO instants or `null`, like `ENROLLMENT_CLOSED`. The per-competition deadlines (`changeOpenDate`, `changeCloseDatePeriod1/2`, `changeCloseRequestDatePeriod1/2`) are no longer read; the fields stay in the API for now.
 3. Reject any date outside Sep 1 – Apr 30 of the competition season → `DATE_OUT_OF_SEASON`
 4. Run `EncounterValidationService.validate()` on the proposed dates → `VALIDATION_FAILED` (BAD-466). Only rule errors refuse: a date in the past, a blocked date, no time slot in the hall (or a hall closure). Halves and a full hall are warnings. One failing date refuses the whole call. A date without a `locationId` is checked against the encounter's hall.
 5. Reject dates already present in a non-REJECTED status → `DUPLICATE_DATE`
@@ -171,14 +171,15 @@ Frontend must drop reads of `accepted`/`selected` and adopt `status`/`lastAction
 ## `triageEncounterChange` Behavior
 
 1. Verify actor is AWAY party — else `PERMISSION_DENIED`
-2. Load `EncounterChange` + dates
-3. Run `EncounterValidationService.validate()` on the dates in `endorseIds` and `newDates` together, with the same refusals as propose → `VALIDATION_FAILED` (BAD-466). A triage that only rejects dates runs no checks. The checks run before the status checks, so endorsing a date that fails a check returns `VALIDATION_FAILED` even when it is no longer `PENDING`.
-4. In transaction:
+2. Reject when the moving window is closed → `DEADLINE_PASSED`, as in propose
+3. Load `EncounterChange` + dates
+4. Run `EncounterValidationService.validate()` on the dates in `endorseIds` and `newDates` together, with the same refusals as propose → `VALIDATION_FAILED` (BAD-466). A triage that only rejects dates runs no checks. The checks run before the status checks, so endorsing a date that fails a check returns `VALIDATION_FAILED` even when it is no longer `PENDING`.
+5. In transaction:
    - `endorseIds` → `TENTATIVELY_ACCEPTED` (source must be `PENDING`)
    - `rejectIds` → `REJECTED` (source must be `PENDING` or `TENTATIVELY_ACCEPTED`)
    - `newDates` → INSERT with `status=PENDING`, `proposedBy=AWAY`
    - UPDATE `lastActionBy=AWAY`, `lastActionAt=NOW()`
-5. Single notification to home team captain
+6. Single notification to home team captain
 
 **Who may reject or withdraw (decided in BAD-466):** only the away team rejects dates, through this mutation. The home team cannot reject the away team's counter-dates or withdraw its own proposal: it confirms one date with `finalizeEncounterChange`, or proposes new dates.
 
@@ -186,15 +187,18 @@ Frontend must drop reads of `accepted`/`selected` and adopt `status`/`lastAction
 
 1. Verify actor is HOME party — else `PERMISSION_DENIED`
 2. Load date — must be `TENTATIVELY_ACCEPTED` or `proposedBy=AWAY` — else `DATE_NOT_ENDORSED`
-3. Run `EncounterValidationService.validate()` on the chosen date, with the same refusals as propose → `VALIDATION_FAILED`. A date row without a date → `INVALID_STATE`. The same checks already ran when the date was proposed and accepted (BAD-466); they run again because the hall or blocked dates can change in between.
-4. In transaction:
+3. Reject when the moving window is closed → `DEADLINE_PASSED`, as in propose
+4. Run `EncounterValidationService.validate()` on the chosen date, with the same refusals as propose → `VALIDATION_FAILED`. A date row without a date → `INVALID_STATE`. The same checks already ran when the date was proposed and accepted (BAD-466); they run again because the hall or blocked dates can change in between.
+5. In transaction:
    - Selected date → `ACCEPTED`
    - All sibling `PENDING`/`TENTATIVELY_ACCEPTED` → `RESOLVED`; `REJECTED` siblings unchanged
    - `encounter.date = proposedDate`
    - Set `encounter.originalDate` if not already set
    - Update `encounter.locationId` if date carries one
    - Enqueue sync job
-5. Notify both parties
+6. Notify both parties
+
+**Badminton Vlaanderen's direct move** (`adminChangeEncounterDate`, needs `change-any:encounter`) does not check the moving window and sends no notification: Badminton Vlaanderen contacts the clubs itself (S5-V18, BAD-423).
 
 ## `changeStatus` Derivation
 
@@ -222,7 +226,7 @@ All errors use `GraphQLError` with `extensions.code` from `packages/backend-grap
 | -------------------- | ---------------- | ---------------------------------------------------------------- |
 | `PERMISSION_DENIED`  | all              | Missing `change:encounter` or wrong party (home/away constraint) |
 | `NOT_FOUND`          | triage, finalize | `encounterChangeId` or `encounterChangeDateId` does not exist    |
-| `DEADLINE_PASSED`    | propose          | Change request window has closed                                 |
+| `DEADLINE_PASSED`    | propose, triage, finalize | The moving window (`movingEncounters` admin setting) is closed. `extensions.opensAt` / `extensions.closesAt`: ISO instants or `null` |
 | `DATE_OUT_OF_SEASON` | propose, triage  | Date outside Sep 1 – Apr 30                                      |
 | `DUPLICATE_DATE`     | propose          | Date already exists in non-REJECTED status                       |
 | `INVALID_STATE`      | triage, finalize | Endorsing/rejecting a date not in a valid source status; finalizing a date row without a date |

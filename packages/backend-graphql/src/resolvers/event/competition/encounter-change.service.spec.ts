@@ -1,5 +1,6 @@
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 import {
+  AdminSetting,
   EncounterChange,
   EncounterChangeDate,
   EncounterCompetition,
@@ -11,26 +12,26 @@ import { ErrorCode } from "../../../utils/error-codes";
 import { EncounterChangeService } from "./encounter-change.service";
 
 /**
- * Season and deadline checks of the change-request flow. Written as
- * characterization tests in BAD-409; BAD-391 fixed the two bugs they pinned:
- * - a second-half encounter is checked against the period-2 deadline
- * - an event without a season no longer uses the calendar year; since BAD-397
- *   it uses the season of the encounter's date, which switches on 1 July
+ * The moving window and the season checks of the change-request flow.
  *
- * Halves and the competition window use the Brussels calendar date (spec 039,
+ * Clubs propose, accept and confirm new dates only inside the one window
+ * Badminton Vlaanderen sets in the admin panel, the `movingEncounters` setting
+ * (BAD-423). It replaced the deadlines per competition and half that BAD-391
+ * pinned here; those fields on the event are no longer read.
+ *
+ * Proposed dates must fall in the competition season. An event without a
+ * season uses the season of the encounter's date, which switches on 1 July
+ * (BAD-397). The season window uses the Brussels calendar date (spec 039,
  * FR-010a), so the boundary tests are written in Brussels time.
  *
  * The checks run before the transaction and before the rule validation, so a
- * transaction or validate call that throws CHECKS_PASSED means every season
- * and deadline check let the request through.
+ * transaction or validate call that throws CHECKS_PASSED means every window
+ * and season check let the request through.
  * Tests run with TZ=Europe/Brussels, as production does (jest.global-setup.js).
  */
 const CHECKS_PASSED = "CHECKS_PASSED";
 
 const at = (iso: string) => new Date(iso);
-
-const P1 = at("2026-12-01T00:00:00.000Z");
-const P2 = at("2027-03-01T00:00:00.000Z");
 
 type EventFixture = {
   season?: number | null;
@@ -38,9 +39,21 @@ type EventFixture = {
   changeCloseRequestDatePeriod2?: Date | null;
 } | null;
 
-describe("EncounterChangeService season and deadline checks (characterization)", () => {
+type WindowSetting = Pick<AdminSetting, "enabled" | "startDate" | "endDate"> | null;
+
+// 2 November – 18 December 2026, switch off: the dates decide.
+const novemberToDecember: WindowSetting = {
+  enabled: false,
+  startDate: "2026-11-02",
+  endDate: "2026-12-18",
+};
+const switchedOn: WindowSetting = { enabled: true, startDate: null, endDate: null };
+
+describe("EncounterChangeService moving window and season checks", () => {
   let service: EncounterChangeService;
   let validate: jest.Mock;
+  let transaction: jest.Mock;
+  let movingSetting: jest.SpyInstance;
 
   const user = {
     id: "user-1",
@@ -66,8 +79,6 @@ describe("EncounterChangeService season and deadline checks (characterization)",
 
   const event2026 = (overrides: Partial<NonNullable<EventFixture>> = {}): EventFixture => ({
     season: 2026,
-    changeCloseRequestDatePeriod1: P1,
-    changeCloseRequestDatePeriod2: P2,
     ...overrides,
   });
 
@@ -112,16 +123,17 @@ describe("EncounterChangeService season and deadline checks (characterization)",
     expect(promise).rejects.toMatchObject({ extensions: { code } });
 
   beforeEach(() => {
-    const sequelize = {
-      transaction: jest.fn().mockRejectedValue(new Error(CHECKS_PASSED)),
-    };
+    transaction = jest.fn().mockRejectedValue(new Error(CHECKS_PASSED));
     validate = jest.fn().mockRejectedValue(new Error(CHECKS_PASSED));
     service = new EncounterChangeService(
-      sequelize as never,
+      { transaction } as never,
       {} as never,
       {} as never,
       { validate } as never
     );
+    movingSetting = jest
+      .spyOn(AdminSetting, "findOne")
+      .mockResolvedValue(switchedOn as AdminSetting);
   });
 
   afterEach(() => {
@@ -132,102 +144,109 @@ describe("EncounterChangeService season and deadline checks (characterization)",
   const now = (iso: string) =>
     jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at(iso));
 
-  describe("deadline per period (propose)", () => {
-    const inSeason = at("2027-02-20T19:00:00.000Z");
+  const windowIs = (setting: WindowSetting) =>
+    movingSetting.mockResolvedValue(setting as AdminSetting);
 
-    it("accepts a first-half encounter before the period-1 deadline", async () => {
+  describe("moving window from the admin setting (BAD-423)", () => {
+    const encounterDate = at("2027-02-13T19:00:00.000Z");
+    const proposed = at("2027-02-20T19:00:00.000Z");
+
+    beforeEach(() => windowIs(novemberToDecember));
+
+    it("reads the movingEncounters setting", async () => {
       now("2026-11-15T12:00:00.000Z");
-      await passes(propose(at("2026-12-15T19:00:00.000Z"), event2026(), inSeason));
+      await passes(propose(encounterDate, event2026(), proposed));
+      expect(movingSetting).toHaveBeenCalledWith({ where: { key: "movingEncounters" } });
     });
 
-    it("rejects a first-half encounter after the period-1 deadline", async () => {
-      now("2026-12-02T12:00:00.000Z");
+    it("opens on the first day at 00:00 Brussels time", async () => {
+      now("2026-11-01T22:59:59.999Z");
+      await rejectsWith(propose(encounterDate, event2026(), proposed), ErrorCode.DEADLINE_PASSED);
+      now("2026-11-01T23:00:00.000Z");
+      await passes(propose(encounterDate, event2026(), proposed));
+    });
+
+    it("stays open on the last day up to 23:59 Brussels time", async () => {
+      now("2026-12-18T22:59:00.000Z");
+      await passes(propose(encounterDate, event2026(), proposed));
+    });
+
+    it("is closed on the day after the last day", async () => {
+      now("2026-12-18T23:00:00.000Z");
+      await rejectsWith(propose(encounterDate, event2026(), proposed), ErrorCode.DEADLINE_PASSED);
+      now("2026-12-19T12:00:00.000Z");
+      await rejectsWith(propose(encounterDate, event2026(), proposed), ErrorCode.DEADLINE_PASSED);
+    });
+
+    it("tells the client when the window opens and closes, and saves nothing", async () => {
+      now("2026-12-20T12:00:00.000Z");
+      await expect(propose(encounterDate, event2026(), proposed)).rejects.toMatchObject({
+        extensions: {
+          code: ErrorCode.DEADLINE_PASSED,
+          opensAt: "2026-11-01T23:00:00.000Z",
+          closesAt: "2026-12-18T23:00:00.000Z",
+        },
+      });
+      expect(validate).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it("is open when the switch is on, outside the dates", async () => {
+      windowIs({ ...novemberToDecember!, enabled: true });
+      now("2027-02-01T12:00:00.000Z");
+      await passes(propose(encounterDate, event2026(), proposed));
+    });
+
+    it("is closed without a movingEncounters setting", async () => {
+      windowIs(null);
+      now("2026-11-15T12:00:00.000Z");
+      await rejectsWith(propose(encounterDate, event2026(), proposed), ErrorCode.DEADLINE_PASSED);
+    });
+
+    it("no longer uses the deadlines of the competition", async () => {
+      now("2026-11-15T12:00:00.000Z");
+      const passedDeadlines = event2026({
+        changeCloseRequestDatePeriod1: at("2026-10-01T00:00:00.000Z"),
+        changeCloseRequestDatePeriod2: at("2026-10-01T00:00:00.000Z"),
+      });
+      await passes(propose(encounterDate, passedDeadlines, proposed));
+
+      now("2026-12-20T12:00:00.000Z");
+      const laterDeadlines = event2026({
+        changeCloseRequestDatePeriod1: at("2027-03-01T00:00:00.000Z"),
+        changeCloseRequestDatePeriod2: at("2027-03-01T00:00:00.000Z"),
+      });
       await rejectsWith(
-        propose(at("2026-12-15T19:00:00.000Z"), event2026(), inSeason),
+        propose(encounterDate, laterDeadlines, proposed),
         ErrorCode.DEADLINE_PASSED
       );
     });
 
-    it("accepts a second-half encounter after the period-1 deadline, before the period-2 deadline (BAD-391)", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(propose(at("2027-02-20T19:00:00.000Z"), event2026(), inSeason));
+    it("is one window for every competition, also an encounter without an event", async () => {
+      now("2026-12-20T12:00:00.000Z");
+      await rejectsWith(propose(encounterDate, null, proposed), ErrorCode.DEADLINE_PASSED);
     });
 
-    it("decides the half on the Brussels date of the encounter (FR-010a)", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      // 31 December 23:30 in Brussels: first half, period-1 deadline has passed.
-      await rejectsWith(
-        propose(at("2026-12-31T22:30:00.000Z"), event2026(), inSeason),
-        ErrorCode.DEADLINE_PASSED
-      );
-      // 31 December 23:30 UTC is 1 January 00:30 in Brussels: second half.
-      await passes(propose(at("2026-12-31T23:30:00.000Z"), event2026(), inSeason));
+    it("applies to accepting and counter-proposing (triage)", async () => {
+      now("2026-12-18T22:59:00.000Z");
+      await passes(triage(encounterDate, event2026(), proposed));
+      now("2026-12-18T23:00:00.000Z");
+      await rejectsWith(triage(encounterDate, event2026(), proposed), ErrorCode.DEADLINE_PASSED);
     });
 
-    it("uses the period-2 deadline for a second-half encounter in May", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(propose(at("2027-05-10T19:00:00.000Z"), event2026(), inSeason));
-    });
+    it("applies to confirming (finalize), before the date checks", async () => {
+      now("2026-11-01T23:00:00.000Z");
+      await passes(finalize(encounterDate, event2026()));
+      expect(validate).toHaveBeenCalled();
 
-    it("rejects a second-half encounter after the period-2 deadline", async () => {
-      now("2027-03-02T12:00:00.000Z");
-      await rejectsWith(
-        propose(at("2027-03-20T19:00:00.000Z"), event2026(), inSeason),
-        ErrorCode.DEADLINE_PASSED
-      );
-    });
-
-    it("accepts a request at the exact deadline moment and rejects it 1 ms later", async () => {
-      const encounterDate = at("2026-12-15T19:00:00.000Z");
-      now("2026-12-01T00:00:00.000Z");
-      await passes(propose(encounterDate, event2026(), inSeason));
-
-      now("2026-12-01T00:00:00.001Z");
-      await rejectsWith(propose(encounterDate, event2026(), inSeason), ErrorCode.DEADLINE_PASSED);
-    });
-
-    it("uses the period-2 deadline for an encounter outside the season's two calendar years", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(propose(at("2028-01-10T19:00:00.000Z"), event2026(), inSeason));
-    });
-
-    it("uses the period-2 deadline for an encounter without a date", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(propose(undefined, event2026(), inSeason));
-    });
-
-    it("uses the period-2 deadline when the event has no season", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(propose(at("2026-12-15T19:00:00.000Z"), event2026({ season: null }), inSeason));
-    });
-
-    it("skips the deadline check when either deadline is missing", async () => {
-      now("2027-04-01T12:00:00.000Z");
-      await passes(
-        propose(
-          at("2027-04-10T19:00:00.000Z"),
-          event2026({ changeCloseRequestDatePeriod2: null }),
-          at("2027-04-20T19:00:00.000Z")
-        )
-      );
-      await passes(
-        propose(
-          at("2027-04-10T19:00:00.000Z"),
-          event2026({ changeCloseRequestDatePeriod1: null }),
-          at("2027-04-20T19:00:00.000Z")
-        )
-      );
-    });
-
-    it("skips the deadline check when the encounter has no event", async () => {
-      now("2027-04-01T12:00:00.000Z");
-      await passes(propose(at("2027-04-10T19:00:00.000Z"), null, at("2027-04-20T19:00:00.000Z")));
+      validate.mockClear();
+      now("2026-12-18T23:00:00.000Z");
+      await rejectsWith(finalize(encounterDate, event2026()), ErrorCode.DEADLINE_PASSED);
+      expect(validate).not.toHaveBeenCalled();
     });
   });
 
   describe("competition season window for proposed dates (propose)", () => {
-    const noDeadlines = () =>
-      event2026({ changeCloseRequestDatePeriod1: null, changeCloseRequestDatePeriod2: null });
     const encounterDate = at("2026-12-15T19:00:00.000Z");
 
     beforeEach(() => now("2026-11-15T12:00:00.000Z"));
@@ -238,7 +257,7 @@ describe("EncounterChangeService season and deadline checks (characterization)",
       ["30 April 23:59:59.999", true, "2027-04-30T23:59:59.999+02:00"],
       ["1 May 00:00", false, "2027-05-01T00:00:00.000+02:00"],
     ])("season 2026, %s Brussels time → in season: %s", async (_label, inSeason, iso) => {
-      const result = propose(encounterDate, noDeadlines(), at(iso));
+      const result = propose(encounterDate, event2026(), at(iso));
       if (inSeason) {
         await passes(result);
       } else {
@@ -248,20 +267,15 @@ describe("EncounterChangeService season and deadline checks (characterization)",
 
     it("uses the Brussels date of a proposed date (FR-010a)", async () => {
       // 31 August 22:30 UTC is 1 September 00:30 in Brussels.
-      await passes(propose(encounterDate, noDeadlines(), at("2026-08-31T22:30:00.000Z")));
+      await passes(propose(encounterDate, event2026(), at("2026-08-31T22:30:00.000Z")));
       // 30 April 22:30 UTC is 1 May 00:30 in Brussels.
       await rejectsWith(
-        propose(encounterDate, noDeadlines(), at("2027-04-30T22:30:00.000Z")),
+        propose(encounterDate, event2026(), at("2027-04-30T22:30:00.000Z")),
         ErrorCode.DATE_OUT_OF_SEASON
       );
     });
 
-    const noSeason = () =>
-      event2026({
-        season: null,
-        changeCloseRequestDatePeriod1: null,
-        changeCloseRequestDatePeriod2: null,
-      });
+    const noSeason = () => event2026({ season: null });
 
     it("an event without a season uses the season of the encounter's date (BAD-397)", async () => {
       now("2027-02-10T12:00:00.000Z");
@@ -333,23 +347,8 @@ describe("EncounterChangeService season and deadline checks (characterization)",
     });
   });
 
-  describe("triage uses the same checks", () => {
-    it("accepts a second-half encounter before the period-2 deadline (BAD-391)", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(
-        triage(at("2027-02-20T19:00:00.000Z"), event2026(), at("2027-02-25T19:00:00.000Z"))
-      );
-    });
-
-    it("rejects a second-half encounter after the period-2 deadline", async () => {
-      now("2027-03-02T12:00:00.000Z");
-      await rejectsWith(
-        triage(at("2027-03-20T19:00:00.000Z"), event2026(), at("2027-03-25T19:00:00.000Z")),
-        ErrorCode.DEADLINE_PASSED
-      );
-    });
-
-    it("accepts a counter-date inside the season before the deadline", async () => {
+  describe("triage uses the same season checks", () => {
+    it("accepts a counter-date inside the season", async () => {
       now("2026-11-15T12:00:00.000Z");
       await passes(
         triage(at("2026-12-15T19:00:00.000Z"), event2026(), at("2026-12-20T19:00:00.000Z"))
@@ -360,11 +359,7 @@ describe("EncounterChangeService season and deadline checks (characterization)",
       // Today is already in season 2027; the force-majeure encounter of 20 May
       // 2027 still belongs to season 2026.
       now("2027-07-15T12:00:00.000Z");
-      const event = event2026({
-        season: null,
-        changeCloseRequestDatePeriod1: null,
-        changeCloseRequestDatePeriod2: null,
-      });
+      const event = event2026({ season: null });
       const mayEncounter = at("2027-05-20T19:00:00.000Z");
 
       await passes(triage(mayEncounter, event, at("2027-02-25T19:00:00.000Z")));
@@ -372,29 +367,6 @@ describe("EncounterChangeService season and deadline checks (characterization)",
         triage(mayEncounter, event, at("2027-09-15T19:00:00.000Z")),
         ErrorCode.DATE_OUT_OF_SEASON
       );
-    });
-  });
-
-  describe("finalize uses the same deadline check", () => {
-    it("accepts a second-half encounter before the period-2 deadline (BAD-391)", async () => {
-      now("2027-01-15T12:00:00.000Z");
-      await passes(finalize(at("2027-02-20T19:00:00.000Z"), event2026()));
-      expect(validate).toHaveBeenCalled();
-    });
-
-    it("rejects a second-half encounter after the period-2 deadline", async () => {
-      now("2027-03-02T12:00:00.000Z");
-      await rejectsWith(
-        finalize(at("2027-03-20T19:00:00.000Z"), event2026()),
-        ErrorCode.DEADLINE_PASSED
-      );
-      expect(validate).not.toHaveBeenCalled();
-    });
-
-    it("accepts a first-half encounter before the period-1 deadline", async () => {
-      now("2026-11-15T12:00:00.000Z");
-      await passes(finalize(at("2026-12-15T19:00:00.000Z"), event2026()));
-      expect(validate).toHaveBeenCalled();
     });
   });
 });
@@ -460,6 +432,7 @@ describe("EncounterChangeService date checks at every step (BAD-466)", () => {
       .mockResolvedValue(encounter as unknown as EncounterCompetition);
     jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(null);
     jest.spyOn(EncounterChange, "findByPk").mockResolvedValue(encounterChange());
+    jest.spyOn(AdminSetting, "findOne").mockResolvedValue(switchedOn as AdminSetting);
   });
 
   afterEach(() => {

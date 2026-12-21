@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.15 — 2026-12-21 — Add "Event: per-competition moving deadlines no longer
+  read" (BAD-423).
 - v1.14 — 2026-12-09 — Add "Club membership checks warn instead of block"
   (BAD-398, BAD-460).
 - v1.13 — 2026-12-08 — "Event: `usedRankingUnit` / `usedRankingAmount`": the
@@ -68,6 +70,7 @@ Versions (newest first):
 | [Season module: database instants assume midnight-in-Brussels storage](#season-module-database-instants-assume-midnight-in-brussels-storage) | Backend | `packages/utils/src/lib/season/calendar.ts`, `packages/utils/src/lib/season/season.ts` | M | a service runs without `TZ=Europe/Brussels`, or a feature needs exact membership dates for 2022–2023 data | open |
 | [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
 | [Event: `usedRankingUnit` / `usedRankingAmount` columns still in the database](#event-usedrankingunit--usedrankingamount-columns-still-in-the-database) | Backend | `event."EventCompetitions"`, `event."EventTournaments"` | ~1 hour (BAD-450) | the release after BAD-449 is in production | open |
+| [Event: per-competition moving deadlines no longer read](#event-per-competition-moving-deadlines-no-longer-read) | Backend | `EventCompetition.changeOpenDate`, `changeCloseDatePeriod1/2`, `changeCloseRequestDatePeriod1/2` | ~1 hour | the frontend no longer reads the fields | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -197,6 +200,14 @@ Versions (newest first):
 - **What**: since BAD-407 nothing reads the events' line-up ranking setting, and since BAD-449 no model or GraphQL type maps it. The columns and their enum types are still in the database; every event has the default (months, 4).
 - **Why we shipped it**: migrations run before the new code is deployed, so dropping the columns in the release that stops mapping them would break the old API and workers during the deploy.
 - **Fix**: in a release after BAD-449, a migration drops both columns and their enum types; `down` restores them with the default.
+- **Status**: open. **Owner**: unowned.
+
+### Event: per-competition moving deadlines no longer read
+
+- **Where**: [packages/backend-database/src/models/event/competition/event-competition.model.ts](../packages/backend-database/src/models/event/competition/event-competition.model.ts) (`changeOpenDate`, `changeCloseDatePeriod1`, `changeCloseDatePeriod2`, `changeCloseRequestDatePeriod1`, `changeCloseRequestDatePeriod2`), the columns on `event."EventCompetitions"`, and the seeder in `database/seeders/utils/entity-builders.ts`.
+- **What**: since BAD-423 clubs move encounters inside one window for all competitions, the `movingEncounters` admin setting. No backend check reads the per-competition fields any more, but the model, the GraphQL fields and the columns are still there.
+- **Why we shipped it**: the current frontend still reads the fields; removing them from the API would break it.
+- **Fix**: once the frontend no longer reads them, remove the fields from the model and the API, then drop the columns in a later release (migrations run before the new code is deployed).
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend
