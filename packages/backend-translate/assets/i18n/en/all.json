@@ -1787,6 +1787,7 @@
           "adminSettings": "Admin Settings",
           "copyCompetitions": "Copy Competitions",
           "adminCompetitions": "Admin Competitions",
+          "adminProfileClaims": "Profile claims",
           "dev": "Developer",
           "devQueue": "Queues",
           "devLogin": "Developer login"
@@ -1890,7 +1891,11 @@
         "mix": "Mix"
       },
       "messages": {
-        "claimAccountSuccess": "Account claimed successfully"
+        "claimAccountSuccess": "Account claimed successfully",
+        "claimAccountPending": "Your request has been sent. A club or Badminton Vlaanderen admin will review it.",
+        "claimAccountRefused": "This profile can't be claimed. Your login may already be linked to a profile, the profile may belong to someone else, or you may have an open request for another profile.",
+        "claimAccountNotFound": "This player profile no longer exists.",
+        "claimAccountFailed": "Claiming the profile failed. Please try again later."
       },
       "crud": {
         "title": "Edit profile",
@@ -3975,6 +3980,35 @@
         "encounterNotEntered": "Encounter result not entered",
         "clubEnrollment": "Club enrollment update",
         "default": "Notification"
+      }
+    },
+    "profileClaims": {
+      "title": "Profile claim requests",
+      "description": "These players want to link their login to a profile whose email does not match their verified email. Check that the profile belongs to the person before you approve.",
+      "empty": "There are no open requests.",
+      "columns": {
+        "player": "Player",
+        "memberId": "Member ID",
+        "email": "Login email",
+        "requestedOn": "Requested on",
+        "actions": "Actions"
+      },
+      "emailVerified": "Verified",
+      "emailNotVerified": "Not verified",
+      "noEmail": "No email",
+      "playerRemoved": "Profile removed",
+      "approve": "Approve",
+      "reject": "Reject",
+      "messages": {
+        "approved": "Request approved. The profile is now linked to the login.",
+        "rejected": "Request rejected."
+      },
+      "errors": {
+        "load": "The requests could not be loaded.",
+        "cannotDecide": "This request can no longer be decided: it was already decided, the profile no longer exists, or the login got a profile in the meantime.",
+        "notFound": "This request no longer exists.",
+        "permissionDenied": "You may not decide on this request.",
+        "generic": "Something went wrong. Please try again."
       }
     }
   }

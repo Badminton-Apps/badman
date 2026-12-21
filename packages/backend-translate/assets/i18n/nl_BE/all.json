@@ -1506,6 +1506,7 @@
           "adminSettings": "Admin Instellingen",
           "copyCompetitions": "Competities kopiëren",
           "adminCompetitions": "Admin Competities",
+          "adminProfileClaims": "Profielaanvragen",
           "dev": "Ontwikkelaar",
           "devQueue": "Wachtrijen",
           "devLogin": "Ontwikkelaar Aanmelding"
@@ -1609,7 +1610,11 @@
         "mix": "Gemengd"
       },
       "messages": {
-        "claimAccountSuccess": "Account succesvol geclaimd"
+        "claimAccountSuccess": "Account succesvol geclaimd",
+        "claimAccountPending": "Je aanvraag is verstuurd. Een clubbeheerder of een beheerder van Badminton Vlaanderen bekijkt ze.",
+        "claimAccountRefused": "Dit profiel kan niet geclaimd worden. Mogelijk is je login al aan een profiel gekoppeld, hoort het profiel bij iemand anders of heb je nog een open aanvraag voor een ander profiel.",
+        "claimAccountNotFound": "Dit spelersprofiel bestaat niet meer.",
+        "claimAccountFailed": "Het profiel claimen is mislukt. Probeer het later opnieuw."
       },
       "crud": {
         "title": "Profiel bewerken",
@@ -3754,6 +3759,35 @@
         "encounterNotEntered": "Ontmoetingsresultaat niet ingevoerd",
         "clubEnrollment": "Club-inschrijvingsupdate",
         "default": "Melding"
+      }
+    },
+    "profileClaims": {
+      "title": "Aanvragen om een profiel te claimen",
+      "description": "Deze spelers willen hun login koppelen aan een profiel waarvan het e-mailadres niet overeenkomt met hun geverifieerde e-mailadres. Controleer of het profiel echt van die persoon is voor je goedkeurt.",
+      "empty": "Er zijn geen openstaande aanvragen.",
+      "columns": {
+        "player": "Speler",
+        "memberId": "Lidnummer",
+        "email": "E-mailadres login",
+        "requestedOn": "Aangevraagd op",
+        "actions": "Acties"
+      },
+      "emailVerified": "Geverifieerd",
+      "emailNotVerified": "Niet geverifieerd",
+      "noEmail": "Geen e-mailadres",
+      "playerRemoved": "Profiel verwijderd",
+      "approve": "Goedkeuren",
+      "reject": "Weigeren",
+      "messages": {
+        "approved": "Aanvraag goedgekeurd. Het profiel is nu aan de login gekoppeld.",
+        "rejected": "Aanvraag geweigerd."
+      },
+      "errors": {
+        "load": "De aanvragen konden niet geladen worden.",
+        "cannotDecide": "Over deze aanvraag kan niet meer beslist worden: ze is al behandeld, het profiel bestaat niet meer, of de login is intussen aan een profiel gekoppeld.",
+        "notFound": "Deze aanvraag bestaat niet meer.",
+        "permissionDenied": "Je mag niet beslissen over deze aanvraag.",
+        "generic": "Er ging iets mis. Probeer het opnieuw."
       }
     }
   }

@@ -1805,6 +1805,7 @@ export type I18nTranslations = {
                         "adminSettings": string;
                         "copyCompetitions": string;
                         "adminCompetitions": string;
+                        "adminProfileClaims": string;
                         "dev": string;
                         "devQueue": string;
                         "devLogin": string;
@@ -1909,6 +1910,10 @@ export type I18nTranslations = {
                 };
                 "messages": {
                     "claimAccountSuccess": string;
+                    "claimAccountPending": string;
+                    "claimAccountRefused": string;
+                    "claimAccountNotFound": string;
+                    "claimAccountFailed": string;
                 };
                 "crud": {
                     "title": string;
@@ -4058,6 +4063,35 @@ export type I18nTranslations = {
                     "encounterNotEntered": string;
                     "clubEnrollment": string;
                     "default": string;
+                };
+            };
+            "profileClaims": {
+                "title": string;
+                "description": string;
+                "empty": string;
+                "columns": {
+                    "player": string;
+                    "memberId": string;
+                    "email": string;
+                    "requestedOn": string;
+                    "actions": string;
+                };
+                "emailVerified": string;
+                "emailNotVerified": string;
+                "noEmail": string;
+                "playerRemoved": string;
+                "approve": string;
+                "reject": string;
+                "messages": {
+                    "approved": string;
+                    "rejected": string;
+                };
+                "errors": {
+                    "load": string;
+                    "cannotDecide": string;
+                    "notFound": string;
+                    "permissionDenied": string;
+                    "generic": string;
                 };
             };
             "editClubPage": {
