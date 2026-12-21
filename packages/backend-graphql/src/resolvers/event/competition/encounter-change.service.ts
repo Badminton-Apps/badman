@@ -23,6 +23,7 @@ import { InjectQueue } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { Queue } from "bull";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode } from "../../../utils/error-codes";
 import {
@@ -248,14 +249,19 @@ export class EncounterChangeService {
       endorseIds.length > 0
         ? (await encounterChange.getDates()).filter((d) => endorseIds.includes(d.id))
         : [];
+    const endorsedDates = endorsed.flatMap((d) =>
+      d.date ? [{ date: d.date, locationId: d.locationId }] : []
+    );
     await this._assertDatesPassValidation(
       encounter,
-      [
-        ...endorsed.flatMap((d) => (d.date ? [{ date: d.date, locationId: d.locationId }] : [])),
-        ...(input.newDates ?? []),
-      ],
+      [...endorsedDates, ...(input.newDates ?? [])],
       "triage"
     );
+    // The rule check above may come from the validation cache; count the
+    // accepted dates' halls again so a slot filled in the meantime refuses.
+    for (const d of endorsedDates) {
+      await this._assertHallNotFull(encounter, d.date, d.locationId, season, "triage");
+    }
 
     const transaction = await this._sequelize.transaction();
 
@@ -408,6 +414,9 @@ export class EncounterChangeService {
 
     await assertMovingEncountersOpen();
 
+    const event = await this._loadEvent(encounter);
+    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+
     if (!changeDate.date) {
       throw new GraphQLError("This proposal has no date and cannot be finalized", {
         extensions: { code: ErrorCode.INVALID_STATE },
@@ -420,9 +429,20 @@ export class EncounterChangeService {
       "finalize"
     );
 
+    const newDate = changeDate.date;
     const transaction = await this._sequelize.transaction();
 
     try {
+      // Pending proposals do not reserve a place, so two confirmations can
+      // compete for the last free place of a slot. Confirmations for the same
+      // hall wait for each other here, and the count inside this transaction
+      // sees the ones committed before (BAD-464).
+      const hallId = changeDate.locationId ?? encounter.locationId;
+      if (hallId) {
+        await this._lockHall(hallId, transaction);
+        await this._assertHallNotFull(encounter, newDate, hallId, season, "finalize", transaction);
+      }
+
       const allDates = await encounterChange.getDates({ transaction });
 
       changeDate.status = ChangeEncounterDateStatus.ACCEPTED;
@@ -444,7 +464,7 @@ export class EncounterChangeService {
       if (!encounter.originalDate) {
         encounter.originalDate = encounter.date;
       }
-      encounter.date = changeDate.date;
+      encounter.date = newDate;
 
       if (changeDate.locationId && changeDate.locationId !== encounter.locationId) {
         if (!encounter.originalLocationId) {
@@ -564,9 +584,52 @@ export class EncounterChangeService {
   }
 
   /**
+   * Serialises confirmations per hall until the transaction ends. Postgres
+   * only; other databases (tests) skip it.
+   */
+  private async _lockHall(locationId: string, transaction: Transaction): Promise<void> {
+    if (this._sequelize.getDialect() !== "postgres") {
+      return;
+    }
+    await this._sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", {
+      replacements: { key: `encounter-location:${locationId}` },
+      transaction,
+    });
+  }
+
+  /**
+   * Refuses a date whose time slot in the hall is full, counted straight from
+   * the database (C320: an encounter needs 2 courts; BAD-464). A date without
+   * a hall uses the encounter's.
+   */
+  private async _assertHallNotFull(
+    encounter: EncounterCompetition,
+    date: Date,
+    locationId: string | null | undefined,
+    season: number,
+    context: string,
+    transaction?: Transaction
+  ): Promise<void> {
+    const hallId = locationId ?? encounter.locationId;
+    if (!hallId) {
+      return;
+    }
+    const errors = await this.encounterValidationService.locationCapacityErrors(
+      { encounterId: encounter.id, date: new Date(date), locationId: hallId, season },
+      transaction
+    );
+    if (errors.length > 0) {
+      this.logger.warn(`[${context}] hall full encounterId=${encounter.id} locationId=${hallId}`);
+      throw new GraphQLError(errors[0].message, {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors },
+      });
+    }
+  }
+
+  /**
    * Runs the change-encounter rules on the given dates. Errors (a date in the
-   * past, a blocked date, no time slot in the hall) refuse the whole call;
-   * warnings (halves, a full hall) do not. They run when a date is proposed,
+   * past, a blocked date, no time slot in the hall, a full slot in the hall
+   * (BAD-464)) refuse the whole call; warnings (halves) do not. They run when a date is proposed,
    * accepted by the away team and confirmed by the home team, so a date that
    * cannot work is refused at the first step (BAD-466). A date without a hall
    * uses the encounter's.

@@ -5,6 +5,7 @@ import {
   EncounterChangeDate,
   EncounterCompetition,
   EventCompetition,
+  Logging,
   Player,
 } from "@badman/backend-database";
 import { ChangeEncounterDateStatus, ChangeEncounterParty } from "@badman/utils";
@@ -425,7 +426,7 @@ describe("EncounterChangeService date checks at every step (BAD-466)", () => {
       { transaction } as never,
       {} as never,
       {} as never,
-      { validate } as never
+      { validate, locationCapacityErrors: jest.fn().mockResolvedValue([]) } as never
     );
     jest
       .spyOn(EncounterCompetition, "findByPk")
@@ -540,6 +541,224 @@ describe("EncounterChangeService date checks at every step (BAD-466)", () => {
       await expect(finalize()).rejects.toMatchObject({
         extensions: { code: ErrorCode.VALIDATION_FAILED, errors: failed.errors },
       });
+      expect(transaction).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * A full hall blocks a move (BAD-464). The rule check refuses a proposed or
+ * accepted date in a full slot (VALIDATION_FAILED). Pending proposals do not
+ * reserve a place, so two proposals can compete for the last free place: the
+ * confirm step locks the hall and counts again inside its transaction, so the
+ * second confirmation is refused.
+ */
+describe("EncounterChangeService full hall (BAD-464)", () => {
+  let service: EncounterChangeService;
+  let validate: jest.Mock;
+  let locationCapacityErrors: jest.Mock;
+  let query: jest.Mock;
+  let tx: { commit: jest.Mock; rollback: jest.Mock };
+  let encounter: {
+    id: string;
+    date: Date;
+    locationId: string;
+    save: jest.Mock;
+    getHome: jest.Mock;
+    getAway: jest.Mock;
+    getDrawCompetition: jest.Mock;
+  };
+
+  const newDate = at("2027-02-27T19:00:00.000Z");
+  const full = [
+    {
+      message: "all.competition.change-encounter.errors.location-not-free",
+      params: { locationName: "Test Sporthal", availableCourts: 4, conflictingEncounters: 3 },
+    },
+  ];
+
+  const homeUser = {
+    id: "user-1",
+    hasAnyPermission: jest.fn(async (perms: string[]) =>
+      perms.includes("club-home_change:encounter")
+    ),
+  } as unknown as Player;
+  const awayUser = {
+    id: "user-2",
+    hasAnyPermission: jest.fn(async (perms: string[]) =>
+      perms.includes("club-away_change:encounter")
+    ),
+  } as unknown as Player;
+
+  const changeDate = (locationId: string | null = "location-2") => {
+    const date = {
+      id: "date-1",
+      date: newDate,
+      locationId,
+      status: ChangeEncounterDateStatus.TENTATIVELY_ACCEPTED,
+      proposedBy: ChangeEncounterParty.HOME,
+      save: jest.fn().mockResolvedValue(undefined),
+      encounterChange: {
+        id: "change-1",
+        encounterId: "encounter-1",
+        encounter,
+        getDates: jest.fn().mockResolvedValue([]),
+      },
+    };
+    jest
+      .spyOn(EncounterChangeDate, "findByPk")
+      .mockResolvedValue(date as unknown as EncounterChangeDate);
+    return date;
+  };
+
+  const finalize = () => service.finalize(homeUser, { encounterChangeDateId: "date-1" } as never);
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at("2027-01-15T12:00:00.000Z"));
+    encounter = {
+      id: "encounter-1",
+      date: at("2027-02-13T19:00:00.000Z"),
+      locationId: "location-1",
+      save: jest.fn().mockResolvedValue(undefined),
+      getHome: jest.fn().mockResolvedValue({ clubId: "club-home" }),
+      getAway: jest.fn().mockResolvedValue({ clubId: "club-away" }),
+      getDrawCompetition: jest.fn().mockResolvedValue({ subEventCompetition: { eventId: "e" } }),
+    };
+    tx = { commit: jest.fn(), rollback: jest.fn() };
+    query = jest.fn().mockResolvedValue([[], undefined]);
+    validate = jest.fn().mockResolvedValue({ valid: true, errors: [] });
+    locationCapacityErrors = jest.fn().mockResolvedValue([]);
+    service = new EncounterChangeService(
+      {
+        transaction: jest.fn().mockResolvedValue(tx),
+        query,
+        getDialect: () => "postgres",
+      } as never,
+      { add: jest.fn().mockResolvedValue(undefined) } as never,
+      { notifyEncounterChangeFinished: jest.fn(), notifyEncounterChange: jest.fn() } as never,
+      { validate, locationCapacityErrors } as never
+    );
+    jest.spyOn(AdminSetting, "findOne").mockResolvedValue(switchedOn as AdminSetting);
+    jest
+      .spyOn(EventCompetition, "findByPk")
+      .mockResolvedValue({ season: 2026 } as EventCompetition);
+    jest
+      .spyOn(EncounterCompetition, "findByPk")
+      .mockResolvedValue(encounter as unknown as EncounterCompetition);
+    jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  describe("finalize", () => {
+    it("locks the hall, then counts again inside the transaction before moving the encounter", async () => {
+      changeDate();
+
+      await finalize();
+
+      expect(query).toHaveBeenCalledWith("SELECT pg_advisory_xact_lock(hashtext(:key))", {
+        replacements: { key: "encounter-location:location-2" },
+        transaction: tx,
+      });
+      expect(locationCapacityErrors).toHaveBeenCalledWith(
+        { encounterId: "encounter-1", date: newDate, locationId: "location-2", season: 2026 },
+        tx
+      );
+      expect(query.mock.invocationCallOrder[0]).toBeLessThan(
+        locationCapacityErrors.mock.invocationCallOrder[0]
+      );
+      expect(locationCapacityErrors.mock.invocationCallOrder[0]).toBeLessThan(
+        encounter.save.mock.invocationCallOrder[0]
+      );
+      expect(encounter.date).toEqual(newDate);
+      expect(tx.commit).toHaveBeenCalled();
+    });
+
+    it("uses the encounter's hall when the date has none", async () => {
+      changeDate(null);
+
+      await finalize();
+
+      expect(query).toHaveBeenCalledWith(expect.any(String), {
+        replacements: { key: "encounter-location:location-1" },
+        transaction: tx,
+      });
+      expect(locationCapacityErrors).toHaveBeenCalledWith(
+        expect.objectContaining({ locationId: "location-1" }),
+        tx
+      );
+    });
+
+    it("refuses the second of two confirmations for the last free place", async () => {
+      // The first confirmation finds room; when the second one gets the lock the
+      // first has committed, so the slot is full.
+      locationCapacityErrors.mockResolvedValueOnce([]).mockResolvedValueOnce(full);
+
+      const first = changeDate();
+      await finalize();
+      expect(first.status).toBe(ChangeEncounterDateStatus.ACCEPTED);
+      expect(tx.commit).toHaveBeenCalledTimes(1);
+
+      // Another encounter, confirmed for the same slot
+      encounter = { ...encounter, id: "encounter-2", save: jest.fn() };
+      const second = changeDate();
+      await expect(finalize()).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: full },
+      });
+
+      expect(second.save).not.toHaveBeenCalled();
+      expect(second.status).toBe(ChangeEncounterDateStatus.TENTATIVELY_ACCEPTED);
+      expect(encounter.save).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
+      expect(tx.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips the lock on a database other than Postgres", async () => {
+      service = new EncounterChangeService(
+        {
+          transaction: jest.fn().mockResolvedValue(tx),
+          query,
+          getDialect: () => "sqlite",
+        } as never,
+        { add: jest.fn().mockResolvedValue(undefined) } as never,
+        { notifyEncounterChangeFinished: jest.fn() } as never,
+        { validate, locationCapacityErrors } as never
+      );
+      changeDate();
+
+      await finalize();
+
+      expect(query).not.toHaveBeenCalled();
+      expect(locationCapacityErrors).toHaveBeenCalled();
+    });
+  });
+
+  describe("triage", () => {
+    it("refuses accepting a date whose slot filled up since it was proposed", async () => {
+      jest.spyOn(EncounterChange, "findByPk").mockResolvedValue({
+        id: "change-1",
+        encounterId: "encounter-1",
+        encounter,
+        getDates: jest
+          .fn()
+          .mockResolvedValue([{ id: "date-1", date: newDate, locationId: "location-2" }]),
+      } as unknown as EncounterChange);
+      const transaction = jest.spyOn(service["_sequelize"], "transaction");
+      locationCapacityErrors.mockResolvedValue(full);
+
+      await expect(
+        service.triage(awayUser, { encounterChangeId: "change-1", endorseIds: ["date-1"] })
+      ).rejects.toMatchObject({
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: full },
+      });
+
+      expect(locationCapacityErrors).toHaveBeenCalledWith(
+        { encounterId: "encounter-1", date: newDate, locationId: "location-2", season: 2026 },
+        undefined
+      );
       expect(transaction).not.toHaveBeenCalled();
     });
   });
