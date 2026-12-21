@@ -1849,6 +1849,7 @@
           "adminSettings": "Paramètres d'administration",
           "copyCompetitions": "Copier les compétitions",
           "adminCompetitions": "Admin Compétitions",
+          "adminProfileClaims": "Demandes de profil",
           "dev": "Développeur",
           "devQueue": "Files d'attente",
           "devLogin": "Connexion Développeur"
@@ -2350,6 +2351,43 @@
         "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
         "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
         "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération."
+      }
+    },
+    "player": {
+      "messages": {
+        "claimAccountPending": "Votre demande a été envoyée. Un administrateur du club ou de Badminton Vlaanderen va l'examiner.",
+        "claimAccountRefused": "Ce profil ne peut pas être revendiqué. Votre connexion est peut-être déjà liée à un profil, le profil appartient à quelqu'un d'autre, ou vous avez encore une demande en cours pour un autre profil.",
+        "claimAccountNotFound": "Ce profil de joueur n'existe plus.",
+        "claimAccountFailed": "La revendication du profil a échoué. Veuillez réessayer plus tard."
+      }
+    },
+    "profileClaims": {
+      "title": "Demandes de revendication de profil",
+      "description": "Ces joueurs veulent lier leur connexion à un profil dont l'adresse e-mail ne correspond pas à leur adresse e-mail vérifiée. Vérifiez que le profil appartient bien à cette personne avant d'approuver.",
+      "empty": "Il n'y a aucune demande en attente.",
+      "columns": {
+        "player": "Joueur",
+        "memberId": "Numéro de membre",
+        "email": "E-mail de connexion",
+        "requestedOn": "Demandé le",
+        "actions": "Actions"
+      },
+      "emailVerified": "Vérifié",
+      "emailNotVerified": "Non vérifié",
+      "noEmail": "Pas d'e-mail",
+      "playerRemoved": "Profil supprimé",
+      "approve": "Approuver",
+      "reject": "Refuser",
+      "messages": {
+        "approved": "Demande approuvée. Le profil est maintenant lié à la connexion.",
+        "rejected": "Demande refusée."
+      },
+      "errors": {
+        "load": "Les demandes n'ont pas pu être chargées.",
+        "cannotDecide": "Cette demande ne peut plus être traitée : elle a déjà été traitée, le profil n'existe plus, ou la connexion a été liée à un profil entre-temps.",
+        "notFound": "Cette demande n'existe plus.",
+        "permissionDenied": "Vous n'êtes pas autorisé à traiter cette demande.",
+        "generic": "Une erreur s'est produite. Veuillez réessayer."
       }
     }
   }
