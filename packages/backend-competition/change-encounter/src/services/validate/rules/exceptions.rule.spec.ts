@@ -96,7 +96,7 @@ describe("ExceptionRule", () => {
       expect(result.warnings![0].params).toMatchObject({ exceptionName: "YonexBI" });
     });
 
-    it("production scenario: Sep 12 blocked by YonexBI, propose Sep 18 → warning only, can finalize", async () => {
+    it("production scenario: Sep 12 blocked by YonexBI, propose Sep 18 → no error, can finalize", async () => {
       // Regression test for: Buggenhout 4H trying to finalize to 18/09 was
       // blocked because Sep 12 (current date) is on YonexBI day.
       const encounter = makeEncounter("enc-buggenhout", SEP_12);
@@ -106,9 +106,21 @@ describe("ExceptionRule", () => {
 
       // Sep 18 is not in any InfoEvent → no error
       expect(result.errors).toHaveLength(0);
-      // Sep 12 is in YonexBI → warning
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings![0].params).toMatchObject({ exceptionName: "YonexBI" });
+      // Sep 12 is the date the encounter leaves, so it no longer warns (BAD-463)
+      expect(result.warnings).toHaveLength(0);
+    });
+
+    it("only checks the suggested dates once dates are suggested (BAD-463)", async () => {
+      // Propose, accept and confirm return these warnings, so a warning about
+      // the date the encounter is leaving would confuse the club.
+      const encounter = makeEncounter("enc-1", SEP_12);
+      const pkDate = new Date("2026-10-31T18:00:00.000Z"); // inside PK window
+      const result = await rule.validate(
+        makeData(encounter, [YONEXBI, PK], [{ date: pkDate, locationId: "loc-1" }])
+      );
+
+      expect(result.warnings).toEqual([]);
+      expect(result.errors.map((e) => e.params?.exceptionName)).toEqual(["PK"]);
     });
   });
 

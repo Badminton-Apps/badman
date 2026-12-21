@@ -89,17 +89,28 @@ input FinalizeEncounterChangeInput {
 
 # --- Result types ---
 
+# warnings: the change-encounter rule warnings for the dates of this step
+# (BAD-463), the same type as the warnings of
+# EncounterCompetition.validateEncounter. Propose returns
+# them for the proposed dates, triage for the accepted and counter-proposed
+# dates, finalize for the confirmed date. A warning, such as both encounters
+# against the same club in one half or a start outside the usual hours, does
+# not stop the step. Empty when there are none, or when triage only rejects.
+
 type ProposeEncounterChangeDatesResult {
   encounterChange: EncounterChange!
+  warnings: [EncounterValidationError!]!
 }
 
 type TriageEncounterChangeResult {
   encounterChange: EncounterChange!
+  warnings: [EncounterValidationError!]!
 }
 
 type FinalizeEncounterChangeResult {
   encounter: EncounterCompetition!
   encounterChange: EncounterChange!
+  warnings: [EncounterValidationError!]!
 }
 
 # --- Mutations ---

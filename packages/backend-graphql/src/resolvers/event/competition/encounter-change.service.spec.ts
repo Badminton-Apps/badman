@@ -8,6 +8,7 @@ import {
   Logging,
   Player,
 } from "@badman/backend-database";
+import { ExceptionRule } from "@badman/backend-change-encounter";
 import { ChangeEncounterDateStatus, ChangeEncounterParty } from "@badman/utils";
 import { ErrorCode } from "../../../utils/error-codes";
 import { EncounterChangeService } from "./encounter-change.service";
@@ -761,6 +762,233 @@ describe("EncounterChangeService full hall (BAD-464)", () => {
       );
       expect(transaction).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * Rule warnings reach the club (BAD-463). A move that leaves the home and away
+ * encounter in the same half is allowed with a warning (C320 art. 28§4; BV
+ * S5-V4: clubs swap two encounters one by one). The same goes for the other
+ * warnings, such as a start outside the hours (BAD-496). Proposing, accepting
+ * and confirming a date return those warnings and still save the move. The
+ * halves rule itself, including the swap, is tested in semester.rule.spec.ts.
+ */
+describe("EncounterChangeService returns the rule warnings (BAD-463)", () => {
+  let service: EncounterChangeService;
+  let validate: jest.Mock;
+  let tx: { commit: jest.Mock; rollback: jest.Mock };
+  let encounter: {
+    id: string;
+    date: Date;
+    locationId: string;
+    save: jest.Mock;
+    getHome: jest.Mock;
+    getAway: jest.Mock;
+    getDrawCompetition: jest.Mock;
+  };
+
+  const newDate = at("2027-02-27T19:00:00.000Z");
+  const sameHalf = [
+    {
+      message: "all.competition.change-encounter.errors.same-semester-date",
+      params: {
+        encounterId: "encounter-1",
+        date: newDate,
+        currentSemester: "first",
+        suggestedSemester: "second",
+        teamName: "Team A",
+      },
+    },
+  ];
+
+  const userWith = (club: string) =>
+    ({
+      id: "user-1",
+      hasAnyPermission: jest.fn(async (perms: string[]) =>
+        perms.includes(`${club}_change:encounter`)
+      ),
+    }) as unknown as Player;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(at("2027-01-15T12:00:00.000Z"));
+    encounter = {
+      id: "encounter-1",
+      date: at("2026-11-14T19:00:00.000Z"),
+      locationId: "location-1",
+      save: jest.fn().mockResolvedValue(undefined),
+      getHome: jest.fn().mockResolvedValue({ clubId: "club-home" }),
+      getAway: jest.fn().mockResolvedValue({ clubId: "club-away" }),
+      getDrawCompetition: jest.fn().mockResolvedValue({ subEventCompetition: { eventId: "e" } }),
+    };
+    tx = { commit: jest.fn(), rollback: jest.fn() };
+    validate = jest.fn().mockResolvedValue({ valid: true, errors: [], warnings: sameHalf });
+    service = new EncounterChangeService(
+      {
+        transaction: jest.fn().mockResolvedValue(tx),
+        query: jest.fn().mockResolvedValue([[], undefined]),
+        getDialect: () => "postgres",
+      } as never,
+      { add: jest.fn().mockResolvedValue(undefined) } as never,
+      { notifyEncounterChangeFinished: jest.fn(), notifyEncounterChange: jest.fn() } as never,
+      { validate, locationCapacityErrors: jest.fn().mockResolvedValue([]) } as never
+    );
+    jest.spyOn(AdminSetting, "findOne").mockResolvedValue(switchedOn as AdminSetting);
+    jest
+      .spyOn(EventCompetition, "findByPk")
+      .mockResolvedValue({ season: 2026 } as EventCompetition);
+    jest
+      .spyOn(EncounterCompetition, "findByPk")
+      .mockResolvedValue(encounter as unknown as EncounterCompetition);
+    jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it("propose saves a date that leaves both encounters in one half and returns the warning", async () => {
+    jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+    const change = {
+      id: "change-1",
+      getDates: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    jest.spyOn(EncounterChange, "create").mockResolvedValue(change as never);
+    const createDate = jest.spyOn(EncounterChangeDate, "create").mockResolvedValue({} as never);
+
+    const result = await service.propose(userWith("club-home"), {
+      encounterId: "encounter-1",
+      dates: [{ date: newDate }],
+    } as never);
+
+    expect(createDate).toHaveBeenCalledTimes(1);
+    expect(tx.commit).toHaveBeenCalled();
+    expect(result.warnings).toEqual(sameHalf);
+  });
+
+  it("propose returns no warnings when the rules give none", async () => {
+    validate.mockResolvedValue({ valid: true, errors: [] });
+    jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+    jest.spyOn(EncounterChange, "create").mockResolvedValue({
+      id: "change-1",
+      getDates: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    jest.spyOn(EncounterChangeDate, "create").mockResolvedValue({} as never);
+
+    const result = await service.propose(userWith("club-home"), {
+      encounterId: "encounter-1",
+      dates: [{ date: newDate }],
+    } as never);
+
+    expect(result.warnings).toEqual([]);
+  });
+
+  describe("triage", () => {
+    const pending = () => ({
+      id: "date-1",
+      date: newDate,
+      locationId: null,
+      status: ChangeEncounterDateStatus.PENDING,
+      save: jest.fn().mockResolvedValue(undefined),
+    });
+
+    const mockChange = (dates: ReturnType<typeof pending>[]) =>
+      jest.spyOn(EncounterChange, "findByPk").mockResolvedValue({
+        id: "change-1",
+        encounterId: "encounter-1",
+        encounter,
+        getDates: jest.fn().mockResolvedValue(dates),
+        save: jest.fn().mockResolvedValue(undefined),
+      } as unknown as EncounterChange);
+
+    it("accepting a date that leaves both encounters in one half goes through with the warning", async () => {
+      const date = pending();
+      mockChange([date]);
+
+      const result = await service.triage(userWith("club-away"), {
+        encounterChangeId: "change-1",
+        endorseIds: ["date-1"],
+      });
+
+      expect(date.status).toBe(ChangeEncounterDateStatus.TENTATIVELY_ACCEPTED);
+      expect(tx.commit).toHaveBeenCalled();
+      expect(result.warnings).toEqual(sameHalf);
+    });
+
+    it("only rejecting dates checks nothing and returns no warnings", async () => {
+      const date = pending();
+      mockChange([date]);
+
+      const result = await service.triage(userWith("club-away"), {
+        encounterChangeId: "change-1",
+        rejectIds: ["date-1"],
+      });
+
+      expect(validate).not.toHaveBeenCalled();
+      expect(date.status).toBe(ChangeEncounterDateStatus.REJECTED);
+      expect(result.warnings).toEqual([]);
+    });
+  });
+
+  it("finalize moves the encounter and returns the warning", async () => {
+    jest.spyOn(EncounterChangeDate, "findByPk").mockResolvedValue({
+      id: "date-1",
+      date: newDate,
+      locationId: null,
+      status: ChangeEncounterDateStatus.TENTATIVELY_ACCEPTED,
+      proposedBy: ChangeEncounterParty.HOME,
+      save: jest.fn().mockResolvedValue(undefined),
+      encounterChange: {
+        id: "change-1",
+        encounterId: "encounter-1",
+        encounter,
+        getDates: jest.fn().mockResolvedValue([]),
+      },
+    } as unknown as EncounterChangeDate);
+
+    const result = await service.finalize(userWith("club-home"), {
+      encounterChangeDateId: "date-1",
+    } as never);
+
+    expect(encounter.date).toEqual(newDate);
+    expect(tx.commit).toHaveBeenCalled();
+    expect(result.warnings).toEqual(sameHalf);
+  });
+
+  it("propose does not warn about a blocked day the encounter is leaving", async () => {
+    // The encounter's current date is on a day the event blocks; the proposed
+    // date is not. Runs the real exception rule over the dates the service sends.
+    const blockedToday = {
+      name: "Blocked",
+      start: at("2026-11-13T23:00:00.000Z"),
+      end: at("2026-11-13T23:00:00.000Z"),
+      allowCompetition: false,
+    };
+    validate.mockImplementation(
+      async ({ suggestedDates }: { suggestedDates: { date: Date; locationId: string }[] }) =>
+        new ExceptionRule().validate({
+          encounter,
+          draw: { subEventCompetition: { eventCompetition: { infoEvents: [blockedToday] } } },
+          suggestedDates,
+        } as never)
+    );
+    jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+    jest.spyOn(EncounterChange, "create").mockResolvedValue({
+      id: "change-1",
+      getDates: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    jest.spyOn(EncounterChangeDate, "create").mockResolvedValue({} as never);
+
+    const result = await service.propose(userWith("club-home"), {
+      encounterId: "encounter-1",
+      dates: [{ date: newDate }],
+    } as never);
+
+    expect(tx.commit).toHaveBeenCalled();
+    expect(result.warnings).toEqual([]);
   });
 });
 
