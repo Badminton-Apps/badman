@@ -156,6 +156,8 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 The `@User()` decorator returns `request.user`, or an `AnonymousUser` (no `id`) that fails every permission check in every environment. There is no development bypass: get rights locally by logging in as the player `npm run seed:admin` creates. `@Login()` gives the login itself (`sub`, token) for `@Authenticated()` operations. Locked roles (`Role.locked`) are only changed or deleted by `edit:claims` holders; club admins may add and remove members but not the last one.
 
+Protected player fields (`email`, `phone`, `birthDate`, `sub`, `claims`, `roles`, `permissions`, `setting`) are the exception: their rule is field middleware on the `Player` model ([`player-field-visibility.ts`](packages/backend-database/src/player-field-visibility.ts)), so every GraphQL type built from that model follows it. Do not add a `@ResolveField` for one of them without the same middleware. `notifications` has its own rule: on `Player` the resolver always returns the caller's own, whichever player the field hangs on, so it carries no middleware there; the middleware on the model field covers the other player types. Also, `ListArgs.toFindOptions` refuses filters and sort orders on those columns.
+
 ### Translation / i18n
 
 - JSON files: `packages/backend-translate/assets/i18n/{en,nl_BE,fr_BE}/all.json`

@@ -44,6 +44,7 @@ import {
   Unique,
 } from "sequelize-typescript";
 import { ClubWithPlayerMembershipType, TeamWithPlayerMembershipType } from "../_interception";
+import { playerAccountField, playerDetailsField, playerSubField } from "../player-field-visibility";
 import { Slugify } from "../types";
 import { Relation } from "../wrapper";
 import { ClubPlayerMembership } from "./club-player-membership.model";
@@ -82,11 +83,11 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.STRING)
   email?: string;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.STRING)
   phone?: string;
 
@@ -94,14 +95,14 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.STRING)
   gender?: "M" | "F";
 
-  @Field(() => Date, { nullable: true })
+  @Field(() => Date, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.DATE)
   birthDate?: Date;
 
   // One login links one profile (BAD-468). Keep in sync with
   // database/migrations/20261210110000-players_sub_unique.js (replaces the S2 players_sub_idx).
   @Index({ name: "players_sub_unique_idx", unique: true, where: { sub: { [Op.ne]: null } } })
-  @Field(() => String, { nullable: true })
+  @Field(() => String, { nullable: true, middleware: [playerSubField] })
   @Column(DataType.STRING)
   sub?: string;
 
@@ -169,7 +170,7 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @HasMany(() => Comment, "playerId")
   comments?: Relation<Comment[]>;
 
-  @Field(() => [Notification], { nullable: true })
+  @Field(() => [Notification], { nullable: true, middleware: [playerAccountField] })
   @HasMany(() => Notification, "sendToId")
   notifications?: Relation<Notification[]>;
 
@@ -185,18 +186,18 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @BelongsToMany(() => Game, () => GamePlayerMembership)
   games?: (Game & { GamePlayerMembership: GamePlayerMembership })[];
 
-  @Field(() => [Role], { nullable: true })
+  @Field(() => [Role], { nullable: true, middleware: [playerAccountField] })
   @BelongsToMany(() => Role, () => PlayerRoleMembership)
   roles?: (Role & { PlayerRoleMembership?: PlayerRoleMembership })[];
 
-  @Field(() => [Claim], { nullable: true })
+  @Field(() => [Claim], { nullable: true, middleware: [playerAccountField] })
   @BelongsToMany(() => Claim, () => PlayerClaimMembership)
   claims?: (Claim & { PlayerClaimMembership?: PlayerClaimMembership })[];
 
-  @Field(() => [String], { nullable: true })
+  @Field(() => [String], { nullable: true, middleware: [playerAccountField] })
   permissions?: string[];
 
-  @Field(() => Setting, { nullable: true })
+  @Field(() => Setting, { nullable: true, middleware: [playerAccountField] })
   @HasOne(() => Setting)
   setting?: Relation<Setting>;
 

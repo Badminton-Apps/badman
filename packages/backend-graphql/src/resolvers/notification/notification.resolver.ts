@@ -27,14 +27,28 @@ export class NotificationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
-  @Query(() => Notification)
-  async notification(@Args("id", { type: () => ID }) id: string): Promise<Notification | null> {
-    return await Notification.findByPk(id);
+  @Query(() => Notification, { nullable: true })
+  async notification(
+    @User() user: Player,
+    @Args("id", { type: () => ID }) id: string
+  ): Promise<Notification | null> {
+    if (!user?.id) {
+      return null;
+    }
+    return await Notification.findOne({ where: { id, sendToId: user.id } });
   }
 
   @Query(() => [Notification])
-  async notifications(@Args() listArgs: ListArgs): Promise<Notification[]> {
-    const results = await Notification.findAll(ListArgs.toFindOptions(listArgs));
+  async notifications(@User() user: Player, @Args() listArgs: ListArgs): Promise<Notification[]> {
+    if (!user?.id) {
+      return [];
+    }
+    const options = ListArgs.toFindOptions(listArgs);
+    // A caller only ever reads their own notifications, whatever the filter asks for.
+    options.where = options.where
+      ? { [Op.and]: [options.where, { sendToId: user.id }] }
+      : { sendToId: user.id };
+    const results = await Notification.findAll(options);
     this.logger.debug(
       `[notifications] returned ${results.length} notifications: ${results
         .map(

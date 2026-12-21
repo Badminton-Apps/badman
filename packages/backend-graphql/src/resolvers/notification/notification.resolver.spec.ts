@@ -1,6 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { NotFoundException } from "@nestjs/common";
+import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { Notification, Player } from "@badman/backend-database";
 import { NotificationResolver } from "./notification.resolver";
@@ -30,23 +31,62 @@ describe("NotificationResolver", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("notification (query)", () => {
-    it("returns notification by id", async () => {
-      const n = { id: "n-uuid" } as unknown as Notification;
-      jest.spyOn(Notification, "findByPk").mockResolvedValue(n);
-      expect(await resolver.notification("n-uuid")).toBe(n);
+    it("returns the caller's own notification", async () => {
+      const n = { id: "n-uuid", sendToId: "user-1" } as unknown as Notification;
+      const findOne = jest.spyOn(Notification, "findOne").mockResolvedValue(n);
+
+      expect(await resolver.notification(buildUser("user-1"), "n-uuid")).toBe(n);
+      expect(findOne).toHaveBeenCalledWith({ where: { id: "n-uuid", sendToId: "user-1" } });
     });
 
-    it("returns null when notification not found", async () => {
-      jest.spyOn(Notification, "findByPk").mockResolvedValue(null);
-      expect(await resolver.notification("missing")).toBeNull();
+    it("returns null for a notification of another player", async () => {
+      // The lookup is scoped to the caller, so another player's row is never found.
+      const findOne = jest.spyOn(Notification, "findOne").mockResolvedValue(null);
+
+      expect(await resolver.notification(buildUser("user-2"), "n-uuid")).toBeNull();
+      expect(findOne).toHaveBeenCalledWith({ where: { id: "n-uuid", sendToId: "user-2" } });
+    });
+
+    it.each([
+      ["an anonymous caller", {}],
+      ["a login without a player", { sub: "auth0|nobody" }],
+    ])("returns null for %s without a lookup", async (_who, user) => {
+      const findOne = jest.spyOn(Notification, "findOne");
+
+      expect(await resolver.notification(user as unknown as Player, "n-uuid")).toBeNull();
+      expect(findOne).not.toHaveBeenCalled();
     });
   });
 
   describe("notifications (query)", () => {
-    it("returns list of notifications", async () => {
+    it("returns the caller's notifications", async () => {
       const list = [{ id: "n1" }] as unknown as Notification[];
-      jest.spyOn(Notification, "findAll").mockResolvedValue(list);
-      expect(await resolver.notifications({} as any)).toEqual(list);
+      const findAll = jest.spyOn(Notification, "findAll").mockResolvedValue(list);
+
+      expect(await resolver.notifications(buildUser("user-1"), {} as any)).toEqual(list);
+      expect(findAll.mock.calls[0][0]?.where).toEqual({ sendToId: "user-1" });
+    });
+
+    it("keeps the caller's filter but never widens it to another player", async () => {
+      const findAll = jest.spyOn(Notification, "findAll").mockResolvedValue([]);
+
+      await resolver.notifications(buildUser("user-1"), {
+        where: { sendToId: "user-2", read: false },
+      } as any);
+
+      expect(findAll.mock.calls[0][0]?.where).toEqual({
+        [Op.and]: [{ sendToId: "user-2", read: false }, { sendToId: "user-1" }],
+      });
+    });
+
+    it.each([
+      ["an anonymous caller", {}],
+      ["a login without a player", { sub: "auth0|nobody" }],
+    ])("returns nothing for %s without a lookup", async (_who, user) => {
+      const findAll = jest.spyOn(Notification, "findAll");
+
+      expect(await resolver.notifications(user as unknown as Player, {} as any)).toEqual([]);
+      expect(findAll).not.toHaveBeenCalled();
     });
   });
 
