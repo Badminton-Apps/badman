@@ -23,6 +23,7 @@
     "@badman/backend-orchestrator": "workspace:*",
     "@badman/backend-pupeteer": "workspace:*",
     "@badman/backend-queue": "workspace:*",
+    "@badman/backend-ranking": "workspace:*",
     "@badman/backend-search": "workspace:*",
     "@badman/backend-transfer-loan": "workspace:*",
     "@badman/backend-translate": "workspace:*",
