@@ -135,8 +135,9 @@ export class AssemblyResolver {
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
 
-    // The ranking date of the line-up from the start (BAD-494, for BAD-456): saves before the
-    // start follow the encounter's date, changes after the start keep the last one checked.
+    // The ranking date of the line-up from the start (BAD-494), read by the line-up check
+    // (BAD-456): saves before the start follow the encounter's date, changes after the start
+    // keep the last one checked.
     const rankingDate = encounter.date ? lineUpOrderRankingDate(encounter.date) : null;
 
     try {

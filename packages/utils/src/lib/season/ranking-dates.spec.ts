@@ -1,5 +1,9 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
-import { enrollmentRankingDate, lineUpOrderRankingDate } from "./ranking-dates";
+import {
+  enrollmentRankingDate,
+  lineUpOrderRankingDate,
+  savedLineUpOrderRankingDate,
+} from "./ranking-dates";
 
 // Runs in Europe/Brussels (the default) and again in UTC: every result must be the same.
 describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
@@ -41,6 +45,48 @@ describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
         "2026-12-08"
       );
       expect(lineUpOrderRankingDate(null, new Date("2026-12-07T10:00:00.000Z"))).toBe("2026-12-07");
+    });
+  });
+  describe("savedLineUpOrderRankingDate (the date a saved line-up was checked against, BAD-456)", () => {
+    // 14 November 2026 at 20:00 Brussels.
+    const nov14 = new Date("2026-11-14T19:00:00.000Z");
+    // 12 December 2026 at 20:00 Brussels.
+    const dec12 = new Date("2026-12-12T19:00:00.000Z");
+
+    it("keeps the original date for an encounter finished on a later date (C320 art. 72§3)", () => {
+      // Saved before the start of 14 November, finished on 12 December, checked on 13 December.
+      expect(
+        savedLineUpOrderRankingDate(dec12, "2026-11-14", new Date("2026-12-13T10:00:00.000Z"))
+      ).toBe("2026-11-14");
+    });
+
+    it("follows the encounter's date before the start, so a move in advance uses the new date", () => {
+      // Moved from 14 November to 12 December before 14 November; checked on 1 December.
+      expect(
+        savedLineUpOrderRankingDate(dec12, "2026-11-14", new Date("2026-12-01T10:00:00.000Z"))
+      ).toBe("2026-12-12");
+    });
+
+    it("counts the start itself as started", () => {
+      expect(savedLineUpOrderRankingDate(dec12, "2026-11-14", dec12)).toBe("2026-11-14");
+    });
+
+    it("uses the playing date when the line-up has no stored date", () => {
+      const later = new Date("2027-01-10T10:00:00.000Z");
+      expect(savedLineUpOrderRankingDate(nov14, null, later)).toBe("2026-11-14");
+      expect(savedLineUpOrderRankingDate(nov14, undefined, later)).toBe("2026-11-14");
+    });
+
+    it("uses today without an encounter date", () => {
+      expect(
+        savedLineUpOrderRankingDate(null, "2026-11-14", new Date("2026-12-07T23:30:00.000Z"))
+      ).toBe("2026-12-08");
+    });
+
+    it("throws for a stored date that is not a calendar date", () => {
+      expect(() =>
+        savedLineUpOrderRankingDate(nov14, "14-11-2026", new Date("2026-12-01T10:00:00.000Z"))
+      ).toThrow(RangeError);
     });
   });
 });

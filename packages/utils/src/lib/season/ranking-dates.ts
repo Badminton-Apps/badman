@@ -1,4 +1,11 @@
-import { assertSeason, CalendarDate, calendarDate, Season, toCalendarDate } from "./calendar";
+import {
+  assertSeason,
+  CalendarDate,
+  calendarDate,
+  parseCalendarDate,
+  Season,
+  toCalendarDate,
+} from "./calendar";
 
 /**
  * Ranking reference dates, one named function per concept (spec 039, US3).
@@ -35,4 +42,35 @@ export function lineUpOrderRankingDate(
   now: Date = new Date()
 ): CalendarDate {
   return toCalendarDate(encounterDate ? new Date(encounterDate) : now);
+}
+
+/**
+ * The reference date of the ranking that orders a saved line-up, once the
+ * encounter's planned start has passed: the date the line-up was last checked
+ * against before the start (`Assembly.rankingDate`, BAD-494).
+ *
+ * C320 art. 72§3: an encounter finished on a later date keeps the forms of its
+ * original date. Badminton Vlaanderen (BAD-456): it keeps the ranking of the
+ * original date too, whatever date the encounter shows afterwards. An
+ * encounter moved in advance uses the ranking of its new date: its line-up is
+ * saved again before the new start, and saves before the start follow the
+ * encounter's date.
+ *
+ * Before the start, and for a line-up without a stored date, this is
+ * `lineUpOrderRankingDate` of the encounter's date. A new ranking counts from
+ * its publication day, also on the evening of an evaluation and for a rise
+ * through bonus points between two evaluations (C700 art. 713§5; Badminton
+ * Vlaanderen, BAD-456).
+ */
+export function savedLineUpOrderRankingDate(
+  encounterDate: Date | string | null | undefined,
+  keptRankingDate: CalendarDate | string | null | undefined,
+  now: Date = new Date()
+): CalendarDate {
+  const started = !!encounterDate && now >= new Date(encounterDate);
+  if (started && keptRankingDate) {
+    parseCalendarDate(keptRankingDate);
+    return keptRankingDate as CalendarDate;
+  }
+  return lineUpOrderRankingDate(encounterDate, now);
 }
