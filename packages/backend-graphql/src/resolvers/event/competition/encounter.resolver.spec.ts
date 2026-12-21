@@ -1,5 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import {
+  AdminSetting,
   DrawCompetition,
   EncounterChange,
   EncounterChangeDate,
@@ -464,7 +465,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       ).rejects.toThrow(UnauthorizedException);
     });
 
-    it("updateBadman=true: updates date, resolves proposals, creates Logging entry, commits, notifies and returns encounter", async () => {
+    it("updateBadman=true: updates date, resolves proposals, creates Logging entry, commits and returns encounter", async () => {
       const encounter = makeDbEncounter();
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
       const loggingCreate = jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
@@ -490,13 +491,11 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         expect.objectContaining({ meta: expect.objectContaining({ date: newDate }) }),
         expect.any(Object)
       );
-      expect(notificationService.notifyEncounterChangeFinished).toHaveBeenCalledWith(
-        encounter,
-        false // location not changed
-      );
+      // Badminton Vlaanderen contacts the clubs itself (S5-V18, BAD-423)
+      expect(notificationService.notifyEncounterChangeFinished).not.toHaveBeenCalled();
     });
 
-    it("updateBadman=true with new locationId: updates location and flags locationChanged=true", async () => {
+    it("updateBadman=true with new locationId: updates location without notifying the clubs", async () => {
       const encounter = makeDbEncounter({ locationId: "old-loc" });
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
       jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
@@ -514,10 +513,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         { date: newDate, locationId: "new-loc" },
         expect.any(Object)
       );
-      expect(notificationService.notifyEncounterChangeFinished).toHaveBeenCalledWith(
-        encounter,
-        true // location changed
-      );
+      expect(notificationService.notifyEncounterChangeFinished).not.toHaveBeenCalled();
+    });
+
+    it("moves the encounter while the moving window for clubs is closed (BAD-423)", async () => {
+      const encounter = makeDbEncounter();
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+      jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
+      const movingSetting = jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
+
+      await expect(
+        resolver.adminChangeEncounterDate(adminUser, "enc-uuid", newDate, undefined, true, false)
+      ).resolves.toBe(encounter);
+
+      expect(encounter.update).toHaveBeenCalledWith({ date: newDate }, expect.any(Object));
+      expect(movingSetting).not.toHaveBeenCalled();
     });
 
     it("updateBadman=false: skips DB update and notifications", async () => {

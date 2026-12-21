@@ -1,14 +1,22 @@
-import { EncounterCompetition, Location } from "@badman/backend-database";
+import { EncounterCompetition, Location, Rule } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
 import { encounterSeason, seasonHalf } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
-import { Op } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import {
   EncounterValidationOutput,
   EncounterValidationData,
   EncounterValidationError,
 } from "../../models";
-import { DatePeriodRule, ExceptionRule, LocationRule, SemesterRule, TeamClubRule } from "./rules";
+import {
+  DatePeriodRule,
+  ExceptionRule,
+  LocationRule,
+  LocationRuleParams,
+  SemesterRule,
+  StartHourRule,
+  TeamClubRule,
+} from "./rules";
 
 @Injectable()
 export class EncounterValidationService extends ValidationService<
@@ -28,6 +36,7 @@ export class EncounterValidationService extends ValidationService<
     await this.registerRule(TeamClubRule);
     await this.registerRule(ExceptionRule);
     await this.registerRule(LocationRule, { activated: true });
+    await this.registerRule(StartHourRule);
 
     this._logger.log("Rules initialized");
   }
@@ -132,7 +141,7 @@ export class EncounterValidationService extends ValidationService<
       locationIds.push(encounter.locationId);
     }
     if (args.suggestedDates) {
-      locationIds.push(...args.suggestedDates.map((r) => r.locationId));
+      locationIds.push(...args.suggestedDates.map((r) => r.locationId).filter(Boolean));
     }
 
     const locations = await Location.findAll({
@@ -162,6 +171,48 @@ export class EncounterValidationService extends ValidationService<
       encounter,
       suggestedDates: args.suggestedDates,
     };
+  }
+
+  /**
+   * The full-hall check for one new date, read straight from the database: no
+   * cache, and inside the caller's transaction. The confirm step runs it again
+   * after it locked the hall, so two confirmations cannot both take the last
+   * free place of a slot (BAD-464). Returns only full-hall errors; the other
+   * hall checks ran with `validate`.
+   */
+  async locationCapacityErrors(
+    args: { encounterId: string; date: Date; locationId: string; season: number },
+    transaction?: Transaction
+  ): Promise<EncounterValidationError<LocationRuleParams>[]> {
+    // Switching the hall rule off in the rules table also switches off this check.
+    const rule = await Rule.findOne({
+      attributes: ["activated"],
+      where: { group: this.group, name: LocationRule.name },
+      transaction,
+    });
+    if (rule && !rule.activated) {
+      return [];
+    }
+
+    const locations = await Location.findAll({
+      attributes: ["id", "name"],
+      where: { id: args.locationId },
+      include: [{ association: "availabilities", where: { season: args.season } }],
+      transaction,
+    });
+
+    const { err } = await new LocationRule().checkifLocationIsFree(
+      args.date,
+      args.locationId,
+      args.encounterId,
+      locations,
+      true,
+      transaction
+    );
+
+    return err.filter(
+      (e) => e.message === "all.competition.change-encounter.errors.location-not-free"
+    );
   }
 
   /**

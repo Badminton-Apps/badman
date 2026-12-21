@@ -133,6 +133,7 @@
         "same-date": "The suggested date {date} is the same as the current encounter date {currentDate}. Please choose a different date.",
         "same-semester": "The encounter between {teamName} is in the {semester} semester of season {season}. Both home and away matches should be in the same semester.",
         "same-semester-date": "This date ({date}) would move the encounter to the {suggestedSemester} semester, but it's currently in the {currentSemester} semester. Both home and away matches should be in the same semester.",
+        "start-hour": "The suggested start time {startTime} on {dayOfWeek} is outside the allowed hours ({from} to {to}).",
         "team-conflict": "Teams {homeTeamName} and {awayTeamName} have {conflictingEncounters} other encounter(s) scheduled on {date}. Please choose a different date.",
         "select-one-date": "Please select at least 1 day",
         "select-one-date-or-comment": "Please comment (at least 15 characters) or choose a date."

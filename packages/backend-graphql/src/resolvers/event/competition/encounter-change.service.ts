@@ -17,14 +17,13 @@ import {
   encounterSeason,
   isInCompetitionSeason,
   LoggingAction,
-  seasonHalf,
 } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { Queue } from "bull";
-import { isAfter } from "date-fns";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode } from "../../../utils/error-codes";
 import {
@@ -37,6 +36,7 @@ import {
   ProposeEncounterChangeDatesResult,
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
+import { assertMovingEncountersOpen } from "./moving-encounters-window";
 
 @Injectable()
 export class EncounterChangeService {
@@ -89,9 +89,9 @@ export class EncounterChangeService {
     const party = isHome ? ChangeEncounterParty.HOME : ChangeEncounterParty.AWAY;
     this.logger.debug(`[propose] party=${party} encounterId=${encounter.id}`);
 
-    const event = await this._loadEvent(encounter);
+    await assertMovingEncountersOpen();
 
-    this._assertDeadlineNotPassed(encounter, event, "propose");
+    const event = await this._loadEvent(encounter);
 
     const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
     for (const d of input.dates) {
@@ -102,6 +102,8 @@ export class EncounterChangeService {
         );
       }
     }
+
+    await this._assertDatesPassValidation(encounter, input.dates, "propose");
 
     const transaction = await this._sequelize.transaction();
     let encounterChange: EncounterChange | null = null;
@@ -226,9 +228,9 @@ export class EncounterChangeService {
       });
     }
 
-    const event = await this._loadEvent(encounter);
+    await assertMovingEncountersOpen();
 
-    this._assertDeadlineNotPassed(encounter, event, "triage");
+    const event = await this._loadEvent(encounter);
 
     const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
 
@@ -239,6 +241,26 @@ export class EncounterChangeService {
           { extensions: { code: ErrorCode.DATE_OUT_OF_SEASON } }
         );
       }
+    }
+
+    // Dates the away team accepts get the same checks as new dates (BAD-466).
+    const endorseIds = input.endorseIds ?? [];
+    const endorsed =
+      endorseIds.length > 0
+        ? (await encounterChange.getDates()).filter((d) => endorseIds.includes(d.id))
+        : [];
+    const endorsedDates = endorsed.flatMap((d) =>
+      d.date ? [{ date: d.date, locationId: d.locationId }] : []
+    );
+    await this._assertDatesPassValidation(
+      encounter,
+      [...endorsedDates, ...(input.newDates ?? [])],
+      "triage"
+    );
+    // The rule check above may come from the validation cache; count the
+    // accepted dates' halls again so a slot filled in the meantime refuses.
+    for (const d of endorsedDates) {
+      await this._assertHallNotFull(encounter, d.date, d.locationId, season, "triage");
     }
 
     const transaction = await this._sequelize.transaction();
@@ -390,31 +412,37 @@ export class EncounterChangeService {
       );
     }
 
+    await assertMovingEncountersOpen();
+
     const event = await this._loadEvent(encounter);
-    this._assertDeadlineNotPassed(encounter, event, "finalize");
+    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
 
-    this.logger.debug(`[finalize] running validation for encounterId=${encounter.id}`);
-    const validationResult = await this.encounterValidationService.validate({
-      encounterId: encounter.id,
-      suggestedDates: changeDate.date
-        ? [{ date: changeDate.date, locationId: changeDate.locationId ?? encounter.locationId! }]
-        : [],
-    });
-
-    if (!validationResult.valid) {
-      this.logger.warn(
-        `[finalize] validation failed encounterId=${encounter.id}`,
-        validationResult.errors
-      );
-      const firstError = validationResult.errors?.[0];
-      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
-        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
+    if (!changeDate.date) {
+      throw new GraphQLError("This proposal has no date and cannot be finalized", {
+        extensions: { code: ErrorCode.INVALID_STATE },
       });
     }
 
+    await this._assertDatesPassValidation(
+      encounter,
+      [{ date: changeDate.date, locationId: changeDate.locationId }],
+      "finalize"
+    );
+
+    const newDate = changeDate.date;
     const transaction = await this._sequelize.transaction();
 
     try {
+      // Pending proposals do not reserve a place, so two confirmations can
+      // compete for the last free place of a slot. Confirmations for the same
+      // hall wait for each other here, and the count inside this transaction
+      // sees the ones committed before (BAD-464).
+      const hallId = changeDate.locationId ?? encounter.locationId;
+      if (hallId) {
+        await this._lockHall(hallId, transaction);
+        await this._assertHallNotFull(encounter, newDate, hallId, season, "finalize", transaction);
+      }
+
       const allDates = await encounterChange.getDates({ transaction });
 
       changeDate.status = ChangeEncounterDateStatus.ACCEPTED;
@@ -436,7 +464,7 @@ export class EncounterChangeService {
       if (!encounter.originalDate) {
         encounter.originalDate = encounter.date;
       }
-      encounter.date = changeDate.date;
+      encounter.date = newDate;
 
       if (changeDate.locationId && changeDate.locationId !== encounter.locationId) {
         if (!encounter.originalLocationId) {
@@ -555,23 +583,83 @@ export class EncounterChangeService {
     return EventCompetition.findByPk(draw?.subEventCompetition?.eventId);
   }
 
-  private _assertDeadlineNotPassed(
-    encounter: EncounterCompetition,
-    event: EventCompetition | null,
-    context: string
-  ): void {
-    if (!event?.changeCloseRequestDatePeriod1 || !event?.changeCloseRequestDatePeriod2) {
+  /**
+   * Serialises confirmations per hall until the transaction ends. Postgres
+   * only; other databases (tests) skip it.
+   */
+  private async _lockHall(locationId: string, transaction: Transaction): Promise<void> {
+    if (this._sequelize.getDialect() !== "postgres") {
       return;
     }
-    // First half → period-1 deadline. Second half, and anything we cannot place
-    // (no season, no date, outside the season's two years) → period-2 deadline.
-    const half = event.season && encounter.date ? seasonHalf(encounter.date, event.season) : null;
-    const closedDate =
-      half === "first" ? event.changeCloseRequestDatePeriod1 : event.changeCloseRequestDatePeriod2;
-    if (isAfter(new Date(), closedDate)) {
-      this.logger.warn(`[${context}] deadline passed encounterId=${encounter.id}`);
-      throw new GraphQLError("The deadline for requesting date changes has passed", {
-        extensions: { code: ErrorCode.DEADLINE_PASSED },
+    await this._sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", {
+      replacements: { key: `encounter-location:${locationId}` },
+      transaction,
+    });
+  }
+
+  /**
+   * Refuses a date whose time slot in the hall is full, counted straight from
+   * the database (C320: an encounter needs 2 courts; BAD-464). A date without
+   * a hall uses the encounter's.
+   */
+  private async _assertHallNotFull(
+    encounter: EncounterCompetition,
+    date: Date,
+    locationId: string | null | undefined,
+    season: number,
+    context: string,
+    transaction?: Transaction
+  ): Promise<void> {
+    const hallId = locationId ?? encounter.locationId;
+    if (!hallId) {
+      return;
+    }
+    const errors = await this.encounterValidationService.locationCapacityErrors(
+      { encounterId: encounter.id, date: new Date(date), locationId: hallId, season },
+      transaction
+    );
+    if (errors.length > 0) {
+      this.logger.warn(`[${context}] hall full encounterId=${encounter.id} locationId=${hallId}`);
+      throw new GraphQLError(errors[0].message, {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors },
+      });
+    }
+  }
+
+  /**
+   * Runs the change-encounter rules on the given dates. Errors (a date in the
+   * past, a blocked date, no time slot in the hall, a full slot in the hall
+   * (BAD-464)) refuse the whole call; warnings (halves) do not. They run when a date is proposed,
+   * accepted by the away team and confirmed by the home team, so a date that
+   * cannot work is refused at the first step (BAD-466). A date without a hall
+   * uses the encounter's.
+   */
+  private async _assertDatesPassValidation(
+    encounter: EncounterCompetition,
+    dates: { date: Date; locationId?: string | null }[],
+    context: string
+  ): Promise<void> {
+    // Nothing to check, e.g. a triage that only rejects dates
+    if (dates.length === 0) {
+      return;
+    }
+    this.logger.debug(`[${context}] running validation for encounterId=${encounter.id}`);
+    const validationResult = await this.encounterValidationService.validate({
+      encounterId: encounter.id,
+      suggestedDates: dates.map((d) => ({
+        date: new Date(d.date),
+        locationId: (d.locationId ?? encounter.locationId)!,
+      })),
+    });
+
+    if (!validationResult.valid) {
+      this.logger.warn(
+        `[${context}] validation failed encounterId=${encounter.id}`,
+        validationResult.errors
+      );
+      const firstError = validationResult.errors?.[0];
+      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
       });
     }
   }
