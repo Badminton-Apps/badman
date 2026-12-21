@@ -78,11 +78,7 @@ export class AppController {
 
     if (!effectiveUser?.id) {
       this.logger.error(
-        `User authentication failed: user.id is undefined. User object: ${JSON.stringify({
-          sub: user?.sub,
-          hasId: !!user?.id,
-          keys: Object.keys(user || {}),
-        })}`
+        "User authentication failed: the request has no player (no login, or a login without a player)"
       );
       throw new UnauthorizedException(
         "User not found in database. Please ensure your account exists in the system."
