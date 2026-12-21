@@ -45,6 +45,35 @@ For games found already present, Badman stores the row's match id in `Game.visua
 
 The full result of a push is `games` plus `alreadyPresent`. Code: `apps/worker/sync/src/app/processors/enter-scores/` (`enter-scores.processor.ts`, `pupeteer/classifyExistingResult.ts`).
 
+## Score checks
+
+From C800 art. 7 (set and match scoring) and Badminton Vlaanderen's answers S4-V13b and S4-V13c. `createGame` and `updateGame` refuse a game whose score is not possible, for every user, the sports commission included. Nothing is written when a game is refused.
+
+Per set:
+
+- 0-0 is a set that was not played.
+- The higher score is 21 to 30.
+- 21 only with the other side at 19 or less (21-19 yes, 21-20 no).
+- 22 to 29 only with exactly 2 points difference (22-20 yes, 23-20 no).
+- 30 only with the other side at 28 or 29 (30-29 yes, 30-27 no).
+
+Per game:
+
+- A game with exactly one played set is refused.
+- A third set after one side won sets 1 and 2 is refused.
+- One set each without a third set is refused: the match has no winner. A stopped match uses winner code `12`.
+- A later set without the earlier one (e.g. set 2 played, set 1 0-0) is refused.
+- The winner follows from the sets. When the client sends winner `0` or `null`, or leaves it out in `createGame`, the winner the sets decide is stored. In `updateGame` a winner left out keeps the stored one (see below). A winner `1` or `2` that differs from the sets is refused, also when nothing was played.
+- A game with all sets 0-0 and no winner (not played yet) is fine.
+
+The checks are skipped, except that no set score may be below 0 or above 30, when the winner is a special code: `4`/`5` forfeit, `6`/`7` player absent, `10` no players present, `12` game stopped (retirement), `106`/`107` disqualified (`WINNER_STATUS` in `packages/backend-database/src/models/event/game.model.ts`). The same applies to a game whose `status` is not `NORMAL` (walkover, retirement, disqualified, no match): `createGame` stores the status it gets, `updateGame` uses the stored status.
+
+In `updateGame`, a field left out keeps its stored value, so the game is checked as it will be stored.
+
+Results that the sync reads from toernooi.nl are not checked: toernooi.nl is the official record.
+
+Code: `packages/backend-graphql/src/resolvers/game/game-score.ts`.
+
 ## Who may call what
 
 | Mutation | Always | Until `date + 36h` | Otherwise |
@@ -90,3 +119,9 @@ Clients should tell the user to contact the sports commission.
 | --- | --- | --- |
 | `ENCOUNTER_NOT_STARTED` | A game leader saves an assembly or sets a temporary captain before the planned start, or the encounter has no date | `{ code, encounterId: string, startsAt: string (ISO 8601) or null }` |
 | `ENCOUNTER_FINISHED` | After the encounter was marked finished, a game leader saves an assembly, sets a temporary captain, changes the players of a game, or sets `finished` back to `false` | `{ code, encounterId: string }` |
+
+| Code | When | `extensions` |
+| --- | --- | --- |
+| `VALIDATION_FAILED` | `createGame` or `updateGame` with a score that is not possible, see [Score checks](#score-checks) | `{ code, issue: "game-score", errors: { reason: string, set?: 1 \| 2 \| 3 }[] }` |
+
+Reasons: `set-score` (the set's score is not possible), `set-missing` (a later set is played but this one is not), `single-set` (only one set played), `third-set-after-two-nil` (set 3 after one side won sets 1 and 2), `match-undecided` (one set each and no third set), `winner-mismatch` (the winner differs from the sets). `set` names the set for the first three.

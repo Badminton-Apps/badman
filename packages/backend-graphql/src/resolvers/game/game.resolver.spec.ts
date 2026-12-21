@@ -156,7 +156,14 @@ describe("GamesResolver — result rights", () => {
     }) as unknown as EncounterCompetition;
 
   const newGame = { linkId: "enc-uuid", linkType: "competition", order: 1 } as GameNewInput;
-  const gameUpdate = { linkId: "enc-uuid", gameId: "game-uuid", set1Team1: 21 } as GameUpdateInput;
+  const gameUpdate = {
+    linkId: "enc-uuid",
+    gameId: "game-uuid",
+    set1Team1: 21,
+    set1Team2: 10,
+    set2Team1: 21,
+    set2Team2: 15,
+  } as GameUpdateInput;
 
   async function expectWindowClosed(promise: Promise<unknown>) {
     const error = await promise.catch((e) => e);
@@ -372,6 +379,125 @@ describe("GamesResolver — result rights", () => {
         )
       ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_FINISHED } });
       expect(createSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("score checks (BAD-458)", () => {
+    const sets = { set1Team1: 21, set1Team2: 10, set2Team1: 21, set2Team2: 15 };
+
+    async function expectRefused(promise: Promise<unknown>, errors: unknown[]) {
+      const error = await promise.catch((e) => e);
+      expect(error).toBeInstanceOf(GraphQLError);
+      expect((error as GraphQLError).extensions).toEqual({
+        code: ErrorCode.VALIDATION_FAILED,
+        issue: "game-score",
+        errors,
+      });
+    }
+
+    beforeEach(() => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounterStartedAgo(2));
+    });
+
+    describe("createGame", () => {
+      let createSpy: jest.SpyInstance;
+      let scoreSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        createSpy = jest.spyOn(Game, "create").mockResolvedValue({ id: "game-uuid" } as Game);
+        scoreSpy = jest.spyOn(Game, "updateEncounterScore").mockResolvedValue(undefined);
+      });
+
+      it("refuses an impossible score, also for an encounter admin, before writing", async () => {
+        await expectRefused(
+          resolver.createGame({ ...newGame, ...sets, set1Team2: 20 }, encounterAdmin),
+          [{ reason: "set-score", set: 1 }]
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+        expect(tx.commit).not.toHaveBeenCalled();
+      });
+
+      it("refuses a winner that contradicts the sets", async () => {
+        await expectRefused(resolver.createGame({ ...newGame, ...sets, winner: 2 }, gameLeader), [
+          { reason: "winner-mismatch" },
+        ]);
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+
+      it("stores the winner the sets decide when none was sent", async () => {
+        await resolver.createGame({ ...newGame, ...sets }, gameLeader);
+
+        expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ winner: 1 }), {
+          transaction: tx,
+        });
+        expect(scoreSpy).toHaveBeenCalled();
+      });
+
+      it("accepts any score with a special winner code", async () => {
+        await resolver.createGame(
+          { ...newGame, set1Team1: 15, set1Team2: 10, winner: 12 },
+          gameLeader
+        );
+
+        expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ winner: 12 }), {
+          transaction: tx,
+        });
+      });
+    });
+
+    describe("updateGame", () => {
+      let game: Game;
+
+      beforeEach(() => {
+        game = { id: "game-uuid", playedAt: null, ...sets, winner: 1 } as unknown as Game;
+        game.update = jest.fn().mockResolvedValue(game);
+        jest.spyOn(Game, "findByPk").mockResolvedValue(game);
+      });
+
+      it("refuses a third set after two won sets, before writing", async () => {
+        await expectRefused(
+          resolver.updateGame({ ...gameUpdate, set3Team1: 21, set3Team2: 12 }, encounterAdmin),
+          [{ reason: "third-set-after-two-nil", set: 3 }]
+        );
+        expect(game.update).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+      });
+
+      it("checks the stored sets when only the winner is sent", async () => {
+        await expectRefused(
+          resolver.updateGame(
+            { linkId: "enc-uuid", gameId: "game-uuid", winner: 2 } as never,
+            gameLeader
+          ),
+          [{ reason: "winner-mismatch" }]
+        );
+        expect(game.update).not.toHaveBeenCalled();
+      });
+
+      it("stores the winner the new sets decide", async () => {
+        await resolver.updateGame(
+          { ...gameUpdate, set1Team1: 10, set1Team2: 21, set2Team1: 19, set2Team2: 21, winner: 0 },
+          gameLeader
+        );
+
+        expect(game.update).toHaveBeenCalledWith(expect.objectContaining({ winner: 2 }), {
+          transaction: tx,
+        });
+      });
+
+      it("skips the checks for a game that toernooi.nl marked as a retirement", async () => {
+        (game as { status?: string }).status = "RETIREMENT";
+
+        await resolver.updateGame(
+          { ...gameUpdate, set2Team1: 15, set2Team2: 10, winner: 1 },
+          gameLeader
+        );
+
+        expect(game.update).toHaveBeenCalledWith(expect.objectContaining({ winner: 1 }), {
+          transaction: tx,
+        });
+      });
     });
   });
 
