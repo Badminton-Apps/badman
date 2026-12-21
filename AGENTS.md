@@ -106,7 +106,7 @@ Each package is a compiled workspace library: `tsc` emits to `<pkg>/dist`, consu
 
 - `@badman/backend-database` — All Sequelize models + `DatabaseModule`, and `findLatestRankingPlaces` (`src/queries/`): the one lookup for "a player's ranking place on or before date X for ranking system Y". Use it instead of a `RankingPlace` include or raw query.
 - `@badman/backend-graphql` — All resolvers + `GrapqhlModule` + scalars + query utilities
-- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` markers and policy helpers, `@User()` decorator, `@AllowAnonymous()`, test helper `authorizationOutcome`
+- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` / `@Authenticated` markers and policy helpers, `@Login()` decorator, `Auth0UserinfoService`, `@User()` decorator, `@AllowAnonymous()`, test helper `authorizationOutcome`
 - `@badman/backend-queue` — Bull queue setup, queue name constants
 - `@badman/backend-translate` — `nestjs-i18n` module, i18n JSON files (assets ship inside the package's `dist`)
 - `@badman/backend-enrollment` — Enrollment validation rule engine
@@ -148,7 +148,7 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 `PermGuard` (global) validates JWT via Auth0 JWKS (RS256) and puts the linked player on the request (or the token payload when no player is linked); it only throws on _invalid_ tokens, and skips handlers marked `@AllowAnonymous()`. `PolicyGuard` (global, after `PermGuard`) then enforces the operation's marker from `@badman/backend-authorization` (Constitution Principle III, contract [`specs/041-s4-authorization-hygiene/contracts/authorization.md`](specs/041-s4-authorization-hygiene/contracts/authorization.md)):
 
-- `@Public()`: anyone. `@LoggedIn()`: a caller linked to a player. `@Authorize(a, b, …)`: a linked player for whom at least one policy passes. A method marker replaces a class marker. Never combine `@AllowAnonymous()` with `@LoggedIn`/`@Authorize` (no player is ever set; the declaration test fails).
+- `@Public()`: anyone. `@Authenticated()`: a valid login, linked to a player or not (only for the profile claim). `@LoggedIn()`: a caller linked to a player. `@Authorize(a, b, …)`: a linked player for whom at least one policy passes. A method marker replaces a class marker. Never combine `@AllowAnonymous()` with `@Authenticated`/`@LoggedIn`/`@Authorize` (no player is ever set; the declaration test fails).
 - Scope loaders derive the scope from the entity being changed, never from a scope field in the client's input; see the contract.
 - Policy helpers: `globalClaim(p)`, `clubClaim(p, scopeOf)` (`<clubId>_p`), `teamClaim(p, scopeOf)` (`<clubId>_p` for the team's club), `selfPlayer(scopeOf)`. Combine `globalClaim` with a scoped helper when a global claim should also pass. Rules beyond a claim are named policies next to their domain, with unit tests.
 - Anonymous → `UNAUTHENTICATED`; refused → `PERMISSION_DENIED` (with `extensions.policies`). Every mutation and REST route must carry a marker: [`apps/api/src/authorization-declarations/declarations.spec.ts`](apps/api/src/authorization-declarations/declarations.spec.ts) fails otherwise. Operations from before BAD-467 are on its allow-list until converted; never add new ones. Queries stay public without a marker unless they return non-public data.

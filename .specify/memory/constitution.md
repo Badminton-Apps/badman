@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 3.0.0 → 3.1.0
+Bump rationale: MINOR. Principle III gains a fourth marker, `@Authenticated()`
+  (a valid login without a linked player), used only to link a login to a
+  player profile (BAD-468, profile claim).
+Templates requiring updates: none (no template names the markers).
+
+Previous report
+---------------
 Version change: 2.0.0 → 3.0.0
 Bump rationale: MAJOR. Principle III is redefined: authorization moves from a
   check inside each resolver to a declared policy that a guard enforces
@@ -84,7 +92,9 @@ commit on success, and roll back on any thrown error.
 **Declared authorization**: every GraphQL mutation and every REST route MUST
 carry a marker from `@badman/backend-authorization`, on the method or its class
 (a method marker replaces the class marker; two on one holder fail at load): `@Authorize(...)`
-with one or more policies, `@Public()`, or `@LoggedIn()`. `PolicyGuard` enforces
+with one or more policies, `@Public()`, `@LoggedIn()`, or `@Authenticated()` (a
+valid login without a linked player; only for linking a login to a player).
+`PolicyGuard` enforces
 the marker before the handler runs: an anonymous caller gets `UNAUTHENTICATED`,
 a caller for whom no policy passes gets `PERMISSION_DENIED`. Rules beyond a
 claim live in named policies next to their domain, as pure functions with unit
@@ -244,4 +254,4 @@ it does, the author MUST cite the relevant principle. Violations MUST either
 be fixed before merge or justified in `Complexity Tracking` of the feature's
 implementation plan.
 
-**Version**: 3.0.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-09
+**Version**: 3.1.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-10

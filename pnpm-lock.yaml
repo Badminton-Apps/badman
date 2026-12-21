@@ -1193,6 +1193,9 @@ importers:
 
   packages/backend-health:
     dependencies:
+      '@badman/backend-authorization':
+        specifier: workspace:*
+        version: link:../backend-authorization
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -1393,6 +1396,9 @@ importers:
 
   packages/backend-ranking:
     dependencies:
+      '@badman/backend-authorization':
+        specifier: workspace:*
+        version: link:../backend-authorization
       '@badman/backend-database':
         specifier: workspace:*
         version: link:../backend-database
@@ -1495,6 +1501,9 @@ importers:
 
   packages/backend-twizzit:
     dependencies:
+      '@badman/backend-authorization':
+        specifier: workspace:*
+        version: link:../backend-authorization
       '@badman/backend-database':
         specifier: workspace:*
         version: link:../backend-database

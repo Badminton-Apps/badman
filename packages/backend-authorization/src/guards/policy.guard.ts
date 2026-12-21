@@ -9,6 +9,7 @@ import { Reflector } from "@nestjs/core";
 import { GqlContextType, GqlExecutionContext } from "@nestjs/graphql";
 import { POLICY_META_KEY, PolicyMeta } from "../decorators/authorize.decorator";
 import { PolicyContext, PolicyUser } from "../policies";
+import { loginSub } from "../utils/login-sub";
 
 /**
  * Request property holding the caches that scope loaders fill, one per
@@ -25,6 +26,7 @@ export const POLICY_CACHE_KEY = "badmanPolicyCache";
  * - No marker: passes, so existing operations keep their inline checks until
  *   they are converted (the declaration test lists them).
  * - `@Public`: passes.
+ * - `@Authenticated`: needs a valid login, linked to a player or not.
  * - `@LoggedIn`: needs a linked player.
  * - `@Authorize`: needs a linked player for whom one of the policies passes.
  *
@@ -46,6 +48,13 @@ export class PolicyGuard implements CanActivate {
     }
 
     const request = requestOf(context);
+    if (meta.kind === "authenticated") {
+      if (!loginSub(request["user"])) {
+        throw new UnauthorizedException("You need to log in for this");
+      }
+      return true;
+    }
+
     const user = linkedPlayer(request["user"]);
     if (!user) {
       throw new UnauthorizedException("You need to log in for this");

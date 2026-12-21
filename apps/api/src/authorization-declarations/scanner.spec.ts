@@ -3,7 +3,7 @@ import { scanSource } from "./scanner";
 const NEST = `
 import { Controller, Get, Head, Post, Sse } from "@nestjs/common";
 import { Mutation, Query, ResolveField, Resolver } from "@nestjs/graphql";
-import { AllowAnonymous, Authorize, LoggedIn, Public, globalClaim } from "@badman/backend-authorization";
+import { AllowAnonymous, Authenticated, Authorize, LoggedIn, Public, globalClaim } from "@badman/backend-authorization";
 `;
 
 describe("declaration scanner", () => {
@@ -94,6 +94,10 @@ describe("declaration scanner", () => {
         @LoggedIn()
         @Get("me")
         me() {}
+
+        @Authenticated()
+        @Post("claim")
+        claim() {}
       }
       `
     );
@@ -101,6 +105,7 @@ describe("declaration scanner", () => {
     expect(operations.map((o) => [o.key.split("#")[1], o.marker])).toEqual([
       ["HealthController.check", "Public"],
       ["HealthController.me", "LoggedIn"],
+      ["HealthController.claim", "Authenticated"],
     ]);
   });
 

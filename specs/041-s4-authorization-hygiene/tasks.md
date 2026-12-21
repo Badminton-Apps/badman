@@ -36,14 +36,14 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 3: Close unchecked writes and the profile claim flow (BAD-468, slice 2, US1)
 
-- [ ] T018 [US1] Per unchecked or login-only operation (internal list): resolver or controller test for anonymous, logged in without the claim, and with the claim; then add `@Authorize`/`@LoggedIn` and remove it from the allow-list
-- [ ] T019 [US1] Comment creation: the whole write in one transaction, policy per link type (test first)
-- [ ] T020 [US1] Migration: partial unique index on `Players.sub` (`WHERE sub IS NOT NULL`), concurrently; read-only duplicate count on the production copy first (5 duplicates were found in S2: resolve or exclude before the index)
-- [ ] T021 [US1] Model and migration for `ProfileClaimRequest` in DB/models/personal/profile-claim-request.model.ts (data-model.md)
-- [ ] T022 [US1] Test, then an Auth0 `/userinfo` client in BA/services/auth0-userinfo.service.ts (email, email_verified; timeout; no logging of the token)
-- [ ] T023 [US1] Tests, then `claimAccount` per contracts/graphql-changes.md (linked, pending, already linked, idempotent pending), plus `profileClaimRequests` and `decideProfileClaimRequest` in GQL/resolvers/player/
+- [x] T018 [US1] Per unchecked or login-only operation (internal list): resolver or controller test for anonymous, logged in without the claim, and with the claim; then add `@Authorize`/`@LoggedIn` and remove it from the allow-list
+- [x] T019 [US1] Comment creation: the whole write in one transaction, policy per link type (test first)
+- [x] T020 [US1] Migration: partial unique index on `Players.sub` (`WHERE sub IS NOT NULL`), concurrently; read-only duplicate count on the production copy first (5 duplicates were found in S2: resolve or exclude before the index)
+- [x] T021 [US1] Model and migration for `ProfileClaimRequest` in DB/models/personal/profile-claim-request.model.ts (data-model.md)
+- [x] T022 [US1] Test, then an Auth0 `/userinfo` client in BA/services/auth0-userinfo.service.ts (email, email_verified; timeout; no logging of the token)
+- [x] T023 [US1] Tests, then `claimAccount` per contracts/graphql-changes.md (linked, pending, already linked, idempotent pending), plus `profileClaimRequests` and `decideProfileClaimRequest` in GQL/resolvers/player/
 - [ ] T024 [US1] When BAD-395 is answered: role management policies per the answer, tests per mutation
-- [ ] T025 [US1] Frontend ticket: profile claim result and the approval screen
+- [x] T025 [US1] Frontend ticket: profile claim result and the approval screen (BAD-479)
 
 ## Phase 4: Scope-safe update inputs (BAD-469, slice 3, US2)
 

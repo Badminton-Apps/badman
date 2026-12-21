@@ -26,6 +26,7 @@ Seeded by migration with the six rows. Relations: has many `EventCompetition`, h
 | `sub` | string | Auth0 login that asks |
 | `playerId` | uuid, FK → Players (SET NULL) | Profile asked for |
 | `email` | string, nullable | Email Auth0 reported (for the approver) |
+| `emailVerified` | boolean, default false | Whether Auth0 verified that email (for the approver) |
 | `status` | enum `PENDING`, `APPROVED`, `REJECTED` | |
 | `decidedById` | uuid, FK → Players (SET NULL), nullable | |
 | `decidedAt` | date, nullable | |

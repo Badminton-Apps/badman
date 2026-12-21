@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
 import { AssemblyValidationData } from "../models";
@@ -65,5 +66,16 @@ describe("AssemblyController PDF rows (BAD-407)", () => {
     expect(row?.rankingLastPlace).toEqual({ single: 12, double: 12, mix: 12 });
     expect(row?.sum).toBe(24);
     expect(row?.highest).toBe(12);
+  });
+});
+
+describe("AssemblyController — declared authorization (BAD-468)", () => {
+  it("teamAssembly needs a logged-in player", async () => {
+    await expect(
+      authorizationOutcome(AssemblyController, "teamAssembly", { http: true })
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(AssemblyController, "teamAssembly", { http: true, user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 });
