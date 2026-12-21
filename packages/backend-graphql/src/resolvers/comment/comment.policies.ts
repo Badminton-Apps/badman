@@ -1,5 +1,7 @@
-import { Policy } from "@badman/backend-authorization";
-import { CommentNewInput, EncounterCompetition } from "@badman/backend-database";
+import { Policy, PolicyContext } from "@badman/backend-authorization";
+import { Comment, CommentNewInput, EncounterCompetition } from "@badman/backend-database";
+import { IsUUID } from "@badman/utils";
+import { loadOnce } from "../../utils";
 
 type CommentArgs = { data?: Partial<Pick<CommentNewInput, "linkType" | "linkId" | "clubId">> };
 
@@ -49,3 +51,17 @@ export const commentAuthor: Policy<CommentArgs> = {
     }
   },
 };
+
+/** The author of the comment in `args.data.id`, for `selfPlayer` (BAD-469). */
+export async function authorOfComment(
+  args: { data?: { id?: string } },
+  context: PolicyContext<unknown>
+) {
+  const id = args.data?.id;
+  if (!id || !IsUUID(id)) return undefined;
+  const comment = await loadOnce(context.loaded, `Comment:${id}`, async () => {
+    const found = await Comment.findByPk(id, { attributes: ["id", "playerId"] });
+    return found ? { playerId: found.playerId } : null;
+  });
+  return comment?.playerId;
+}

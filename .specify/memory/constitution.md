@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 3.1.0 → 3.2.0
+Bump rationale: MINOR. Principle I: new and changed update inputs list the
+  fields an update may change with `PickType`, so a new column is not writable by accident and
+  a record cannot be moved out of the scope that was checked (BAD-469).
+Templates requiring updates: none.
+
+Previous report
+---------------
 Version change: 3.0.0 → 3.1.0
 Bump rationale: MINOR. Principle III gains a fourth marker, `@Authenticated()`
   (a valid login without a linked player), used only to link a login to a
@@ -60,8 +68,12 @@ Deferred / TODO:
 Domain entities are defined exactly once, as Sequelize model classes that double
 as Apollo `@ObjectType` declarations. New persistent entities MUST be authored
 this way; separate hand-written GraphQL SDL or duplicate DTO classes are
-prohibited. Input types MUST be derived via `PartialType` / `OmitType` from the
-same model class. Models MUST be placed under the correct schema namespace
+prohibited. Input types MUST be derived via `PartialType` / `OmitType` /
+`PickType` from the same model class. New and changed update inputs MUST list
+the fields an update may change with `PickType`; a field that ties the record
+to a club, player or other scope is left out, or checked in the resolver when
+its value changes. Older update inputs move over when they are touched
+(docs/tech-debt.md). Models MUST be placed under the correct schema namespace
 (`public`, `event`, `ranking`, `security`, `system`, `personal`).
 
 **Rationale**: A single source of truth for entities eliminates drift between
@@ -254,4 +266,4 @@ it does, the author MUST cite the relevant principle. Violations MUST either
 be fixed before merge or justified in `Complexity Tracking` of the feature's
 implementation plan.
 
-**Version**: 3.1.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-10
+**Version**: 3.2.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-10

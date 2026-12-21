@@ -239,7 +239,7 @@ describe("GamesResolver — result rights", () => {
     let findGameSpy: jest.SpyInstance;
 
     beforeEach(() => {
-      game = { id: "game-uuid", playedAt: null, winner: 0 } as unknown as Game;
+      game = { id: "game-uuid", linkId: "enc-uuid", playedAt: null, winner: 0 } as unknown as Game;
       game.update = jest.fn().mockResolvedValue(game);
       findGameSpy = jest.spyOn(Game, "findByPk").mockResolvedValue(game);
     });
@@ -256,6 +256,17 @@ describe("GamesResolver — result rights", () => {
 
       await expectWindowClosed(resolver.updateGame(gameUpdate, gameLeader));
       expect(findGameSpy).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+    });
+
+    it("refuses a game of another encounter (BAD-469)", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounterStartedAgo(2));
+      (game as { linkId?: string }).linkId = "other-encounter";
+
+      await expect(resolver.updateGame(gameUpdate, gameLeader)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field: "gameId" },
+      });
+      expect(game.update).not.toHaveBeenCalled();
       expect(tx.rollback).toHaveBeenCalled();
     });
 
@@ -288,6 +299,7 @@ describe("GamesResolver — result rights", () => {
     beforeEach(() => {
       game = {
         id: "game-uuid",
+        linkId: "enc-uuid",
         playedAt: null,
         winner: 0,
         players: currentPlayers,
@@ -450,7 +462,13 @@ describe("GamesResolver — result rights", () => {
       let game: Game;
 
       beforeEach(() => {
-        game = { id: "game-uuid", playedAt: null, ...sets, winner: 1 } as unknown as Game;
+        game = {
+          id: "game-uuid",
+          linkId: "enc-uuid",
+          playedAt: null,
+          ...sets,
+          winner: 1,
+        } as unknown as Game;
         game.update = jest.fn().mockResolvedValue(game);
         jest.spyOn(Game, "findByPk").mockResolvedValue(game);
       });
@@ -520,7 +538,7 @@ describe("GamesResolver — result rights", () => {
     } as GameUpdateInput;
 
     beforeEach(() => {
-      game = { id: "game-uuid", playedAt: null, winner: 0 } as unknown as Game;
+      game = { id: "game-uuid", linkId: "enc-uuid", playedAt: null, winner: 0 } as unknown as Game;
       game.update = jest.fn().mockResolvedValue(game);
       game.changed = jest.fn() as unknown as Game["changed"];
       game.save = jest.fn().mockResolvedValue(game);

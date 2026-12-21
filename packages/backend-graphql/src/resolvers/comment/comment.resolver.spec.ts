@@ -275,4 +275,47 @@ describe("CommentResolver", () => {
       expect(playerLoader.load).toHaveBeenCalledTimes(8);
     });
   });
+
+  describe("updateComment (BAD-469)", () => {
+    const COMMENT = "11111111-2222-4333-8444-555555555555";
+
+    it("only the author may edit", async () => {
+      jest
+        .spyOn(Comment, "findByPk")
+        .mockResolvedValue({ id: COMMENT, playerId: "author" } as unknown as Comment);
+      const args = { data: { id: COMMENT, message: "edited" } };
+
+      await expect(
+        authorizationOutcome(CommentResolver, "updateComment", {
+          args,
+          user: testPlayer(["edit-any:club", "change-any:encounter"], "someone-else"),
+        })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(CommentResolver, "updateComment", {
+          args,
+          user: testPlayer([], "author"),
+        })
+      ).resolves.toBe("allowed");
+    });
+
+    it("writes only the message", async () => {
+      const comment = {
+        id: COMMENT,
+        playerId: "author",
+        update: jest.fn().mockResolvedValue(undefined),
+      } as unknown as Comment;
+      jest.spyOn(Comment, "findByPk").mockResolvedValue(comment);
+
+      await resolver.updateComment({
+        id: COMMENT,
+        message: "edited",
+        linkId: "elsewhere",
+        linkType: "competition",
+        clubId: "other-club",
+      } as never);
+
+      expect(comment.update).toHaveBeenCalledWith({ message: "edited" }, expect.anything());
+    });
+  });
 });

@@ -1,4 +1,11 @@
-import { LoggedIn, User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  LoggedIn,
+  PolicyContext,
+  selfPlayer,
+  User,
+} from "@badman/backend-authorization";
+import { IsUUID } from "@badman/utils";
 import {
   Club,
   EncounterCompetition,
@@ -12,7 +19,7 @@ import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs } from "../../utils";
+import { ListArgs, loadOnce } from "../../utils";
 
 @Resolver(() => Notification)
 export class NotificationResolver {
@@ -88,6 +95,8 @@ export class NotificationResolver {
     return count;
   }
 
+  /** The recipient marks a notification as read or unread (BAD-469). */
+  @Authorize(selfPlayer(recipientOfNotification))
   @Mutation(() => Notification)
   async updateNotification(
     @Args("data") updateNotificationData: NotificationUpdateInput,
@@ -101,18 +110,13 @@ export class NotificationResolver {
         throw new NotFoundException(`${Notification.name}: ${updateNotificationData.id}`);
       }
 
-      if (dbNotification.sendToId !== user.id) {
-        throw new UnauthorizedException();
-      }
-
       this.logger.log(
         `[updateNotification] notificationId=${dbNotification.id} type=${dbNotification.type} linkType=${dbNotification.linkType} linkId=${dbNotification.linkId} userId=${user.id}`
       );
 
-      await dbNotification.update(
-        { ...dbNotification.toJSON(), ...updateNotificationData },
-        { transaction }
-      );
+      if (updateNotificationData.read != null) {
+        await dbNotification.update({ read: updateNotificationData.read }, { transaction });
+      }
 
       // await dbNotification.update(notification, { transaction });
       await transaction.commit();
@@ -123,4 +127,18 @@ export class NotificationResolver {
       throw e;
     }
   }
+}
+
+/** The recipient of the notification in `args.data.id`, for `selfPlayer` (BAD-469). */
+async function recipientOfNotification(
+  args: { data?: { id?: string } },
+  context: PolicyContext<unknown>
+) {
+  const id = args.data?.id;
+  if (!id || !IsUUID(id)) return undefined;
+  const notification = await loadOnce(context.loaded, `Notification:${id}`, async () => {
+    const found = await Notification.findByPk(id, { attributes: ["id", "sendToId"] });
+    return found ? { sendToId: found.sendToId } : null;
+  });
+  return notification?.sendToId;
 }

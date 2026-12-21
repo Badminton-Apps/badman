@@ -11,7 +11,9 @@ import {
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs } from "../../utils";
+import { IsUUID } from "@badman/utils";
+import { GraphQLError } from "graphql";
+import { ErrorCode, ListArgs } from "../../utils";
 
 @Resolver(() => Availability)
 export class AvailabilitysResolver {
@@ -110,6 +112,20 @@ export class AvailabilitysResolver {
         ]))
       ) {
         throw new UnauthorizedException(`You do not have permission to change the availiblies`);
+      }
+
+      // An availability may move to another location of the same club only (BAD-469).
+      const locationId = updateAvailibilityData.locationId;
+      if (locationId !== undefined && locationId !== dbAvailability.locationId) {
+        const location =
+          locationId && IsUUID(locationId)
+            ? await Location.findByPk(locationId, { attributes: ["id", "clubId"], transaction })
+            : null;
+        if (!location || location.clubId !== dbAvailability.location?.clubId) {
+          throw new GraphQLError("The location must belong to the same club", {
+            extensions: { code: ErrorCode.BAD_USER_INPUT, field: "locationId" },
+          });
+        }
       }
 
       // make sure end dates are filled in
