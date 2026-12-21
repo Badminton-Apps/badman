@@ -994,12 +994,13 @@ describe("EncounterChangeService returns the rule warnings (BAD-463)", () => {
 });
 
 describe("EncounterChangeService.hallCapacity (BAD-464)", () => {
+  const ENCOUNTER = "4c0d7f62-1f0b-4b8e-9d1c-5a2e7b3f9c11";
   let service: EncounterChangeService;
   let hallCapacity: jest.Mock;
   const from = at("2026-11-01T00:00:00.000Z");
   const to = at("2026-12-31T23:00:00.000Z");
   const encounter = {
-    id: "encounter-1",
+    id: ENCOUNTER,
     date: at("2026-11-14T19:00:00.000Z"),
     locationId: "shared-hall",
     home: { clubId: "club-home" },
@@ -1027,7 +1028,7 @@ describe("EncounterChangeService.hallCapacity (BAD-464)", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("reads the home club's halls and the encounter's own hall for the event's season", async () => {
-    const result = await service.hallCapacity({ encounterId: "encounter-1", from, to });
+    const result = await service.hallCapacity({ encounterId: ENCOUNTER, from, to });
 
     expect(Location.findAll).toHaveBeenCalledWith(
       expect.objectContaining({ where: { clubId: "club-home" } })
@@ -1043,22 +1044,49 @@ describe("EncounterChangeService.hallCapacity (BAD-464)", () => {
 
   it("refuses an unknown encounter", async () => {
     jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
-    await expect(service.hallCapacity({ encounterId: "x", from, to })).rejects.toMatchObject({
+    await expect(service.hallCapacity({ encounterId: ENCOUNTER, from, to })).rejects.toMatchObject({
       extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
     });
   });
 
-  it("refuses a range that ends before it starts or is longer than a year", async () => {
+  it("refuses a range that ends before it starts", async () => {
     await expect(
-      service.hallCapacity({ encounterId: "encounter-1", from: to, to: from })
+      service.hallCapacity({ encounterId: ENCOUNTER, from: to, to: from })
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    expect(hallCapacity).not.toHaveBeenCalled();
+  });
+
+  it("refuses an encounter id that is not a UUID before reading anything", async () => {
     await expect(
-      service.hallCapacity({
-        encounterId: "encounter-1",
-        from,
-        to: at("2027-11-03T00:00:00.000Z"),
+      service.hallCapacity({ encounterId: "not-a-uuid", from, to })
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    expect(EncounterCompetition.findByPk).not.toHaveBeenCalled();
+  });
+
+  it("only reads the dates of the competition season, which propose accepts", async () => {
+    // Season 2026 runs from 1 September 2026 to 30 April 2027, Brussels days.
+    await service.hallCapacity({
+      encounterId: ENCOUNTER,
+      from: at("2026-08-01T00:00:00.000Z"),
+      to: at("2027-06-30T00:00:00.000Z"),
+    });
+
+    expect(hallCapacity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: at("2026-08-31T22:00:00.000Z"),
+        to: at("2027-04-30T21:59:59.999Z"),
       })
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    );
+  });
+
+  it("returns nothing for a range outside the competition season", async () => {
+    const result = await service.hallCapacity({
+      encounterId: ENCOUNTER,
+      from: at("2027-05-01T00:00:00.000Z"),
+      to: at("2027-06-30T00:00:00.000Z"),
+    });
+
+    expect(result).toEqual([]);
     expect(hallCapacity).not.toHaveBeenCalled();
   });
 });

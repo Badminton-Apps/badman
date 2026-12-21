@@ -13,6 +13,7 @@ import {
 } from "@badman/backend-database";
 import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
+import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { LevelType, SubEventTypeEnum } from "@badman/utils";
 import { EncounterValidationService } from "./encounter.service";
@@ -289,11 +290,19 @@ describe("EncounterValidationService.hallCapacity (BAD-464)", () => {
 
   it("agrees with the full-hall check: no free place means a move there is refused", async () => {
     jest.spyOn(Location, "findAll").mockResolvedValue([hall([saturday])]);
-    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue(encountersAt(nov28, nov28));
+    const read = jest
+      .spyOn(EncounterCompetition, "findAll")
+      .mockResolvedValue(encountersAt(nov28, nov28));
 
     const [result] = await service.hallCapacity(range);
     expect(result.slots[0].free).toBe(0);
     expect(result.slots[1].free).toBe(2);
+    // The mocked encounters are the ones the query asks for: these halls, this range.
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { locationId: ["location-1"], date: { [Op.between]: [nov28, dec5] } },
+      })
+    );
 
     // The full-hall check counts the other encounters in the slot itself.
     jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue(encountersAt(nov28, nov28));
