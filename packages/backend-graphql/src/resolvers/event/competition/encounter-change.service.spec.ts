@@ -5,6 +5,7 @@ import {
   EncounterChangeDate,
   EncounterCompetition,
   EventCompetition,
+  Location,
   Logging,
   Player,
 } from "@badman/backend-database";
@@ -989,6 +990,104 @@ describe("EncounterChangeService returns the rule warnings (BAD-463)", () => {
 
     expect(tx.commit).toHaveBeenCalled();
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("EncounterChangeService.hallCapacity (BAD-464)", () => {
+  const ENCOUNTER = "4c0d7f62-1f0b-4b8e-9d1c-5a2e7b3f9c11";
+  let service: EncounterChangeService;
+  let hallCapacity: jest.Mock;
+  const from = at("2026-11-01T00:00:00.000Z");
+  const to = at("2026-12-31T23:00:00.000Z");
+  const encounter = {
+    id: ENCOUNTER,
+    date: at("2026-11-14T19:00:00.000Z"),
+    locationId: "shared-hall",
+    home: { clubId: "club-home" },
+    getDrawCompetition: jest.fn().mockResolvedValue({ subEventCompetition: { eventId: "e" } }),
+  };
+
+  beforeEach(() => {
+    hallCapacity = jest.fn().mockResolvedValue([{ locationId: "hall-1", slots: [] }]);
+    service = new EncounterChangeService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { hallCapacity } as never
+    );
+    jest
+      .spyOn(EncounterCompetition, "findByPk")
+      .mockResolvedValue(encounter as unknown as EncounterCompetition);
+    jest
+      .spyOn(EventCompetition, "findByPk")
+      .mockResolvedValue({ season: 2026 } as EventCompetition);
+    jest
+      .spyOn(Location, "findAll")
+      .mockResolvedValue([{ id: "hall-1" }, { id: "hall-2" }] as Location[]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("reads the home club's halls and the encounter's own hall for the event's season", async () => {
+    const result = await service.hallCapacity({ encounterId: ENCOUNTER, from, to });
+
+    expect(Location.findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: "club-home" } })
+    );
+    expect(hallCapacity).toHaveBeenCalledWith({
+      locationIds: ["shared-hall", "hall-1", "hall-2"],
+      season: 2026,
+      from,
+      to,
+    });
+    expect(result).toEqual([{ locationId: "hall-1", slots: [] }]);
+  });
+
+  it("refuses an unknown encounter", async () => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+    await expect(service.hallCapacity({ encounterId: ENCOUNTER, from, to })).rejects.toMatchObject({
+      extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
+    });
+  });
+
+  it("refuses a range that ends before it starts", async () => {
+    await expect(
+      service.hallCapacity({ encounterId: ENCOUNTER, from: to, to: from })
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    expect(hallCapacity).not.toHaveBeenCalled();
+  });
+
+  it("refuses an encounter id that is not a UUID before reading anything", async () => {
+    await expect(
+      service.hallCapacity({ encounterId: "not-a-uuid", from, to })
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    expect(EncounterCompetition.findByPk).not.toHaveBeenCalled();
+  });
+
+  it("only reads the dates of the competition season, which propose accepts", async () => {
+    // Season 2026 runs from 1 September 2026 to 30 April 2027, Brussels days.
+    await service.hallCapacity({
+      encounterId: ENCOUNTER,
+      from: at("2026-08-01T00:00:00.000Z"),
+      to: at("2027-06-30T00:00:00.000Z"),
+    });
+
+    expect(hallCapacity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: at("2026-08-31T22:00:00.000Z"),
+        to: at("2027-04-30T21:59:59.999Z"),
+      })
+    );
+  });
+
+  it("returns nothing for a range outside the competition season", async () => {
+    const result = await service.hallCapacity({
+      encounterId: ENCOUNTER,
+      from: at("2027-05-01T00:00:00.000Z"),
+      to: at("2027-06-30T00:00:00.000Z"),
+    });
+
+    expect(result).toEqual([]);
+    expect(hallCapacity).not.toHaveBeenCalled();
   });
 });
 

@@ -5,6 +5,7 @@
 
 - `packages/backend-graphql/src/resolvers/event/competition/encounter-change.resolver.ts`
 - `packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts`
+- `packages/backend-competition/change-encounter/src/models/hall-capacity.model.ts`
 
 ---
 
@@ -113,6 +114,38 @@ type FinalizeEncounterChangeResult {
   warnings: [EncounterValidationError!]!
 }
 
+# Free places per time slot of a hall (BAD-464).
+type HallCapacitySlot {
+  date: DateTime! # start of the slot
+  startTime: String! # Brussels, HH:mm
+  endTime: String # Brussels, HH:mm
+  courts: Int
+  capacity: Int # floor(courts / 2); null: no limit is checked
+  planned: Int!
+  free: Int # max(capacity - planned, 0); null when capacity is null
+}
+
+type HallCapacity {
+  locationId: ID!
+  locationName: String
+  slots: [HallCapacitySlot!]!
+}
+
+# --- Queries ---
+
+extend type Query {
+  """
+  The free places per time slot and date in the halls the encounter can move
+  to: the home club's halls and the encounter's own hall. For both clubs of
+  the encounter (change:encounter) and change-any:encounter.
+  """
+  encounterHallCapacity(
+    encounterId: ID!
+    from: DateTime!
+    to: DateTime!
+  ): [HallCapacity!]!
+}
+
 # --- Mutations ---
 
 extend type Mutation {
@@ -212,6 +245,17 @@ Frontend must drop reads of `accepted`/`selected` and adopt `status`/`lastAction
 
 **Badminton Vlaanderen's direct move** (`adminChangeEncounterDate`, needs `change-any:encounter`) does not check the moving window and sends no notification: Badminton Vlaanderen contacts the clubs itself (S5-V18, BAD-423).
 
+## `encounterHallCapacity` Behavior
+
+Clients show per time slot how many more encounters fit before a club proposes a date (BAD-464, BAD-498).
+
+1. Who may read it: `change:encounter` for the home or the away club of the encounter, or `change-any:encounter`; the same callers that may propose a date. Anonymous → `UNAUTHENTICATED`, others → `PERMISSION_DENIED`.
+2. An `encounterId` that is not a UUID, or `to` before `from` → `BAD_USER_INPUT`. An unknown encounter → `ENCOUNTER_NOT_FOUND`.
+3. The halls are the home club's halls plus the encounter's own hall, with their availability of the event's season. Halls without an availability for that season are left out. The range is limited to the days of the competition season (1 September – 30 April, Brussels days), the dates propose accepts; a range outside it gives an empty list.
+4. One entry per date and time slot the club entered, with the start between `from` and `to`, sorted by date. The slot lookup and the counting are the full-hall check's (`LocationRule`): Brussels weekday and start time, a date on a hall closure (an availability exception) has no slot and is left out, a slot holds floor(courts / 2) encounters, and every encounter with that hall at exactly that start counts. Pending proposals do not count, as in the check.
+5. `capacity` and `free` are `null` for a slot without a number of courts, and for every slot when `LocationRule` is switched off in the rules table: then no limit is checked when a date is proposed either. `free` is never below 0.
+6. The halls and the encounters are read once for the whole range.
+
 ## `changeStatus` Derivation
 
 ```
@@ -244,6 +288,8 @@ All errors use `GraphQLError` with `extensions.code` from `packages/backend-grap
 | `INVALID_STATE`      | triage, finalize | Endorsing/rejecting a date not in a valid source status; finalizing a date row without a date |
 | `DATE_NOT_ENDORSED`  | finalize         | Date is `PENDING` — not yet endorsed by away team                |
 | `VALIDATION_FAILED`  | all              | A rule error on a date: in the past (`all.competition.change-encounter.errors.past-date`), a blocked date (`exception-day`), no time slot in the hall (`location-no-timeslot`), a full slot in the hall (`location-not-free`, params `locationName`, `availableCourts`, `requiredCourts`, `conflictingEncounters`, `timeSlot`, `dayOfWeek`, `date`). `extensions.errors` lists the failed rules (`message`, `params`); the message is the first one |
+| `BAD_USER_INPUT`     | encounterHallCapacity | `encounterId` is not a UUID, or `to` before `from` |
+| `ENCOUNTER_NOT_FOUND` | encounterHallCapacity | The encounter does not exist |
 | `INTERNAL_ERROR`     | all              | Unexpected error; internal details must not leak                 |
 
 ---

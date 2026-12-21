@@ -3,17 +3,22 @@ import { ValidationService } from "@badman/backend-validation";
 import { encounterSeason, seasonHalf } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { Op, Transaction } from "sequelize";
+import moment from "moment-timezone";
 import {
   EncounterValidationOutput,
   EncounterValidationData,
   EncounterValidationError,
+  HallCapacity,
+  HallCapacitySlot,
 } from "../../models";
 import {
   DatePeriodRule,
   ExceptionRule,
+  findHallTimeSlot,
   LocationRule,
   LocationRuleParams,
   SemesterRule,
+  slotCapacity,
   StartHourRule,
   TeamClubRule,
 } from "./rules";
@@ -185,12 +190,7 @@ export class EncounterValidationService extends ValidationService<
     transaction?: Transaction
   ): Promise<EncounterValidationError<LocationRuleParams>[]> {
     // Switching the hall rule off in the rules table also switches off this check.
-    const rule = await Rule.findOne({
-      attributes: ["activated"],
-      where: { group: this.group, name: LocationRule.name },
-      transaction,
-    });
-    if (rule && !rule.activated) {
+    if (!(await this._hallRuleActive(transaction))) {
       return [];
     }
 
@@ -213,6 +213,75 @@ export class EncounterValidationService extends ValidationService<
     return err.filter(
       (e) => e.message === "all.competition.change-encounter.errors.location-not-free"
     );
+  }
+
+  /**
+   * The free places per time slot of the halls, for every date in the range
+   * (BAD-464). Counts the way the full-hall check does: the same slot lookup
+   * (closures included), floor(courts / 2) encounters per slot, every
+   * encounter at that hall at exactly that date and time. With the hall rule
+   * switched off, or for a slot without a number of courts, the capacity is
+   * `null`: no limit is checked. Reads the halls and the encounters once for
+   * the whole range.
+   */
+  async hallCapacity(args: {
+    locationIds: string[];
+    season: number;
+    from: Date;
+    to: Date;
+  }): Promise<HallCapacity[]> {
+    const { locationIds, season, from, to } = args;
+    if (locationIds.length === 0) {
+      return [];
+    }
+
+    const checked = await this._hallRuleActive();
+    const locations = await Location.findAll({
+      attributes: ["id", "name"],
+      where: { id: locationIds },
+      include: [{ association: "availabilities", where: { season } }],
+    });
+    const encounters = await EncounterCompetition.findAll({
+      attributes: ["id", "date", "locationId"],
+      where: { locationId: locationIds, date: { [Op.between]: [from, to] } },
+    });
+
+    const planned = new Map<string, number>();
+    for (const encounter of encounters) {
+      if (!encounter.date || !encounter.locationId) continue;
+      const key = `${encounter.locationId}|${new Date(encounter.date).getTime()}`;
+      planned.set(key, (planned.get(key) ?? 0) + 1);
+    }
+
+    return locations.map((location) => {
+      const slots: HallCapacitySlot[] = [];
+      for (const date of slotStarts(location, from, to)) {
+        const { slot, time } = findHallTimeSlot(date, location);
+        if (!slot) continue;
+        const capacity = checked ? slotCapacity(slot) : null;
+        const count = planned.get(`${location.id}|${date.getTime()}`) ?? 0;
+        slots.push({
+          date,
+          startTime: time,
+          endTime: slot.endTime,
+          courts: slot.courts,
+          capacity,
+          planned: count,
+          free: capacity === null ? null : Math.max(capacity - count, 0),
+        });
+      }
+      return { locationId: location.id, locationName: location.name, slots };
+    });
+  }
+
+  /** The hall rule counts unless it is switched off in the rules table. */
+  private async _hallRuleActive(transaction?: Transaction) {
+    const rule = await Rule.findOne({
+      attributes: ["activated"],
+      where: { group: this.group, name: LocationRule.name },
+      transaction,
+    });
+    return !rule || rule.activated;
   }
 
   /**
@@ -240,4 +309,34 @@ export class EncounterValidationService extends ValidationService<
       validators: data.validators,
     } as EncounterValidationOutput;
   }
+}
+
+/**
+ * Every start of a time slot the hall's availabilities enter between `from`
+ * and `to`, on the Brussels clock, sorted and without duplicates. Which slot
+ * applies at each start is left to `findHallTimeSlot`.
+ */
+function slotStarts(location: Location, from: Date, to: Date): Date[] {
+  const starts = new Map<number, Date>();
+  const lastDay = moment(to).tz("Europe/Brussels").startOf("day");
+  for (
+    let day = moment(from).tz("Europe/Brussels").startOf("day");
+    !day.isAfter(lastDay);
+    day = day.clone().add(1, "day")
+  ) {
+    const weekday = day.clone().locale("en").format("dddd").toLowerCase();
+    for (const availability of location.availabilities ?? []) {
+      for (const entry of availability.days ?? []) {
+        if (entry.day !== weekday || !entry.startTime) continue;
+        const start = moment.tz(
+          `${day.format("YYYY-MM-DD")} ${entry.startTime}`,
+          "YYYY-MM-DD HH:mm",
+          "Europe/Brussels"
+        );
+        if (!start.isValid() || start.isBefore(from) || start.isAfter(to)) continue;
+        starts.set(start.valueOf(), start.toDate());
+      }
+    }
+  }
+  return [...starts.keys()].sort((a, b) => a - b).map((key) => starts.get(key)!);
 }
