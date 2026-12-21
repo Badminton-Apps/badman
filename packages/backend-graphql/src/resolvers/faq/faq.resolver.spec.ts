@@ -2,6 +2,7 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Faq, Player } from "@badman/backend-database";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { FaqResolver } from "./faq.resolver";
 
 describe("FaqResolver", () => {
@@ -50,6 +51,22 @@ describe("FaqResolver", () => {
       const list = [{ id: "f1" }, { id: "f2" }] as unknown as Faq[];
       jest.spyOn(Faq, "findAll").mockResolvedValue(list);
       expect(await resolver.faqs({} as any)).toEqual(list);
+    });
+  });
+
+  describe("authorization (declared policies)", () => {
+    it.each([
+      ["createFaq", "add:faq"],
+      ["updateFaq", "edit:faq"],
+      ["deleteFaq", "edit:faq"],
+    ] as const)("%s needs %s", async (method, permission) => {
+      await expect(authorizationOutcome(FaqResolver, method, {})).resolves.toBe("UNAUTHENTICATED");
+      await expect(
+        authorizationOutcome(FaqResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(FaqResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
     });
   });
 

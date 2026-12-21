@@ -2,7 +2,7 @@ import { Logger, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_FILTER } from "@nestjs/core";
 import { SentryModule } from "@sentry/nestjs/setup";
-import { PrematureCloseFilter } from "./filters/premature-close.filter";
+import { ApiExceptionFilter } from "./filters/api-exception.filter";
 import { AppController } from "./controllers";
 import { CpController } from "./controllers/cp.controller";
 import { ExportController } from "./controllers/export.controller";
@@ -107,7 +107,7 @@ const envFilePath = join(projectRoot, envFileName);
     LocationsService,
     EnrollmentService,
     AvgLevelService,
-    { provide: APP_FILTER, useClass: PrematureCloseFilter },
+    { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],
 })
 export class AppModule {

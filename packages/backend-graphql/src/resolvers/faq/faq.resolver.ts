@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, User } from "@badman/backend-authorization";
 import { Faq, FaqNewInput, FaqUpdateInput, Player } from "@badman/backend-database";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
@@ -21,6 +21,9 @@ export class FaqResolver {
     return Faq.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  // Pilot of the policy framework (BAD-467): the guard checks this before the
+  // resolver runs; the inline check goes when every check is converted (BAD-474).
+  @Authorize(globalClaim("add:faq"))
   @Mutation(() => Faq)
   async createFaq(@User() user: Player, @Args("data") data: FaqNewInput) {
     if (!(await user.hasAnyPermission(["add:faq"]))) {
@@ -47,6 +50,7 @@ export class FaqResolver {
     }
   }
 
+  @Authorize(globalClaim("edit:faq"))
   @Mutation(() => Faq)
   async updateFaq(@User() user: Player, @Args("data") data: FaqUpdateInput) {
     if (!(await user.hasAnyPermission([`edit:faq`]))) {
@@ -76,6 +80,7 @@ export class FaqResolver {
     }
   }
 
+  @Authorize(globalClaim("edit:faq"))
   @Mutation(() => Boolean)
   async deleteFaq(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     if (!(await user.hasAnyPermission([`edit:faq`]))) {

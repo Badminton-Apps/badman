@@ -2,6 +2,8 @@
 
 <!--
 Versions (newest first):
+- v1.16 — 2026-12-21 — Add "Authorization: transition to declared policies"
+  from S4 slice 1 (BAD-467).
 - v1.15 — 2026-12-21 — Add "Event: per-competition moving deadlines no longer
   read" (BAD-423).
 - v1.14 — 2026-12-09 — Add "Club membership checks warn instead of block"
@@ -71,6 +73,7 @@ Versions (newest first):
 | [Database: indexes of the 2026 index migrations not declared on the models](#database-indexes-of-the-2026-index-migrations-not-declared-on-the-models) | Backend | `database/migrations/20260521000000-add_ranking_place_lookup_index.js`, `database/migrations/20260612000000-add_player_encounter_lookup_indexes.js` | ~1 hour | a test depends on one of these indexes, or the next change to these models | open |
 | [Event: `usedRankingUnit` / `usedRankingAmount` columns still in the database](#event-usedrankingunit--usedrankingamount-columns-still-in-the-database) | Backend | `event."EventCompetitions"`, `event."EventTournaments"` | ~1 hour (BAD-450) | the release after BAD-449 is in production | open |
 | [Event: per-competition moving deadlines no longer read](#event-per-competition-moving-deadlines-no-longer-read) | Backend | `EventCompetition.changeOpenDate`, `changeCloseDatePeriod1/2`, `changeCloseRequestDatePeriod1/2` | ~1 hour | the frontend no longer reads the fields | open |
+| [Authorization: transition to declared policies](#authorization-transition-to-declared-policies) | Backend | `apps/api/src/authorization-declarations/allow-list.ts`, `packages/backend-graphql/src/grapqhl.module.ts` | S4 slices 2–11 | BAD-474 empties the allow-list; BAD-477 classifies the plain errors | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -209,6 +212,13 @@ Versions (newest first):
 - **Why we shipped it**: the current frontend still reads the fields; removing them from the API would break it.
 - **Fix**: once the frontend no longer reads them, remove the fields from the model and the API, then drop the columns in a later release (migrations run before the new code is deployed).
 - **Status**: open. **Owner**: unowned.
+### Authorization: transition to declared policies
+
+- **Where**: [allow-list.ts](../apps/api/src/authorization-declarations/allow-list.ts) (operations without a marker), the pilots in [faq.resolver.ts](../packages/backend-graphql/src/resolvers/faq/faq.resolver.ts) and [export.controller.ts](../apps/api/src/app/controllers/export.controller.ts), and `hideInternalMessages: false` in [grapqhl.module.ts](../packages/backend-graphql/src/grapqhl.module.ts).
+- **What**: operations from before declared authorization have no marker and keep their inline checks; `PolicyGuard` lets them through, so the declaration test is the only gate for them. The pilots check twice (marker and inline). Messages of unclassified GraphQL errors still reach clients.
+- **Why we shipped it**: converting every operation at once would be one unreviewable change; S4 converts them per slice (spec 041). The frontend still shows some messages of plain errors.
+- **Fix**: BAD-474 converts the remaining checks, empties the allow-list, makes a missing marker refuse at runtime and adds a runtime check that every route and mutation has a marker. BAD-477 classifies the plain errors and turns on `hideInternalMessages`.
+- **Status**: open. **Owner**: S4 (BAD-361).
 
 ## Frontend
 

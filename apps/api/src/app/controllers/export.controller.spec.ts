@@ -7,6 +7,7 @@ import { LocationsService } from "../services/export/locations.service";
 import { TeamsService } from "../services/export/teams.service";
 import { AvgLevelService } from "../services/export/avg-level.service";
 import { Player } from "@badman/backend-database";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { toCSV, toXlsx } from "@badman/backend-utils";
 
 jest.mock("@badman/backend-utils", () => ({
@@ -153,6 +154,21 @@ describe("ExportController", () => {
   });
 
   describe("GET /export/teams — auth", () => {
+    it("declares the export-teams:competition policy", async () => {
+      await expect(
+        authorizationOutcome(ExportController, "getTeams", { http: true })
+      ).resolves.toBe("UNAUTHENTICATED");
+      await expect(
+        authorizationOutcome(ExportController, "getTeams", { http: true, user: testPlayer([]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(ExportController, "getTeams", {
+          http: true,
+          user: testPlayer(["export-teams:competition"]),
+        })
+      ).resolves.toBe("allowed");
+    });
+
     it("throws UnauthorizedException when user has no id", async () => {
       const res = mockRes();
 

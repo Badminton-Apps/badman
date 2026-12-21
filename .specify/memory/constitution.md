@@ -1,46 +1,42 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.1.0 → 2.0.0
-Bump rationale: MAJOR. Two backward-incompatible governance changes, both
-  companions to feature 036-nx-to-turborepo and merged with it:
-  (1) Stack swap of a load-bearing item — "Monorepo: Nx" → "Monorepo:
-      Turborepo + pnpm workspaces" — which the prior versioning policy
-      explicitly classifies as MAJOR.
-  (2) Redefinition of Principle V (Legacy Frontend Boundary): the legacy
-      Angular frontend is REMOVED from the repository rather than retained
-      as reference.
+Version change: 2.0.0 → 3.0.0
+Bump rationale: MAJOR. Principle III is redefined: authorization moves from a
+  check inside each resolver to a declared policy that a guard enforces
+  (feature 041-s4-authorization-hygiene, BAD-467). Principle IV and the Auth
+  stack constraint change with it.
 
 Modified principles:
-  - V. Legacy Frontend Boundary → V. Frontend Lives in a Separate Repository
-       (redefined: legacy Angular deleted; no frontend code in this repo)
+  - III. Transactional Mutations → III. Transactional Mutations with Declared
+       Authorization (every mutation and REST route declares `@Authorize`,
+       `@Public` or `@LoggedIn`; the declaration test enforces it)
+  - IV. Resolver Test Discipline (the refused-caller case asserts
+       `PERMISSION_DENIED`, the anonymous case `UNAUTHENTICATED`; named
+       policies get unit tests)
 
 Added principles: (none)
 Added sections: (none)
 Removed sections: (none)
 
 Changed constraints / workflow:
-  - Technology Stack: Monorepo Nx → Turborepo + pnpm; libs now under
-    packages/ (still imported as @badman/<name>); Tests invoked via
-    `turbo run test` / per-package jest; package manager is pnpm; release is
-    single repo-wide, commit-driven.
-  - Development Workflow: default dev + affected-check commands moved from
-    `nx ...` to `turbo run ...`.
-  - Path references libs/backend/* and libs/utils/* updated to packages/*
-    to match the post-migration layout.
+  - Technology Stack, Auth: `PolicyGuard` enforces the declared markers after
+    `PermGuard`; writes are deny by default; errors carry registry codes.
+  - Code review gate (c): mutations are transactional and declare their
+    authorization.
 
 Templates requiring updates:
-  - ✅ .specify/templates/plan-template.md — Constitution Check gate
-       references principles by name; names I–IV unchanged, V redefined (not
-       renamed in a gate-breaking way). Aligned.
+  - ✅ .specify/templates/plan-template.md — gate references principles by
+       number and name; III renamed in a compatible way. Aligned.
   - ✅ .specify/templates/spec-template.md — principle-agnostic; no edits.
   - ✅ .specify/templates/tasks-template.md — principle-agnostic; no edits.
-  - ✅ .specify/templates/commands/ — no command files present.
-  - ⚠ AGENTS.md (and CLAUDE.md symlink) — PENDING: the Nx→Turborepo command
-       surface, build/test instructions, and legacy-frontend sections must be
-       rewritten as part of feature 036 implementation (spec FR-016). Governance
-       requires AGENTS.md and this file stay consistent within the same PR; the
-       036 cutover PR carries both.
+  - ✅ AGENTS.md (CLAUDE.md symlink) — Auth Flow, Resolver Pattern and
+       Resolver test convention updated in the same PR.
+
+Transition:
+  - Operations from before 3.0.0 without a marker are listed in
+    `apps/api/src/authorization-declarations/allow-list.ts` and keep their
+    inline checks until converted (BAD-468 to BAD-474). The list only shrinks.
 
 Deferred / TODO:
   - TODO(RATIFICATION_DATE): Original adoption date unknown. Placeholder
@@ -80,11 +76,22 @@ MUST copy the i18n assets into its bundle (asset configuration in the app's
 **Rationale**: Three-locale parity is a release-blocker; manual edits silently
 desync locales and corrupt generated types.
 
-### III. Transactional Mutations
+### III. Transactional Mutations with Declared Authorization
 
 Every GraphQL mutation that performs writes MUST acquire a Sequelize transaction,
-commit on success, and roll back on any thrown error. Authorization MUST be
-checked inside the resolver via `user.hasAnyPermission([...])` before any write.
+commit on success, and roll back on any thrown error.
+
+**Declared authorization**: every GraphQL mutation and every REST route MUST
+carry a marker from `@badman/backend-authorization`, on the method or its class
+(a method marker replaces the class marker; two on one holder fail at load): `@Authorize(...)`
+with one or more policies, `@Public()`, or `@LoggedIn()`. `PolicyGuard` enforces
+the marker before the handler runs: an anonymous caller gets `UNAUTHENTICATED`,
+a caller for whom no policy passes gets `PERMISSION_DENIED`. Rules beyond a
+claim live in named policies next to their domain, as pure functions with unit
+tests. The declaration test (`apps/api/src/authorization-declarations/`) fails
+for any unmarked operation; operations from before this rule are on its
+allow-list until converted, and new operations MUST NOT be added to it. A query
+stays public without a marker unless it returns non-public data.
 Slug-or-UUID lookups MUST branch on `IsUUID(id)` (`findByPk` vs.
 `findOne({ where: { slug } })`). Paged results MUST use an inline `@ObjectType()`
 returning `{ count: number; rows: T[] }`, and filter operators MUST flow through
@@ -105,6 +112,9 @@ enrollments). Re-submission is common (network retries, browser back-button,
 wizard re-saves); silent idempotency prevents spurious user-facing errors and
 preserves the client's ability to obtain server-assigned IDs without an extra
 lookup. Uniform patterns make resolver behavior predictable and reviewable.
+A check written by hand in each resolver can be forgotten or scoped wrongly;
+a declared policy is visible next to the operation, enforced in one place,
+and a missing declaration fails the build.
 
 ### IV. Resolver Test Discipline
 
@@ -114,10 +124,13 @@ Resolver unit tests MUST follow the reference pattern in
 `{ commit, rollback }` stubs; model statics mocked with `jest.spyOn`; no real
 database connections; a fake `Player` with a `hasAnyPermission` jest.fn();
 `afterEach(jest.restoreAllMocks)` for isolation. CRUD resolvers MUST cover:
-query-returns-data, query-returns-empty, mutation-rejects-unauthorized
-(`UnauthorizedException`), mutation-handles-not-found (`NotFoundException`),
-mutation-success-with-commit, and mutation-rolls-back-on-error. Test files MUST
-be co-located beside the source file as `*.spec.ts`.
+query-returns-data, query-returns-empty, mutation-refuses-callers (with
+`authorizationOutcome` from `@badman/backend-authorization`: anonymous →
+`UNAUTHENTICATED`, without the right → `PERMISSION_DENIED`, with it → allowed),
+mutation-handles-not-found (`NotFoundException`), mutation-success-with-commit,
+and mutation-rolls-back-on-error. Named policies MUST have unit tests for the
+allowed and refused cases. Test files MUST be co-located beside the source file
+as `*.spec.ts`.
 
 **Rationale**: Hitting the real database in unit tests is slow and flaky;
 without standard cases, regressions in auth and rollback paths slip through.
@@ -159,8 +172,14 @@ amendment to this constitution:
   `down` wrapped in transactions; `.sequelizerc` reads from `.env`. Migrations
   are independent of the task runner.
 - **GraphQL**: Apollo, code-first via `@nestjs/graphql`.
-- **Auth**: Auth0 JWKS (RS256) validated by global `PermGuard`; routes are
-  public by default; resolvers enforce permissions explicitly. The `@User()`
+- **Auth**: Auth0 JWKS (RS256) validated by global `PermGuard`; the global
+  `PolicyGuard` then enforces each operation's declared marker (principle III).
+  Writes are deny by default once the declaration allow-list is empty
+  (BAD-474); until then the declaration test is the gate for unmarked writes.
+  Queries are public unless marked. Errors reach
+  clients with a registry code (`UNAUTHENTICATED`, `PERMISSION_DENIED`,
+  `NOT_FOUND`, `BAD_USER_INPUT`, `INTERNAL_ERROR`, or a domain code) through one
+  GraphQL `formatError` and the API's REST exception filter. The `@User()`
   decorator MUST be used to access the current user.
 - **Queues**: Bull on Redis; queue names are constants in
   `@badman/backend-queue` (`ranking`, `sync`,
@@ -194,8 +213,8 @@ amendment to this constitution:
 - **Seeding**: `npm run seed:test-data` for local fixture data.
 - **Code review gates**: Reviewers MUST verify (a) constitution compliance,
   (b) translation changes routed through `translation-manager` and
-  `i18n.generated.ts` regenerated, (c) mutations transactional and
-  authorization-checked, (d) tests follow the resolver pattern, (e) no frontend
+  `i18n.generated.ts` regenerated, (c) mutations transactional and every
+  mutation and REST route carrying an authorization marker, (d) tests follow the resolver pattern, (e) no frontend
   code reintroduced into this repository.
 
 ## Governance
@@ -225,4 +244,4 @@ it does, the author MUST cite the relevant principle. Violations MUST either
 be fixed before merge or justified in `Complexity Tracking` of the feature's
 implementation plan.
 
-**Version**: 2.0.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-06-09
+**Version**: 3.0.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-09

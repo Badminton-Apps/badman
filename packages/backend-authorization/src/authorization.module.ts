@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { PermGuard } from "./decorators";
+import { PolicyGuard } from "./guards";
 @Module({
   imports: [
     ConfigModule,
@@ -12,9 +13,15 @@ import { PermGuard } from "./decorators";
     }),
   ],
   providers: [
+    // Order matters: PermGuard validates the token and sets the player,
+    // PolicyGuard then checks the operation's authorization marker.
     {
       provide: APP_GUARD,
       useClass: PermGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: PolicyGuard,
     },
   ],
   exports: [JwtModule],
