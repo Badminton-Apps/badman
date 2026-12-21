@@ -78,3 +78,32 @@ export function assertEncounterNotFinished(
     }
   );
 }
+
+/** Whether the encounter's planned start (inclusive) has passed. Without a date it never starts. */
+export function hasEncounterStarted(
+  encounter: Pick<EncounterCompetition, "date">,
+  now: Date = new Date()
+): boolean {
+  return !!encounter.date && now >= new Date(encounter.date);
+}
+
+// C320 art. 75§3 and Badminton Vlaanderen (S4-V2): the team saves its line-up before the planned
+// start. From the start only the game leader changes it, within the game leader's period.
+export function assertEncounterNotStarted(
+  encounter: Pick<EncounterCompetition, "id" | "date">,
+  now: Date = new Date()
+): void {
+  if (!hasEncounterStarted(encounter, now)) return;
+
+  const startsAt = new Date(encounter.date as Date);
+  throw new GraphQLError(
+    `Encounter ${encounter.id} started at ${startsAt.toISOString()}, only the game leader can change it now`,
+    {
+      extensions: {
+        code: ErrorCode.ENCOUNTER_STARTED,
+        encounterId: encounter.id,
+        startsAt: startsAt.toISOString(),
+      },
+    }
+  );
+}

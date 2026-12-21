@@ -39,7 +39,8 @@ export const ErrorCode = {
   // Enrollment period: every way of creating teams or enrollments (packages/backend-graphql/src/resolvers/event/competition/enrollment-window.ts, docs/enrollment-rules.md)
   ENROLLMENT_CLOSED: "ENROLLMENT_CLOSED",
 
-  // Atomic enrollment submission (packages/backend-graphql/src/resolvers/event/competition/submit-enrollment.resolver.ts)
+  // Atomic enrollment submission (packages/backend-graphql/src/resolvers/event/competition/submit-enrollment.resolver.ts),
+  // and an impossible game score with `issue: "game-score"` (packages/backend-graphql/src/resolvers/game/game-score.ts, docs/result-entry-rules.md)
   VALIDATION_FAILED: "VALIDATION_FAILED",
 
   // Queue introspection (packages/backend-graphql/src/resolvers/queue/queue.resolver.ts)
@@ -49,6 +50,9 @@ export const ErrorCode = {
   RESULT_EDIT_WINDOW_CLOSED: "RESULT_EDIT_WINDOW_CLOSED",
   ENCOUNTER_NOT_STARTED: "ENCOUNTER_NOT_STARTED",
   ENCOUNTER_FINISHED: "ENCOUNTER_FINISHED",
+  // From the planned start only the game leader changes the line-up and the temporary captains
+  // (C320 art. 75§3, BAD-494); extensions { encounterId, startsAt }. See docs/result-entry-rules.md.
+  ENCOUNTER_STARTED: "ENCOUNTER_STARTED",
 
   // Encounter date change (packages/backend-graphql/src/resolvers/event/competition/encounter-change.resolver.ts)
   ENCOUNTER_NOT_FOUND: "ENCOUNTER_NOT_FOUND",

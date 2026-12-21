@@ -29,6 +29,7 @@ import {
   assertResultEditWindowOpen,
 } from "../event/competition/result-edit-window";
 import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
+import { assertValidGameScore } from "./game-score";
 
 import { Sequelize } from "sequelize-typescript";
 
@@ -201,6 +202,9 @@ export class GamesResolver {
 
       const gameData = { ...newGameData };
 
+      // Refused before anything is written (BAD-458).
+      const winner = assertValidGameScore(gameData);
+
       const game = await Game.create(
         {
           playedAt: gameData.playedAt,
@@ -213,7 +217,8 @@ export class GamesResolver {
           set3Team1: gameData.set3Team1,
           set3Team2: gameData.set3Team2,
           gameType: gameData.gameType,
-          winner: gameData.winner,
+          // GraphQL may send null; the model type has no null.
+          winner: winner as number | undefined,
           order: gameData.order,
           status: gameData.status,
         },
@@ -250,7 +255,7 @@ export class GamesResolver {
 
       // Explicit null / undefined check because we do want to pass the check
       // when the winner is "0"
-      if (gameData.winner !== undefined && gameData.winner !== null) {
+      if (winner !== undefined && winner !== null) {
         await Game.updateEncounterScore(encounter, { transaction });
       }
 
@@ -318,6 +323,20 @@ export class GamesResolver {
           playersDiffer(game.players ?? [], gameData.players)
         );
       }
+      // Refused before anything is written (BAD-458). A field left out keeps its stored
+      // value, so the game is checked as it will be stored; update does not change the status.
+      const keep = <K extends keyof GameUpdateInput & keyof Game>(key: K) =>
+        gameData[key] !== undefined ? gameData[key] : game[key];
+      const winner = assertValidGameScore({
+        set1Team1: keep("set1Team1"),
+        set1Team2: keep("set1Team2"),
+        set2Team1: keep("set2Team1"),
+        set2Team2: keep("set2Team2"),
+        set3Team1: keep("set3Team1"),
+        set3Team2: keep("set3Team2"),
+        winner: keep("winner"),
+        status: game.status,
+      });
 
       const gameHasPlayedAt = game.playedAt !== null;
 
@@ -333,7 +352,8 @@ export class GamesResolver {
           set3Team1: gameData.set3Team1,
           set3Team2: gameData.set3Team2,
           gameType: gameData.gameType,
-          winner: gameData.winner,
+          // null clears the winner; the model type has no null.
+          winner: winner as number | undefined,
           playedAt: gameHasPlayedAt ? game.playedAt : gameData.playedAt,
         },
         { transaction }

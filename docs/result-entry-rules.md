@@ -45,16 +45,49 @@ For games found already present, Badman stores the row's match id in `Game.visua
 
 The full result of a push is `games` plus `alreadyPresent`. Code: `apps/worker/sync/src/app/processors/enter-scores/` (`enter-scores.processor.ts`, `pupeteer/classifyExistingResult.ts`).
 
+## Score checks
+
+From C800 art. 7 (set and match scoring) and Badminton Vlaanderen's answers S4-V13b and S4-V13c. `createGame` and `updateGame` refuse a game whose score is not possible, for every user, the sports commission included. Nothing is written when a game is refused.
+
+Per set:
+
+- 0-0 is a set that was not played.
+- The higher score is 21 to 30.
+- 21 only with the other side at 19 or less (21-19 yes, 21-20 no).
+- 22 to 29 only with exactly 2 points difference (22-20 yes, 23-20 no).
+- 30 only with the other side at 28 or 29 (30-29 yes, 30-27 no).
+
+Per game:
+
+- A game with exactly one played set is refused.
+- A third set after one side won sets 1 and 2 is refused.
+- One set each without a third set is refused: the match has no winner. A stopped match uses winner code `12`.
+- A later set without the earlier one (e.g. set 2 played, set 1 0-0) is refused.
+- The winner follows from the sets. When the client sends winner `0` or `null`, or leaves it out in `createGame`, the winner the sets decide is stored. In `updateGame` a winner left out keeps the stored one (see below). A winner `1` or `2` that differs from the sets is refused, also when nothing was played.
+- A game with all sets 0-0 and no winner (not played yet) is fine.
+
+The checks are skipped, except that no set score may be below 0 or above 30, when the winner is a special code: `4`/`5` forfeit, `6`/`7` player absent, `10` no players present, `12` game stopped (retirement), `106`/`107` disqualified (`WINNER_STATUS` in `packages/backend-database/src/models/event/game.model.ts`). The same applies to a game whose `status` is not `NORMAL` (walkover, retirement, disqualified, no match): `createGame` stores the status it gets, `updateGame` uses the stored status.
+
+In `updateGame`, a field left out keeps its stored value, so the game is checked as it will be stored.
+
+Results that the sync reads from toernooi.nl are not checked: toernooi.nl is the official record.
+
+Code: `packages/backend-graphql/src/resolvers/game/game-score.ts`.
+
 ## Who may call what
 
-| Mutation | Always | Until `date + 36h` | Otherwise |
-| --- | --- | --- | --- |
-| `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`); the game leader may not set `finished` back to `false` once the encounter is finished | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader reopening a finished encounter gets `ENCOUNTER_FINISHED` |
-| `createGame`, `updateGame` | `change-any:encounter` | game leader; once the encounter is finished only scores and winner, not the players | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader changing players of a finished encounter gets `ENCOUNTER_FINISHED` |
-| `createAssembly` | Team captain, temporary captain for the encounter, `change-any:encounter`, `edit-any:club`, `{clubId}_edit:team`, `{clubId}_enter:results` (no time limit) | game leader, for the home and the away team, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
-| `updateTempTeamCaptain` | Team captain, temporary captain, `change-any:encounter`, `{clubId}_enter:results` for that side (no time limit) | game leader, for either side, from `date` until the encounter is marked `finished` (at most `date + 36h`) | `UnauthorizedException`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| Mutation | Always | Before `date` | From `date` until `date + 36h` | Otherwise |
+| --- | --- | --- | --- | --- |
+| `updateEncounterCompetition` | `change-any:encounter` | game leader, home club (`{homeClubId}_enter:results`) | game leader, home club (`{homeClubId}_enter:results`); the game leader may not set `finished` back to `false` once the encounter is finished | `UnauthorizedException`; a game leader or home club after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader reopening a finished encounter gets `ENCOUNTER_FINISHED` |
+| `createGame`, `updateGame` | `change-any:encounter` | game leader | game leader; once the encounter is finished only scores and winner, not the players | `NotFoundException("You are not the game leader")`; the game leader after the deadline gets `RESULT_EDIT_WINDOW_CLOSED`; a game leader changing players of a finished encounter gets `ENCOUNTER_FINISHED` |
+| `createAssembly` | `change-any:encounter`, `edit-any:club` | Team captain, temporary captain for the encounter, `{clubId}_edit:team`, `{clubId}_enter:results` | game leader, for the home and the away team, until the encounter is marked `finished` | `UnauthorizedException`; a captain or club admin from `date` gets `ENCOUNTER_STARTED`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
+| `updateTempTeamCaptain` | `change-any:encounter` | Team captain, temporary captain, `{clubId}_enter:results` for that side | game leader, for either side, until the encounter is marked `finished` | `UnauthorizedException`; a captain or club admin from `date` gets `ENCOUNTER_STARTED`; a game leader before `date` gets `ENCOUNTER_NOT_STARTED`, once `finished` `ENCOUNTER_FINISHED`, after the deadline `RESULT_EDIT_WINDOW_CLOSED` |
 
-Existing rights are evaluated first; the period only applies to a game leader who has no other right on that team. For an encounter without a date the period never opens: the game leader is refused with `ENCOUNTER_NOT_STARTED` (`startsAt: null`).
+The line-up and the temporary captains follow C320 art. 75§3 and Badminton Vlaanderen's answer S4-V2: the team saves its line-up before the planned start (`EncounterCompetition.date`); from the start only the game leader changes it, within the game leader's period. The start itself counts as started. Badminton Vlaanderen staff (`change-any:encounter`, `edit-any:club` for the line-up) keep their right at any time. A captain or club admin who is also the game leader keeps the game leader's period. An encounter without a date has no start: captains and club admins may save, and the game leader's period never opens (`ENCOUNTER_NOT_STARTED` with `startsAt: null`).
+
+Who may enter or correct the result (`createGame`, `updateGame`, the result part of `updateEncounterCompetition`) does not depend on the start; that is C320 art. 62, see [Rule](#rule).
+
+`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin; that side's club `enter:results`, that team's captain or temporary captain before `date`; or the game leader from `date` until the encounter is finished (at most `date + 36h`).
 
 ### After the encounter is finished
 
@@ -68,12 +101,11 @@ All three fail with `ENCOUNTER_FINISHED`. Until the 36-hour deadline the game le
 
 The checks use the stored `finished` value, so the `updateEncounterCompetition` call that marks the encounter finished is still accepted, including temporary captains sent with it.
 
-`updateEncounterCompetition` also accepts `tempHomeCaptainId` / `tempAwayCaptainId`. When either is sent, the same per-side check as `updateTempTeamCaptain` applies: encounter admin, that side's club `enter:results`, that team's captain or temporary captain, or the game leader from `date` until the encounter is finished (at most `date + 36h`).
-
 Code:
 
 - `packages/backend-graphql/src/resolvers/event/competition/result-edit-window.ts`
-- `packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts` (`updateEncounterCompetition`)
+- `packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts` (`updateEncounterCompetition`, `updateTempTeamCaptain`)
+- `packages/backend-graphql/src/resolvers/event/competition/assembly.resolver.ts` (`createAssembly`)
 - `packages/backend-graphql/src/resolvers/game/game.resolver.ts` (`createGame`, `updateGame`)
 
 ## Error codes
@@ -90,3 +122,15 @@ Clients should tell the user to contact the sports commission.
 | --- | --- | --- |
 | `ENCOUNTER_NOT_STARTED` | A game leader saves an assembly or sets a temporary captain before the planned start, or the encounter has no date | `{ code, encounterId: string, startsAt: string (ISO 8601) or null }` |
 | `ENCOUNTER_FINISHED` | After the encounter was marked finished, a game leader saves an assembly, sets a temporary captain, changes the players of a game, or sets `finished` back to `false` | `{ code, encounterId: string }` |
+
+| Code | When | `extensions` |
+| --- | --- | --- |
+| `ENCOUNTER_STARTED` | A team captain, temporary captain or club admin saves an assembly or sets a temporary captain from the planned start on | `{ code, encounterId: string, startsAt: string (ISO 8601) }` |
+
+Clients should tell the user to ask the game leader.
+
+| Code | When | `extensions` |
+| --- | --- | --- |
+| `VALIDATION_FAILED` | `createGame` or `updateGame` with a score that is not possible, see [Score checks](#score-checks) | `{ code, issue: "game-score", errors: { reason: string, set?: 1 \| 2 \| 3 }[] }` |
+
+Reasons: `set-score` (the set's score is not possible), `set-missing` (a later set is played but this one is not), `single-set` (only one set played), `third-set-after-two-nil` (set 3 after one side won sets 1 and 2), `match-undecided` (one set each and no third set), `winner-mismatch` (the winner differs from the sets). `set` names the set for the first three.

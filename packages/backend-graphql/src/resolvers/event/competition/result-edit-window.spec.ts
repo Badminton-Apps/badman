@@ -1,8 +1,11 @@
 import { GraphQLError } from "graphql";
+import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 import { ErrorCode } from "../../../utils/error-codes";
 import {
+  assertEncounterNotStarted,
   assertGameLeaderWindowOpen,
   assertResultEditWindowOpen,
+  hasEncounterStarted,
   resultEditDeadline,
 } from "./result-edit-window";
 
@@ -129,3 +132,42 @@ describe("game leader window", () => {
     });
   });
 });
+
+describe("encounter start (BAD-494)", () => {
+  // 20:00 in Brussels, written with its offset so the test does not depend on the server timezone.
+  const startsAt = new Date("2026-11-14T20:00:00+01:00");
+  const encounter = { id: "enc-1", date: startsAt };
+
+  it("has not started one minute before the planned start", () => {
+    const now = new Date("2026-11-14T19:59:00+01:00");
+
+    expect(hasEncounterStarted(encounter, now)).toBe(false);
+    expect(() => assertEncounterNotStarted(encounter, now)).not.toThrow();
+  });
+
+  it("has started at the planned start", () => {
+    expect(hasEncounterStarted(encounter, startsAt)).toBe(true);
+  });
+
+  it("never starts without a date", () => {
+    expect(hasEncounterStarted({ id: "enc-1", date: undefined }, new Date())).toBe(false);
+  });
+
+  it("throws ENCOUNTER_STARTED with the start time once started", () => {
+    let thrown: unknown;
+    try {
+      assertEncounterNotStarted(encounter, new Date("2026-11-14T20:30:00+01:00"));
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(GraphQLError);
+    expect((thrown as GraphQLError).extensions).toEqual({
+      code: ErrorCode.ENCOUNTER_STARTED,
+      encounterId: "enc-1",
+      startsAt: "2026-11-14T19:00:00.000Z",
+    });
+  });
+});
+
+alsoRunInTimezone(__filename, "UTC");

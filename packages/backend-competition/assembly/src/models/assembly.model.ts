@@ -1,4 +1,6 @@
 import {
+  Club,
+  ClubPlayerMembership,
   DrawCompetition,
   EncounterCompetition,
   EntryCompetitionPlayer,
@@ -98,6 +100,8 @@ export class AssemblyValidationData {
   meta?: MetaEntry;
   otherMeta?: MetaEntry[];
   team?: Team;
+  /** The team's club (id and name). */
+  club?: Club;
 
   teamIndex?: number;
   teamPlayers?: Player[];
@@ -126,4 +130,16 @@ export class AssemblyValidationData {
   orderLevels?: Map<string, DisciplineLevels>;
   /** The date `orderLevels` were looked up for. */
   orderRankingDate?: CalendarDate;
+
+  /**
+   * Per player on the line-up, titulars and substitutes, all their club
+   * memberships with the club's id and name (BAD-460).
+   */
+  memberships?: Map<string, ClubPlayerMembership[]>;
+
+  /**
+   * The doubles of the opponent's saved line-up for this encounter, double 1
+   * to 4 as player ids; undefined while the opponent saved none (BAD-461).
+   */
+  opponentDoubles?: (string[] | undefined)[];
 }

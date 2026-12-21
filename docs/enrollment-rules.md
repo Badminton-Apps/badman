@@ -36,12 +36,13 @@ A player must be a member of the club, or be loaned to it, to play for it (C320 
 - A transfer takes effect on 1 July. The membership at the old club ends on 30 June.
 - A loaned player plays competition for the borrowing club only, and can be loaned to one club per season.
 
-In Badman ([`player-club.rule.ts`](../packages/backend-competition/enrollment/src/services/validate/rules/player-club.rule.ts)):
+In Badman ([`player-club.rule.ts`](../packages/backend-competition/enrollment/src/services/validate/rules/player-club.rule.ts); which memberships count is `membershipsToPlayFor` in [`club-player-membership.model.ts`](../packages/backend-database/src/models/club-player-membership.model.ts), shared with the line-up check):
 
 - The check moment is midday on 1 July of the season, Brussels time (`membershipCheckInstant`), when transfers and loans have taken effect. Midday because not every membership is stored at midnight in Brussels ([tech debt](tech-debt.md)): at midday a membership that starts on 1 July counts and one that ends on 30 June does not, stored either way.
 - Only confirmed memberships count. The transfer and loan uploads (`POST /api/v1/competition/transfer-loan/process`) create or confirm them, and so does a ranking upload that updates clubs. A membership a club enters itself (with `submitEnrollment` `transfers`/`loans`, or by adding a player to the club) stays unconfirmed unless the user has `change:transfer`, and does not count until an upload confirms it. The `loans`/`transfers` lists of the `enrollmentValidation` query are ignored.
 - A confirmed loan active on 1 July replaces the player's other memberships for that season: the player counts for the borrowing club only.
 - The transfer upload creates the new membership from 1 July 00:00 Brussels time, or confirms the one the club entered and moves its start there. It ends the confirmed memberships at other clubs that started before, on 30 June 23:59:59.999 Brussels time (`membershipWindow(season - 1).end`).
+- The line-up check uses the same memberships, on the day of the encounter (Badminton Vlaanderen, S1-V12), for titulars and substitutes. It warns for a player who is not a member of the team's club then, or who is loaned to another club (S1-V7), and does not block (BAD-460, [tech debt](tech-debt.md)).
 - The loan upload keeps one loan per player per season, the loans that start between 1 July and 30 June: it confirms the loan to the club on the list or moves another one there, gives it the dates of the season in Brussels time, and removes the other loans of that season.
 
 ## Team index
