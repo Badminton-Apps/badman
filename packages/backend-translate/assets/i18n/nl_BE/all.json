@@ -1612,7 +1612,7 @@
       "messages": {
         "claimAccountSuccess": "Account succesvol geclaimd",
         "claimAccountPending": "Je aanvraag is verstuurd. Een clubbeheerder of een beheerder van Badminton Vlaanderen bekijkt ze.",
-        "claimAccountRefused": "Dit profiel kan niet geclaimd worden. Je login is mogelijk al aan een profiel gekoppeld, het profiel hoort bij iemand anders, of je hebt nog een open aanvraag voor een ander profiel.",
+        "claimAccountRefused": "Dit profiel kan niet geclaimd worden. Mogelijk is je login al aan een profiel gekoppeld, hoort het profiel bij iemand anders of heb je nog een open aanvraag voor een ander profiel.",
         "claimAccountNotFound": "Dit spelersprofiel bestaat niet meer.",
         "claimAccountFailed": "Het profiel claimen is mislukt. Probeer het later opnieuw."
       },

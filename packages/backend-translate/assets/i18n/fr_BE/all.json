@@ -2355,8 +2355,9 @@
     },
     "player": {
       "messages": {
+        "claimAccountSuccess": "Profil revendiqué avec succès",
         "claimAccountPending": "Votre demande a été envoyée. Un administrateur du club ou de Badminton Vlaanderen va l'examiner.",
-        "claimAccountRefused": "Ce profil ne peut pas être revendiqué. Votre connexion est peut-être déjà liée à un profil, le profil appartient à quelqu'un d'autre, ou vous avez encore une demande en cours pour un autre profil.",
+        "claimAccountRefused": "Ce profil ne peut pas être revendiqué. Il se peut que votre connexion soit déjà liée à un profil, que le profil appartienne à quelqu'un d'autre ou que vous ayez encore une demande en cours pour un autre profil.",
         "claimAccountNotFound": "Ce profil de joueur n'existe plus.",
         "claimAccountFailed": "La revendication du profil a échoué. Veuillez réessayer plus tard."
       }
