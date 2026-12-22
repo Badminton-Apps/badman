@@ -10,7 +10,7 @@ import {
   Team,
 } from "@badman/backend-database";
 import { enrollmentSeason } from "@badman/utils";
-import { Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   EnrollmentOutput,
   EnrollmentValidationData,
@@ -61,19 +61,21 @@ export class EnrollmentValidationService {
       ? await RankingSystem.findByPk(systemId)
       : await RankingSystem.findOne({ where: { primary: true } });
     if (!system) {
-      throw new Error("No ranking system found");
+      // A system the caller named is their input; a missing primary system is our fault.
+      if (systemId) throw new NotFoundException(`Ranking system not found: ${systemId}`);
+      throw new Error("No primary ranking system");
     }
 
     const club = clubId ? await Club.findByPk(clubId) : null;
     if (!club) {
-      throw new Error(`Club with id ${clubId} not found`);
+      throw new NotFoundException(`Club with id ${clubId} not found`);
     }
 
     season = season ?? enrollmentSeason();
     let previousSeasonTeams: Team[] = [];
 
     if (!teams) {
-      throw new Error("No teams found");
+      throw new BadRequestException("No teams found");
     }
 
     const continuityIds = teams.map((t) => t.link).filter((link) => !!link) as string[];
@@ -164,10 +166,10 @@ export class EnrollmentValidationService {
     // pass 2 from `IndexCalculationService.resolvedPlayers`.
     const skeletons = teams.map((t) => {
       if (!t.type) {
-        throw new Error("No type found");
+        throw new BadRequestException("No type found");
       }
       if (!t.id) {
-        throw new Error("No team id found");
+        throw new BadRequestException("No team id found");
       }
 
       const playersForTeam = this.getPlayers(
@@ -184,7 +186,7 @@ export class EnrollmentValidationService {
       for (const exception of t.exceptions ?? []) {
         const playerIndex = basePlayers.findIndex((p) => p.id === exception);
         if (playerIndex === -1) {
-          throw new Error(`Player with id ${exception} not found`);
+          throw new NotFoundException(`Player with id ${exception} not found`);
         }
         basePlayers[playerIndex].levelExceptionRequested = true;
       }
@@ -516,7 +518,7 @@ export class EnrollmentValidationService {
 
       const dbPlayer = withDbPlayer.find((p) => p.id === id);
       if (!dbPlayer) {
-        throw new Error(`Player with id ${id} not found`);
+        throw new NotFoundException(`Player with id ${id} not found`);
       }
 
       addedPlayers.push({

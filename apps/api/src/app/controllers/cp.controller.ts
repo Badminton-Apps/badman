@@ -104,13 +104,12 @@ export class CpController implements OnModuleInit {
     const repoName = this.configService.get("GITHUB_REPO_NAME") || "badman";
     const callbackUrl = this.configService.get("CP_CALLBACK_URL");
 
-    if (!githubToken) {
-      throw new ServiceUnavailableException("CP export is not configured (missing GH_TOKEN_CP)");
-    }
-    if (!callbackUrl) {
-      throw new ServiceUnavailableException(
-        "CP export is not configured (missing CP_CALLBACK_URL)"
+    if (!githubToken || !callbackUrl) {
+      // The client sees the outcome; which setting is missing is for our logs (BAD-477).
+      this.logger.error(
+        `CP export is not configured: missing ${!githubToken ? "GH_TOKEN_CP" : "CP_CALLBACK_URL"}`
       );
+      throw new ServiceUnavailableException("CP export is not configured");
     }
 
     let gistId: string;

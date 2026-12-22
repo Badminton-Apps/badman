@@ -86,6 +86,81 @@ describe("ApiExceptionFilter", () => {
     expect(Logger.prototype.error).toHaveBeenCalled();
   });
 
+  describe("messages on a deployed API (BAD-477)", () => {
+    const previousEnv = process.env["NODE_ENV"];
+    afterEach(() => {
+      process.env["NODE_ENV"] = previousEnv;
+    });
+
+    function deployed(env = "production") {
+      process.env["NODE_ENV"] = env;
+      return setup();
+    }
+
+    it("keeps the message of a deliberate 5xx HttpException", () => {
+      const { filter, host, response, applicationRef } = deployed();
+
+      filter.catch(new HttpException("CP export is not configured", 503), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 503, code: "INTERNAL_ERROR", message: "CP export is not configured" },
+        503
+      );
+    });
+
+    it("keeps the message of a 4xx HttpException", () => {
+      const { filter, host, response, applicationRef } = deployed();
+
+      filter.catch(new NotFoundException("Team not found"), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 404, code: "NOT_FOUND", message: "Team not found" },
+        404
+      );
+    });
+
+    it.each([["production"], ["staging"]])(
+      "replaces the message of an error with a 5xx statusCode in %s",
+      (env) => {
+        const { filter, host, response, applicationRef } = deployed(env);
+
+        filter.catch(Object.assign(new Error("db password=secret"), { statusCode: 502 }), host);
+
+        expect(applicationRef.reply).toHaveBeenCalledWith(
+          response,
+          { statusCode: 502, code: "INTERNAL_ERROR", message: "Internal server error" },
+          502
+        );
+      }
+    );
+
+    it("keeps the message of an error with a 5xx statusCode on a local API", () => {
+      const { filter, host, response, applicationRef } = deployed("development");
+
+      filter.catch(Object.assign(new Error("upstream refused"), { statusCode: 502 }), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 502, code: "INTERNAL_ERROR", message: "upstream refused" },
+        502
+      );
+    });
+
+    it("keeps the message of an error with a 4xx statusCode", () => {
+      const { filter, host, response, applicationRef } = deployed();
+
+      filter.catch(Object.assign(new Error("Body is too large"), { statusCode: 413 }), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 413, code: "BAD_USER_INPUT", message: "Body is too large" },
+        413
+      );
+    });
+  });
+
   it("passes a non-error status through unchanged", () => {
     const { filter, host, response, applicationRef } = setup();
 

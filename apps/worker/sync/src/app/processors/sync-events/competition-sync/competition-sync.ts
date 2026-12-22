@@ -182,6 +182,8 @@ export class CompetitionSyncer {
     return new ProcessStep<unknown>(this.STEP_SUBEVENT, async () => {
       // Process step
       const data = await this._subEventStep.process();
+      // An unknown event type stops the sync here.
+      if (!Array.isArray(data)) return data;
 
       // Pass data to other steps
       this._drawStep.subEvents = data;

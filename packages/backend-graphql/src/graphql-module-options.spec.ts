@@ -7,7 +7,7 @@ import {
 } from "@badman/backend-authorization";
 import { ConfigType } from "@badman/utils";
 import { ApolloDriver } from "@nestjs/apollo";
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import {
@@ -21,7 +21,9 @@ import {
 } from "@nestjs/graphql";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
+import { GraphQLError, GraphQLFormattedError } from "graphql";
 import { graphqlModuleOptions } from "./graphql-module-options";
+import { INTERNAL_ERROR_MESSAGE } from "./utils/format-error";
 
 @ObjectType("GuardedThing")
 class Thing {
@@ -135,5 +137,47 @@ describe("GraphQL module options: guards on field resolvers", () => {
         extensions: expect.objectContaining({ code: "PERMISSION_DENIED" }),
       }),
     ]);
+  });
+});
+
+/**
+ * Unclassified errors reach clients of a deployed API as INTERNAL_ERROR with a
+ * generic message; developers still see the real message locally (BAD-477).
+ */
+describe("GraphQL module options: messages of unclassified errors", () => {
+  function formatPlainError(env: string) {
+    const config = {
+      get: (key: string) => (key === "NODE_ENV" ? env : undefined),
+    } as unknown as ConfigService<ConfigType>;
+    const { formatError } = graphqlModuleOptions(config);
+    const original = new Error('relation "Secret" does not exist');
+    const error = new GraphQLError(original.message, {
+      path: ["thing"],
+      originalError: original,
+      extensions: { code: "INTERNAL_SERVER_ERROR" },
+    });
+    const formatted: GraphQLFormattedError = {
+      message: error.message,
+      path: ["thing"],
+      extensions: { code: "INTERNAL_SERVER_ERROR" },
+    };
+    jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    return formatError?.(formatted, error);
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each(["production", "staging"])("hides the message in %s", (env) => {
+    const result = formatPlainError(env);
+
+    expect(result?.message).toBe(INTERNAL_ERROR_MESSAGE);
+    expect(result?.extensions?.["code"]).toBe("INTERNAL_ERROR");
+  });
+
+  it("keeps the message in development", () => {
+    const result = formatPlainError("development");
+
+    expect(result?.message).toBe('relation "Secret" does not exist');
+    expect(result?.extensions?.["code"]).toBe("INTERNAL_ERROR");
   });
 });

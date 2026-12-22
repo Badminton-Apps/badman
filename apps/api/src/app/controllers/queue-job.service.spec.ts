@@ -1,5 +1,5 @@
 import { jobOptions, Ranking, RankingQueue, Sync, SyncQueue } from "@badman/backend-queue";
-import { HttpException } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { QueueJobService } from "./queue-job.service";
 
 describe("QueueJobService", () => {
@@ -41,10 +41,11 @@ describe("QueueJobService", () => {
     ).rejects.toThrow("redis down");
   });
 
-  it("refuses an unknown queue", async () => {
+  it("refuses an unknown queue as bad input, not as a server error (BAD-477)", async () => {
     const { service } = setup();
-    await expect(
-      service.add("player-1", { job: "X", queue: "other", jobArgs: {} } as never)
-    ).rejects.toThrow(HttpException);
+    const refusal = service.add("player-1", { job: "X", queue: "other", jobArgs: {} } as never);
+
+    await expect(refusal).rejects.toThrow(BadRequestException);
+    await expect(refusal).rejects.toMatchObject({ status: 400 });
   });
 });

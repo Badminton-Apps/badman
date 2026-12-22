@@ -146,10 +146,9 @@ export class TeamWriteService {
         prefferedLocationId: prefferedLocationId ?? team.prefferedLocationId,
       };
       if (preferredTime !== null && preferredTime !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (updateData as any).preferredTime = preferredTime;
+        updateData.preferredTime = preferredTime;
       }
-      await team.update(updateData as Team, { transaction, hooks: false });
+      await team.update(updateData, { transaction, hooks: false });
       alreadyExisted = true;
     }
 

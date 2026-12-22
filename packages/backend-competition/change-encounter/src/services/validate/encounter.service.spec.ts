@@ -11,6 +11,7 @@ import {
   SubEventCompetition,
   SubEventCompetitionBuilder,
 } from "@badman/backend-database";
+import { NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Op } from "sequelize";
@@ -67,6 +68,15 @@ describe("EncounterValidationService", () => {
 
   it("should be defined", () => {
     expect(service).toBeDefined();
+  });
+
+  it("refuses an unknown encounter as not found (BAD-477)", async () => {
+    await expect(
+      service.fetchData({
+        teamId: encounter.homeTeamId ?? "",
+        encounterId: "00000000-0000-4000-8000-000000000000",
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("loads the event level and sub-event type the competition-week check needs (BAD-465)", async () => {

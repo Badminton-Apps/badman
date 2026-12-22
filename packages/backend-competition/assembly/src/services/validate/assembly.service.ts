@@ -30,7 +30,7 @@ import {
   SubEventTypeEnum,
   toCalendarDate,
 } from "@badman/utils";
-import { Logger, OnModuleDestroy } from "@nestjs/common";
+import { Logger, NotFoundException, OnModuleDestroy } from "@nestjs/common";
 import moment from "moment-timezone";
 import { Op } from "sequelize";
 import { attachRankingPlaces } from "../ranking-places";
@@ -454,11 +454,17 @@ export class AssemblyValidationService
         : RankingSystem.findOne({ where: { primary: true } }),
     ]);
 
-    if (!team?.season || !team.clubId || !team.type) {
-      throw new Error("Team not found or missing required fields");
+    if (!team) {
+      throw new NotFoundException("Team not found");
+    }
+    if (!team.season || !team.clubId || !team.type) {
+      // A stored team without these is broken data, not caller input: keep it internal.
+      throw new Error(`Team ${team.id} is missing its season, club or type`);
     }
     if (!system) {
-      throw new Error("System not found");
+      // A system the caller named is their input; a missing primary system is our fault.
+      if (args.systemId) throw new NotFoundException(`Ranking system not found: ${args.systemId}`);
+      throw new Error("No primary ranking system");
     }
 
     const drawAndSubEvent = await this.getDrawAndSubEvent(encounter || undefined, team);
@@ -466,7 +472,10 @@ export class AssemblyValidationService
     const { draw, subEvent } = drawAndSubEvent;
 
     if (!subEvent) {
-      throw new Error("SubEvent not found");
+      // Without an encounter, the team has no entry this season: the caller's choice.
+      if (!encounter) throw new NotFoundException("SubEvent not found");
+      // The encounter's draw without a sub-event is broken data: keep it internal.
+      throw new Error(`SubEvent not found for encounter ${encounter.id}`);
     }
 
     const event = await subEvent.getEventCompetition({

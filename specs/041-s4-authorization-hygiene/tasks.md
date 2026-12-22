@@ -118,9 +118,9 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 12: Error classification and `any` (BAD-477, slice 11)
 
-- [ ] T070 [P] List plain `Error`s that reach clients (resolvers and the services they call); replace with registry codes, documented in the resolver contracts under specs/; then turn on `hideInternalMessages` in GQL/grapqhl.module.ts
-- [ ] T071 [P] `@typescript-eslint/no-explicit-any: error` for production files in eslint.config.js; type the existing uses
-- [ ] T072 Translations for new user-facing messages through the translation-manager agent; regenerate `i18n.generated.ts` by booting the API
+- [x] T070 [P] List plain `Error`s that reach clients (resolvers and the services they call); replace with registry codes, documented in the resolver contracts under specs/; then turn on `hideInternalMessages` in GQL/grapqhl.module.ts. Done (BAD-477): missing or invalid input is `BAD_USER_INPUT`, an unknown record the caller named is `NOT_FOUND` (Nest exceptions in the packages outside backend-graphql), the rest stays `INTERNAL_ERROR`; `hideInternalMessages` follows the deployed environments and hides the message of errors that are not `HttpException`s (a deliberate 5xx `HttpException` keeps its message)
+- [x] T071 [P] `@typescript-eslint/no-explicit-any: error` for production files in eslint.config.js; type the existing uses. Done (BAD-477), with `@eslint-community/eslint-plugin-eslint-comments` refusing every comment that would switch the rule off, and apps/api/src/production-lint/no-explicit-any.spec.ts proving both on sample files
+- [x] T072 Translations for new user-facing messages through the translation-manager agent; regenerate `i18n.generated.ts` by booting the API. Not needed: no new user-facing message
 
 ## Phase 13: Provinces (BAD-478, slice 12, US6)
 

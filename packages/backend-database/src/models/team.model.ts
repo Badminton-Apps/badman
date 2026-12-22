@@ -113,9 +113,10 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   @Column(DataType.NUMBER)
   season?: number;
 
+  /** A TIME column: Postgres returns it as "HH:mm:ss", clients send "HH:mm". */
   @Field(() => String, { nullable: true })
   @Column(DataType.TIME)
-  preferredTime?: Date;
+  preferredTime?: string;
 
   /**
    * CONTEXT:

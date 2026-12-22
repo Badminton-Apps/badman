@@ -62,8 +62,9 @@ export function graphqlModuleOptions(
     // Field resolvers declare who may read them like queries do, and the global guards
     // check that declaration on every call (BAD-486). PermGuard checks the token once per request.
     fieldResolverEnhancers: ["guards"],
-    // Messages of unclassified errors stay visible until BAD-477 classifies them.
-    formatError: createFormatError({ hideInternalMessages: false }),
+    // Errors clients react to carry a registry code; anything else reaches a deployed
+    // API's clients as INTERNAL_ERROR with a generic message (BAD-477).
+    formatError: createFormatError({ hideInternalMessages: settings.hideInternalMessages }),
     plugins,
   } as Omit<GqlModuleOptions, "driver">;
 }

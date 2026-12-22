@@ -40,6 +40,16 @@ type ruleType<T, V> = new () => ValidationRule<
     Partial<T>
 >;
 
+/** What `validate` returns: the data it validated, plus the outcome. */
+export type ValidationOutcome<T, V> = Partial<{
+  valid: boolean;
+  errors?: V[];
+  warnings?: V[];
+  validators?: string[];
+  blocked?: boolean;
+}> &
+  Partial<T>;
+
 @Injectable()
 export abstract class ValidationService<T, V> implements OnApplicationBootstrap {
   private readonly logger = new Logger(ValidationService.name);
@@ -59,7 +69,8 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
   private readonly MAX_DATA_CACHE_SIZE = 100;
 
   // Add validation result caching
-  private validationCache: Map<string, { result: any; timestamp: number }> = new Map();
+  private validationCache: Map<string, { result: ValidationOutcome<T, V>; timestamp: number }> =
+    new Map();
   private validationCacheTimeout = 30000; // 30 seconds cache for validation results
   private readonly MAX_VALIDATION_CACHE_SIZE = 200;
 
@@ -273,19 +284,7 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
     return !(runFor?.clubId && meta.notBlockingForClubs?.includes(runFor.clubId));
   }
 
-  async validate(
-    args: unknown,
-    runFor?: ValidationRunFor
-  ): Promise<
-    Partial<{
-      valid: boolean;
-      errors?: V[];
-      warnings?: V[];
-      validators?: string[];
-      blocked?: boolean;
-    }> &
-      Partial<T>
-  > {
+  async validate(args: unknown, runFor?: ValidationRunFor): Promise<ValidationOutcome<T, V>> {
     this.maybeCleanupCaches();
     // Check validation cache first
     const validationCacheKey = this.generateValidationCacheKey(args, runFor);

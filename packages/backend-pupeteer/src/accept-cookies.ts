@@ -1,6 +1,6 @@
 import { HTTPRequest, Page } from "puppeteer";
 import { Logger } from "@nestjs/common";
-import { ToernooiUnreachableError } from "./errors";
+import { ToernooiUnreachableError, errorMessage } from "./errors";
 
 const SITE_UNREACHABLE_PATTERNS = [
   "net::ERR_NAME_NOT_RESOLVED",
@@ -134,8 +134,8 @@ export async function acceptCookies(
       try {
         await page.waitForNetworkIdle({ idleTime: 500, timeout: timeout });
         logger?.debug("network idle");
-      } catch (error: any) {
-        logger?.warn("Network idle timeout, continuing anyway:", error?.message || error);
+      } catch (error: unknown) {
+        logger?.warn("Network idle timeout, continuing anyway:", errorMessage(error) || error);
       }
 
       // Check for consent dialog frame without waiting.
@@ -180,7 +180,7 @@ export async function acceptCookies(
               }
               logger?.log("CMP consent dialog dismissed successfully");
             }
-          } catch (error: any) {
+          } catch (error: unknown) {
             // The accept button was not found inside the CMP iframe. This means the CMP
             // changed its internal structure. The dialog will remain on screen and will
             // block the login button click, causing sign-in to time out.
@@ -188,7 +188,7 @@ export async function acceptCookies(
             logger?.warn(
               `CMP consent dialog found (${cmpSrc}) but accept button "#consentui .btn.green" was not found inside it. ` +
                 `The dialog will block the login button — sign-in will likely time out. ` +
-                `Check if the CMP updated its internal button selector: ${error?.message || "unknown error"}`
+                `Check if the CMP updated its internal button selector: ${errorMessage(error) || "unknown error"}`
             );
           }
         } else {
@@ -207,8 +207,8 @@ export async function acceptCookies(
       try {
         await page.waitForNetworkIdle({ idleTime: 300, timeout: 2000 });
         logger?.debug("Final network idle check completed");
-      } catch (error: any) {
-        logger?.debug("Final network idle timeout, but continuing:", error?.message || error);
+      } catch (error: unknown) {
+        logger?.debug("Final network idle timeout, but continuing:", errorMessage(error) || error);
       }
     }
   } finally {

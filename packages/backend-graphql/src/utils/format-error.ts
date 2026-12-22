@@ -12,9 +12,10 @@ export const INTERNAL_ERROR_MESSAGE = "Something went wrong";
 
 export interface FormatErrorOptions {
   /**
-   * Replace the message of an unclassified error with a generic one. Off until
-   * the remaining plain `Error`s are classified (BAD-477): the frontend still
-   * shows some of their messages today.
+   * Replace the message of an internal error that is not an HttpException with
+   * a generic one. On for a deployed API (`graphqlServerSettings`); errors
+   * clients must react to carry a registry code instead, and an HttpException
+   * keeps the message the code chose, even a 5xx (BAD-477).
    */
   hideInternalMessages: boolean;
   logger?: Pick<Logger, "error">;
@@ -62,12 +63,15 @@ export function refusedPolicies(exception: HttpException): string[] | undefined 
  * (specs/041-s4-authorization-hygiene, FR-019, contracts/authorization.md).
  *
  * - A code the thrower set is kept (registry codes, Apollo's request errors).
- * - Nest HTTP exceptions get the code for their status.
+ *   A thrown `INTERNAL_ERROR` also gets the request id, and the generic
+ *   message when hiding.
+ * - Nest HTTP exceptions get the code for their status and keep their message.
  * - Anything else is `INTERNAL_ERROR`, carries the request id so a report
  *   can be found in the logs (BAD-473), and is logged here. Errors other than
  *   `HttpException`s also go to Sentry: field resolvers have no exception
  *   filter, so this is the only place their errors reach it, and Sentry skips
- *   an error the API's global filter already sent.
+ *   an error the API's global filter already sent. When hiding, they get the
+ *   generic message.
  */
 export function createFormatError({
   hideInternalMessages,
@@ -91,6 +95,11 @@ export function createFormatError({
     }
 
     const thrownCode = formatted.extensions?.["code"];
+    if (!(original instanceof HttpException) && thrownCode === ErrorCode.INTERNAL_ERROR) {
+      // A resolver that throws INTERNAL_ERROR itself has logged the cause; only
+      // add the request id, and hide its message like any other internal error.
+      return internalError(formatted, hideInternalMessages ? INTERNAL_ERROR_MESSAGE : undefined);
+    }
     if (
       !(original instanceof HttpException) &&
       typeof thrownCode === "string" &&
@@ -104,25 +113,40 @@ export function createFormatError({
     } else {
       logger.error(String(original));
     }
-    // An HttpException is an outcome the code chose (even a 5xx), not a crash: log it only.
-    if (!(original instanceof HttpException)) captureException(original);
-
-    const requestId = RequestContext.currentRequestId();
-    const internal = { code: ErrorCode.INTERNAL_ERROR, ...(requestId ? { requestId } : {}) };
-
-    if (hideInternalMessages) {
-      return {
-        message: INTERNAL_ERROR_MESSAGE,
-        ...(formatted.locations ? { locations: formatted.locations } : {}),
-        ...(formatted.path ? { path: formatted.path } : {}),
-        extensions: internal,
-      };
+    // An HttpException is an outcome the code chose (even a 5xx), not a crash:
+    // log it only, and keep its message (BAD-477).
+    if (original instanceof HttpException) {
+      return internalError(
+        formatted,
+        hideInternalMessages ? httpExceptionMessage(original) : undefined
+      );
     }
 
-    // Nest's HttpException transform adds the raw response and status; keep
-    // only Apollo's debug stacktrace, which production turns off (BAD-470).
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { originalError, status: _status, ...extensions } = formatted.extensions ?? {};
-    return { ...formatted, extensions: { ...extensions, ...internal } };
+    captureException(original);
+    return internalError(formatted, hideInternalMessages ? INTERNAL_ERROR_MESSAGE : undefined);
   };
+}
+
+/**
+ * An `INTERNAL_ERROR` with the request id. With a `message`, only that message,
+ * the location and the path reach the client; without one, the formatted error
+ * is kept minus what Nest's HttpException transform adds (the raw response and
+ * status). Apollo's debug stacktrace stays; production turns it off (BAD-470).
+ */
+function internalError(formatted: GraphQLFormattedError, message?: string): GraphQLFormattedError {
+  const requestId = RequestContext.currentRequestId();
+  const internal = { code: ErrorCode.INTERNAL_ERROR, ...(requestId ? { requestId } : {}) };
+
+  if (message !== undefined) {
+    return {
+      message,
+      ...(formatted.locations ? { locations: formatted.locations } : {}),
+      ...(formatted.path ? { path: formatted.path } : {}),
+      extensions: internal,
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { originalError, status: _status, ...extensions } = formatted.extensions ?? {};
+  return { ...formatted, extensions: { ...extensions, ...internal } };
 }

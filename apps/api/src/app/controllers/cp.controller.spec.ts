@@ -175,14 +175,20 @@ describe("CpController", () => {
       ).rejects.toThrow(BadGatewayException);
     });
 
-    it("should return 503 if GH_TOKEN_CP is not configured", async () => {
-      mockConfigService.GH_TOKEN_CP = undefined;
-      const user = mockUser();
+    it.each([["GH_TOKEN_CP"], ["CP_CALLBACK_URL"]])(
+      "should return 503 without naming the setting if %s is not configured (BAD-477)",
+      async (setting) => {
+        mockConfigService[setting] = undefined;
+        const user = mockUser();
 
-      await expect(
-        controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(ServiceUnavailableException);
-    });
+        const result = controller.generate(user, {
+          eventId: "a0000000-0000-4000-8000-000000000001",
+        });
+
+        await expect(result).rejects.toThrow(ServiceUnavailableException);
+        await expect(result).rejects.toThrow(/^CP export is not configured$/);
+      }
+    );
 
     it("should return 409 if generation is already in progress for same event", async () => {
       const user = mockUser();

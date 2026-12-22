@@ -1,3 +1,4 @@
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   Club,
@@ -185,6 +186,42 @@ describe("EnrollmentValidationService", () => {
     // Rules that skip a team (here: everything that needs a division or
     // players) leave it valid.
     expect(validation.teams?.find((t) => t.id === "new")?.valid).toBe(true);
+  });
+
+  describe("getValidationData refusals (BAD-477)", () => {
+    const system = {
+      id: "system-1",
+      amountOfLevels: 12,
+      primary: true,
+    } as unknown as RankingSystem;
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it("refuses an unknown ranking system as not found", async () => {
+      jest.spyOn(RankingSystem, "findByPk").mockResolvedValue(null);
+
+      await expect(
+        service.getValidationData({ systemId: "nope", clubId: "club-1", teams: [] })
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("refuses an unknown club as not found", async () => {
+      jest.spyOn(RankingSystem, "findOne").mockResolvedValue(system);
+      jest.spyOn(Club, "findByPk").mockResolvedValue(null);
+
+      await expect(service.getValidationData({ clubId: "nope", teams: [] })).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+    });
+
+    it("refuses a call without teams as bad input", async () => {
+      jest.spyOn(RankingSystem, "findOne").mockResolvedValue(system);
+      jest.spyOn(Club, "findByPk").mockResolvedValue(new Club({ id: "club-1", name: "Club 1" }));
+
+      await expect(service.getValidationData({ clubId: "club-1" })).rejects.toBeInstanceOf(
+        BadRequestException
+      );
+    });
   });
 
   describe("getValidationData index calculations", () => {

@@ -359,6 +359,18 @@ describe("ClubsResolver", () => {
     });
   });
 
+  describe("createClub — input (BAD-477)", () => {
+    it("refuses a club without a name as BAD_USER_INPUT on the name field", async () => {
+      const create = jest.spyOn(Club, "create");
+
+      await expect(resolver.createClub({ clubId: 30001 } as never)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field: "name" },
+      });
+      expect(create).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+  });
+
   describe("createClub — key of a deleted club (BAD-475)", () => {
     it("refuses the club number of a deleted club, so it is restored instead", async () => {
       const findOne = jest.spyOn(Club, "findOne").mockResolvedValue({ id: "deleted-1" } as Club);

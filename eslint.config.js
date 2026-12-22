@@ -3,6 +3,7 @@ const js = require("@eslint/js");
 const tsParser = require("@typescript-eslint/parser");
 const tsPlugin = require("@typescript-eslint/eslint-plugin");
 const unusedImports = require("eslint-plugin-unused-imports");
+const eslintComments = require("@eslint-community/eslint-plugin-eslint-comments");
 
 const compat = new FlatCompat({
   baseDirectory: __dirname,
@@ -103,6 +104,33 @@ module.exports = [
     files: ["**/src/**/*.ts"],
     ignores: ["**/*.spec.ts", "**/_testing/**", "**/__tests__/**"],
     rules: { "no-console": "error" },
+  },
+  // Production code has no `any` (spec 041, FR-039, BAD-477): use a real type, or `unknown`
+  // and narrow it. Tests may still use `any` for partial mocks. A comment cannot switch the
+  // rule off: only `eslint-disable-next-line` with named rules is allowed, never for this one.
+  // `**/*.ts` includes `.d.ts` files.
+  {
+    files: ["**/src/**/*.ts"],
+    ignores: [
+      "**/*.spec.ts",
+      "**/*.test.ts",
+      "**/_testing/**",
+      "**/__tests__/**",
+      "**/__integration__/**",
+    ],
+    plugins: { "@eslint-community/eslint-comments": eslintComments },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@eslint-community/eslint-comments/no-restricted-disable": [
+        "error",
+        "@typescript-eslint/no-explicit-any",
+      ],
+      "@eslint-community/eslint-comments/no-unlimited-disable": "error",
+      "@eslint-community/eslint-comments/no-use": [
+        "error",
+        { allow: ["eslint-disable-next-line"] },
+      ],
+    },
   },
   // Job handlers use @ProcessJob, which gives every job a request id in its logs and Sentry
   // events (BAD-473). process-job.ts is the one place that wraps @Process.

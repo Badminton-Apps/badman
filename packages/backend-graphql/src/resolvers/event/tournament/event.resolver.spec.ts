@@ -132,6 +132,13 @@ describe("EventTournamentResolver", () => {
       expect(result).toBe(true);
     });
 
+    it("refuses a call without an event id or code as BAD_USER_INPUT (BAD-477)", async () => {
+      await expect(
+        resolver.syncEvent(buildUser(true), null as any, null as any, null as any)
+      ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT" } });
+      expect(mockSyncQueue.add).not.toHaveBeenCalled();
+    });
+
     it("fails when the queue does not accept the job (spec 041, FR-034)", async () => {
       mockSyncQueue.add.mockRejectedValue(new Error("redis down"));
 
