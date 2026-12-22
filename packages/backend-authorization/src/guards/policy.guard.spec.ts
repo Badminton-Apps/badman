@@ -345,6 +345,40 @@ describe("PolicyGuard", () => {
     expect(caches[0]).not.toBe(caches[1]);
   });
 
+  it("gives a field resolver under a mutation a cache of its own", async () => {
+    const caches: Map<string, unknown>[] = [];
+    const record: Policy = {
+      name: "record",
+      async can(context: PolicyContext) {
+        caches.push(context.loaded);
+        return true;
+      },
+    };
+    class Doc {
+      @Authorize(record)
+      act() {
+        return true;
+      }
+    }
+    const req: Request = { user: player([]) };
+    const at = (path: object) => {
+      const info = { path, parentType: { name: "Team" }, operation: { operation: "mutation" } };
+      return {
+        getType: () => "graphql",
+        getHandler: () => Doc.prototype.act,
+        getClass: () => Doc,
+        getArgs: () => [undefined, {}, { req }, info],
+        getArgByIndex: (i: number) => [undefined, {}, { req }, info][i],
+        switchToHttp: () => ({ getRequest: () => undefined }),
+      } as unknown as ExecutionContext;
+    };
+
+    await guard.canActivate(at({ key: "updateTeam", prev: undefined }));
+    await guard.canActivate(at({ key: "club", prev: { key: "updateTeam", prev: undefined } }));
+
+    expect(caches[1]).not.toBe(caches[0]);
+  });
+
   it("gives a field resolver the cache of the root field it hangs under", async () => {
     const caches: Map<string, unknown>[] = [];
     const record: Policy = {

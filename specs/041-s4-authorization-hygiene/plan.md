@@ -53,7 +53,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 | III. Transactional mutations | Mutations stay transactional. **Violation**: the principle says authorization "MUST be checked inside the resolver via `user.hasAnyPermission`"; this plan moves it to declared policies enforced by a guard. | ⚠️ Amendment needed (see Complexity Tracking) |
 | IV. Resolver test discipline | Pattern stays. **Violation**: the required case "mutation-rejects-unauthorized (`UnauthorizedException`)" becomes "returns `PERMISSION_DENIED`", plus policy unit tests. | ⚠️ Amendment needed |
 | V. Frontend in a separate repository | No frontend code here; frontend tickets are separate. | ✅ Pass |
-| Stack constraints | "Auth: routes are public by default; resolvers enforce permissions explicitly" changes for writes: deny by default with declared policies. No library swap. | ⚠️ Amendment needed |
+| Stack constraints | "Auth: routes are public by default; resolvers enforce permissions explicitly" changes for writes and, since the 2026-12-22 amendment (BAD-486), for reads: deny by default with declared policies, public data declared public. No library swap. | ⚠️ Amendment needed |
 | Workflow | Branches off `feat/refactor` per the team decision (same as S1–S3). Migrations transactional; index builds use the concurrent helper. | ✅ Pass (documented exception) |
 
 **Re-check after Phase 1 design**: the data model and contracts introduce nothing beyond the three amendments. All three land together in slice 1 as constitution v3.0.0 (MAJOR: redefines how principle III enforces authorization). AGENTS.md (Auth Flow, Resolver Pattern, Resolver test convention) changes in the same PR.

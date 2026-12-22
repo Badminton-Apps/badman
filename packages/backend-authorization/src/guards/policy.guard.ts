@@ -124,10 +124,26 @@ interface ResponsePath {
   prev?: ResponsePath;
 }
 
-/** The root field's alias, also for a field resolver further down that operation. */
+/**
+ * The cache key: the root field's alias, also for a field resolver further down
+ * a query. Under a mutation a field resolver runs after the write, so it gets a
+ * cache of its own (keyed by its full path) and never checks against an entity
+ * a policy loaded before the write.
+ */
 function operationKey(context: ExecutionContext): string {
   if (context.getType<GqlContextType>() === "graphql") {
-    let path = GqlExecutionContext.create(context).getInfo<{ path?: ResponsePath }>()?.path;
+    const info = GqlExecutionContext.create(context).getInfo<{
+      path?: ResponsePath;
+      operation?: { operation?: string };
+    }>();
+    let path = info?.path;
+    if (info?.operation?.operation === "mutation" && path?.prev) {
+      const keys: string[] = [];
+      for (let p: ResponsePath | undefined = path; p; p = p.prev) {
+        keys.unshift(String(p.key));
+      }
+      return keys.join(".");
+    }
     while (path?.prev) {
       path = path.prev;
     }

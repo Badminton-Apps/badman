@@ -9,7 +9,7 @@ import { JwtService } from "@nestjs/jwt";
 import { JwksClient, SigningKeyNotFoundError } from "jwks-rsa";
 import { loginSub } from "../utils/login-sub";
 
-type Headers = Record<string, string | string[] | undefined> | undefined;
+export type Headers = Record<string, string | string[] | undefined> | undefined;
 
 /**
  * Verifies Auth0 access tokens (RS256, signing key from Auth0's key set,

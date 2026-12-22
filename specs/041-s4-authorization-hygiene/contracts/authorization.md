@@ -20,7 +20,9 @@ Every GraphQL mutation, query and field resolver, and every REST route, carries 
 
 - **Field resolvers are guarded:** the GraphQL module sets `fieldResolverEnhancers: ["guards"]`, so `PolicyGuard` checks a field resolver's marker on every call. `PermGuard` does its work once per request and returns at once on later calls. Measured cost: about 4 µs per field resolver call.
 - **Refusing a field is an error:** a `@LoggedIn` or `@Authorize` field resolver gives the refused caller an error for that field (a nullable field becomes `null`, a non-null field nulls its parent). To hide a value without an error, keep the field `@Public()` and hide the value inside: field middleware such as `playerAccountField`, or the resolver itself. Protected player fields (FR-009) and line-ups of encounters not yet played (FR-040) work this way.
-- **Scope cache:** a field resolver's policies share the cache of the root field the field hangs under.
+- **What a field policy sees:** only the field's own args, never the parent. A scoped check on a field (`clubClaim`, `teamClaim`, `selfPlayer` with a `scopeOf`) has no id to read and refuses everyone, so scoped checks on fields stay inside the resolver with `holds(user, ...)`. On fields, use `@Public()`, `@LoggedIn()` or `globalClaim(...)`.
+- **Scope cache:** under a query, a field resolver's policies share the cache of the root field the field hangs under. Under a mutation, a field resolver runs after the write and gets a cache of its own.
+- **`@AllowAnonymous()` is for REST routes only:** it skips the token check for its own handler, but the field resolvers below a GraphQL operation would still check the token. The declaration test refuses it on GraphQL operations.
 
 ## Policies
 

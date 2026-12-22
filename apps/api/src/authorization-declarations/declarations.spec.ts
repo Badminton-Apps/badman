@@ -33,6 +33,19 @@ describe("authorization declarations", () => {
   });
 
   /**
+   * `@AllowAnonymous()` skips the token check for its own handler only. On a
+   * GraphQL operation the field resolvers below it would still check the token,
+   * so it is for REST routes only (contracts/authorization.md).
+   */
+  it("uses @AllowAnonymous only on REST routes", () => {
+    const graphql = operations
+      .filter((o) => o.allowAnonymous && o.kind !== "rest")
+      .map((o) => o.key);
+
+    expect(graphql).toEqual([]);
+  });
+
+  /**
    * Resolvers, controllers, services and policies declare permissions with
    * policies or check them with `holds()`, both of which only take catalog
    * constants (BAD-474). Only the authorization package calls

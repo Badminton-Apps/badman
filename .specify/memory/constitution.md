@@ -120,10 +120,8 @@ the marker before the handler runs: an anonymous caller gets `UNAUTHENTICATED`,
 a caller for whom no policy passes gets `PERMISSION_DENIED`. Rules beyond a
 claim live in named policies next to their domain, as pure functions with unit
 tests. The declaration test (`apps/api/src/authorization-declarations/`) fails
-for any unmarked operation; operations from before this rule are on its
-allow-list until converted, and new operations MUST NOT be added to it. Reads
-follow the same rule (BAD-486): public data is declared `@Public()`, and a read
-without a marker is refused.
+for any unmarked operation. Reads follow the same rule (BAD-486): public data is
+declared `@Public()`, and a read without a marker is refused.
 Slug-or-UUID lookups MUST branch on `IsUUID(id)` (`findByPk` vs.
 `findOne({ where: { slug } })`). Paged results MUST use an inline `@ObjectType()`
 returning `{ count: number; rows: T[] }`, and filter operators MUST flow through

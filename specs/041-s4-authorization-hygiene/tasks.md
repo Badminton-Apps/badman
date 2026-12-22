@@ -135,8 +135,8 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 ## Phase 14: Reads declare a policy (BAD-486, amendment 2026-12-22, FR-001a)
 
 - [x] T082 Spec amendment: FR-001a and the edge case in spec.md, R20 in research.md, slice 13 in plan.md, contracts/authorization.md, AGENTS.md (Auth Flow, Resolver Pattern) and constitution v3.3.0
-- [x] T083 Declaration scanner and runtime metadata test cover `@Query` and `@ResolveField`; tests for both kinds and for a REST `@Query` parameter that is not a GraphQL query
-- [x] T084 `PolicyGuard` refuses an unmarked query or field resolver; guards run on field resolvers (`fieldResolverEnhancers`); `PermGuard` checks the token once per request; a field resolver uses the policy cache of its root field
+- [x] T083 Declaration scanner and runtime metadata test cover `@Query` and `@ResolveField`; tests for both kinds and for a REST `@Query` parameter that is not a GraphQL query; `@AllowAnonymous()` only on REST routes
+- [x] T084 `PolicyGuard` refuses an unmarked query or field resolver; guards run on field resolvers (`fieldResolverEnhancers`); `PermGuard` checks the token once per request (one shared promise); under a query a field resolver uses the policy cache of its root field, under a mutation a cache of its own; a test starts GraphQL with the API's module options and both guards
 - [x] T085 Declare every read: public data `@Public()`; `services` needs `change:job`; `calculateIndex` is `@LoggedIn()`; tests per newly restricted read
 - [x] T086 Frontend check: every operation of the frontend still resolves for the callers it serves today; the reads the security assessment listed without a rule stay open until the frontend handles a refusal (questions on BAD-486)
 
@@ -144,6 +144,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 - Phase 2 blocks 3–7, 9 and 12. Phase 7 needs 3–6. Phase 10 needs 8 and 9. Phase 11 needs 9. Phase 13 needs 7 and the answers on BAD-478.
 - Phase 8 is independent and can go any time.
+- Phase 14 (BAD-486) needs 5 (personal fields and line-up visibility land first) and 7 (declared policies and the declaration tests).
 
 ## Parallel opportunities
 

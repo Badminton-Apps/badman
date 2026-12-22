@@ -2,6 +2,7 @@
 
 <!--
 Versions (newest first):
+- v1.22 — 2026-12-22 — Add "Authorization: some reads stay open until the frontend handles a refusal" (BAD-486).
 - v1.21 — 2026-12-22 — Add "Rate limit and query cost: counts per API process, root lists without a page size" (BAD-487).
 - v1.20 — 2026-12-22 — "Authorization: transition to declared policies": the allow-list and inline checks are gone (BAD-474); only the error messages remain (BAD-477).
 - v1.19 — 2026-12-22 — Add "Line-up rules: blocking check and save are not one transaction" (BAD-452).
@@ -259,6 +260,14 @@ Versions (newest first):
 - **What**: the rate limit counts in memory, per API process: with more than one instance each one allows `RATE_LIMIT_MAX`, so a caller gets that many times more. Root lists (`games`, `encounterCompetitions`, …) and paged results without `take` return every row of the table or filter, since `ListArgs` leaves a missing page size to the resolver. The cost model counts them as `LIST_MAX_TAKE` rows, which keeps the cost limit meaningful, but the database still reads every row. That makes the frontend's encounter and game lists, which send no `take`, cost about 180,000, and `GRAPHQL_MAX_COST` was raised to 400,000 to let them through. Nested lists without `take` (a club's members, an event's encounters) count as 10 rows and can return more.
 - **Why we shipped it**: the API runs as one instance, and a shared store (Redis) adds a round trip and a failure mode to every request. Giving root lists a default page size changes what the frontend gets back, so it needs the frontend to page first.
 - **Fix**: pass the Redis client as the rate limit's `store` once the API scales out. Give root lists a default `take` (or require one) once the frontend sends it, then lower `GRAPHQL_MAX_COST`; set `@Field({ complexity })` on nested lists that can grow large.
+- **Status**: open. **Owner**: unowned.
+
+### Authorization: some reads stay open until the frontend handles a refusal
+
+- **Where**: the `@Public()` markers on GraphQL queries and field resolvers in `packages/backend-graphql/src/resolvers/` (BAD-486, spec 041 R20).
+- **What**: every read now declares who may read it, but a few reads that the security assessment listed are declared `@Public()` as they were, although they could be limited to logged-in users or the clubs involved. The list is kept on BAD-486, not in this public repository.
+- **Why we shipped it**: the frontend shows these reads today, also on pages that do not require a login, and a refused field is an error it does not handle yet. Closing them first would break screens.
+- **Fix**: let the frontend request these fields only where the user may see them and handle `PERMISSION_DENIED` on a field, then give each read its marker (or hide the value inside the resolver), with a test per caller.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend
