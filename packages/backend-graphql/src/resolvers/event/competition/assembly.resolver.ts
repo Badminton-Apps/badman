@@ -26,7 +26,7 @@ import {
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
-import { ENCOUNTER_ATTRIBUTES, getOwnSideAccess } from "./lineup-visibility";
+import { ENCOUNTER_ATTRIBUTES, getLineupAccess, getOwnSideAccess } from "./lineup-visibility";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
@@ -46,22 +46,26 @@ export class AssemblyResolver {
     @User() user: Player,
     @Args("assembly") assembly: AssemblyInput
   ): Promise<AssemblyOutput> {
-    const readOtherLineUps = await this._isOwnSide(user, assembly);
     return this.assemblyService.validate(
       assembly,
       { playerId: user.id, teamId: assembly.teamId },
-      { readOtherLineUps }
+      await this._otherLineUpReads(user, assembly)
     );
   }
 
   /**
-   * Whether the caller is on the team's own side for the encounter under the line-up visibility
-   * rule (docs/lineup-visibility-rules.md), and the encounter is the team's. Only then do the
-   * checks read other saved line-ups (BAD-454, BAD-461); otherwise the check still runs, without
-   * those findings.
+   * Which other saved line-ups the checks may read for this caller, under the line-up
+   * visibility rule (docs/lineup-visibility-rules.md). The club's other line-ups that day only
+   * when the caller is on the team's own side for an encounter of the team (BAD-454); the
+   * opponent's, for pairs that would meet twice (BAD-461), only when the caller may also see
+   * that line-up, so from the planned start (BAD-470). The check still runs without them.
    */
-  private async _isOwnSide(user: Player, assembly: AssemblyInput): Promise<boolean> {
-    if (!user?.id || !assembly?.encounterId || !assembly.teamId) return false;
+  private async _otherLineUpReads(
+    user: Player,
+    assembly: AssemblyInput
+  ): Promise<{ readOtherLineUps: boolean; readOpponentLineUp: boolean }> {
+    const none = { readOtherLineUps: false, readOpponentLineUp: false };
+    if (!user?.id || !assembly?.encounterId || !assembly.teamId) return none;
 
     const [encounter, teamId] = await Promise.all([
       EncounterCompetition.findByPk(assembly.encounterId, { attributes: ENCOUNTER_ATTRIBUTES }),
@@ -71,7 +75,7 @@ export class AssemblyResolver {
             (team) => team?.id
           ),
     ]);
-    if (!encounter || !teamId) return false;
+    if (!encounter || !teamId) return none;
 
     // Postgres compares uuids without case, a string comparison does not.
     const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -80,9 +84,14 @@ export class AssemblyResolver {
       : same(teamId, encounter.awayTeamId)
         ? "away"
         : undefined;
-    if (!side) return false;
+    if (!side) return none;
 
-    return (await getOwnSideAccess(user, encounter))[side];
+    if (!(await getOwnSideAccess(user, encounter))[side]) return none;
+    const opponent = side === "home" ? "away" : "home";
+    return {
+      readOtherLineUps: true,
+      readOpponentLineUp: (await getLineupAccess(user, encounter))[opponent],
+    };
   }
 
   /**

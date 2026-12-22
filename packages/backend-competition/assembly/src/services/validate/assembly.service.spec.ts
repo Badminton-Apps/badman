@@ -324,7 +324,12 @@ describe("AssemblyValidationService", () => {
         return opponentB.Build();
       };
 
-      const validateRepeatedPair = (readOtherLineUps = true) =>
+      const validateRepeatedPair = (
+        options: { readOtherLineUps?: boolean; readOpponentLineUp?: boolean } = {
+          readOtherLineUps: true,
+          readOpponentLineUp: true,
+        }
+      ) =>
         service.validate(
           {
             systemId: system.id,
@@ -334,7 +339,7 @@ describe("AssemblyValidationService", () => {
             double2: [player777.id, player666.id],
           },
           undefined,
-          { readOtherLineUps }
+          options
         );
 
       it.each([
@@ -376,7 +381,26 @@ describe("AssemblyValidationService", () => {
           assembly: repeatedPair(),
         } as Assembly);
 
-        const validation = await validateRepeatedPair(false);
+        const validation = await validateRepeatedPair({ readOpponentLineUp: false });
+
+        expect(validation.warnings).toEqual([]);
+      });
+
+      // The own side may read the club's other line-ups, but the opponent's stays hidden until
+      // the caller may see it (BAD-485): the warning would tell which pairs it holds (BAD-470).
+      it("does not read the opponent's line-up while the caller may not see it (BAD-470)", async () => {
+        const opponent = await opponentTeam();
+        await encounter.update({ homeTeamId: team.id, awayTeamId: opponent.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: opponent.id,
+          assembly: repeatedPair(),
+        } as Assembly);
+
+        const validation = await validateRepeatedPair({
+          readOtherLineUps: true,
+          readOpponentLineUp: false,
+        });
 
         expect(validation.warnings).toEqual([]);
       });

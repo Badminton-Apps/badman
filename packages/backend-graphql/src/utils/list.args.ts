@@ -66,6 +66,34 @@ const assertNoProtectedColumns = (args: ListArgs, model?: ListModel) => {
   }
 };
 
+/** The largest page a list returns, unless LIST_MAX_TAKE sets another. */
+export const DEFAULT_LIST_MAX_TAKE = 500;
+
+/** Read per call, so a changed setting needs no restart of the list code. */
+export const listMaxTake = (): number => {
+  const raw = process.env["LIST_MAX_TAKE"]?.trim();
+  const configured = raw ? Number(raw) : Number.NaN;
+  return Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_LIST_MAX_TAKE;
+};
+
+/**
+ * A list returns at most one page of `listMaxTake()` rows. A list without a page size is
+ * left to its resolver: some return every row of one parent (a club's members, an event's
+ * encounters), and the players search sets its own default.
+ */
+const assertPageSize = (args: ListArgs) => {
+  const refuse = (field: "take" | "skip", message: string, extra: Record<string, unknown> = {}) => {
+    throw new GraphQLError(message, {
+      extensions: { code: ErrorCode.BAD_USER_INPUT, field, ...extra },
+    });
+  };
+  if (args.skip != null && args.skip < 0) refuse("skip", "skip cannot be negative");
+  if (args.take == null) return;
+  if (args.take < 0) refuse("take", "take cannot be negative");
+  const max = listMaxTake();
+  if (args.take > max) refuse("take", `A list returns at most ${max} rows per page`, { max });
+};
+
 @InputType()
 export class SortOrderType {
   @Field(() => String)
@@ -108,6 +136,7 @@ export class ListArgs extends WhereArgs {
    */
   static toFindOptions(args: ListArgs, model?: ListModel) {
     assertNoProtectedColumns(args, model);
+    assertPageSize(args);
     return {
       limit: args.take,
       offset: args.skip,

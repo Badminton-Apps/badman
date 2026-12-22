@@ -1638,6 +1638,20 @@ describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
     );
   });
 
+  it.each([
+    ["a page above the list maximum", { take: 5000 }, "take"],
+    ["a filter on a protected column", { where: { email: "x@example.com" } }, "email"],
+  ])(
+    "refuses %s with BAD_USER_INPUT instead of an empty list (BAD-470)",
+    async (_what, args, field) => {
+      sequelizeQuerySpy.mockClear();
+      await expect(
+        resolver.playerEncounterCompetitions(makePlayer("player-1"), args)
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
+      expect(sequelizeQuerySpy).not.toHaveBeenCalled();
+    }
+  );
+
   it("passes playerId as replacement to raw query", async () => {
     sequelizeQuerySpy.mockResolvedValue([]);
 

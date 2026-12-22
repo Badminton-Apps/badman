@@ -134,10 +134,19 @@ describe("PlayersResolver — RankingSystemService integration", () => {
         ? R
         : never);
 
-    await resolver.players({ take: 5000 } as ListArgs);
+    await resolver.players({ take: 400 } as ListArgs);
 
     expect(findAndCountAll).toHaveBeenCalledTimes(1);
     expect(findAndCountAll.mock.calls[0][0]?.limit).toBe(200);
+  });
+
+  it("players: refuses a page above the list maximum (BAD-470)", async () => {
+    const findAndCountAll = jest.spyOn(Player, "findAndCountAll");
+
+    await expect(resolver.players({ take: 5000 } as ListArgs)).rejects.toMatchObject({
+      extensions: { code: "BAD_USER_INPUT", field: "take" },
+    });
+    expect(findAndCountAll).not.toHaveBeenCalled();
   });
 
   it("players: honours a client-supplied take within the allowed window", async () => {
@@ -182,7 +191,7 @@ describe("PlayersResolver — RankingSystemService integration", () => {
   });
 });
 
-describe("PlayersResolver — setting ResolveField (auto-create)", () => {
+describe("PlayersResolver — setting ResolveField", () => {
   let resolver: PlayersResolver;
 
   beforeEach(async () => {
@@ -225,21 +234,24 @@ describe("PlayersResolver — setting ResolveField (auto-create)", () => {
     expect(player.getSetting).toHaveBeenCalledTimes(1);
   });
 
-  it("auto-creates and returns a default settings row when player has sub but no settings", async () => {
-    // Evy Andries / Jeffrey Buysse scenario: logged-in player, no settings row yet
-    const created = { id: "settings-new", playerId: "player-1" } as unknown as Setting;
+  it("returns the default settings without saving them when a player with a login has none", async () => {
+    // A logged-in player without a settings row still gets the defaults (the frontend
+    // needs them); reading must not write, the row is created on the first update.
+    const defaults = { id: "settings-new", playerId: "player-1" } as unknown as Setting;
     const player = {
       id: "player-1",
       sub: "auth0|test-claimed-player",
       getSetting: jest.fn().mockResolvedValue(null),
     } as unknown as Player;
 
-    jest.spyOn(Setting, "create").mockResolvedValue(created as never);
+    const build = jest.spyOn(Setting, "build").mockReturnValue(defaults as never);
+    const create = jest.spyOn(Setting, "create");
 
     const result = await resolver.setting(player);
 
-    expect(Setting.create).toHaveBeenCalledWith({ playerId: "player-1" });
-    expect(result).toBe(created);
+    expect(build).toHaveBeenCalledWith({ playerId: "player-1" });
+    expect(create).not.toHaveBeenCalled();
+    expect(result).toBe(defaults);
   });
 
   it("returns null for federation-imported players without a sub (no settings created)", async () => {
@@ -251,11 +263,13 @@ describe("PlayersResolver — setting ResolveField (auto-create)", () => {
     } as unknown as Player;
 
     const create = jest.spyOn(Setting, "create");
+    const build = jest.spyOn(Setting, "build");
 
     const result = await resolver.setting(player);
 
     expect(result).toBeNull();
     expect(create).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
   });
 });
 

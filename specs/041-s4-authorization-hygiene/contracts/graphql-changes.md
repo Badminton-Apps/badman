@@ -129,5 +129,6 @@ The queue admin queries list every queue, including points and places. Failed jo
 
 ## Production behaviour
 
-- **Introspection:** off in production. Code generation uses a local or staging API.
-- **CORS:** allowed origins come from configuration.
+- **Introspection:** controlled by `GRAPHQL_INTROSPECTION`, on by default. It stays on until the frontend builds from a committed schema (BAD-501), because the frontend build generates its types from the API it is built against.
+- **CORS:** allowed origins come from `CORS_ORIGINS`. While it is unset every origin is allowed; each environment sets it (BAD-432).
+- **Errors:** no stack traces in responses on staging and production; request variables are never sent to usage reporting.

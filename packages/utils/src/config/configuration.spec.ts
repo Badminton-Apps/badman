@@ -51,4 +51,45 @@ describe("configSchema", () => {
       ])
     );
   });
+
+  describe("API exposure settings (BAD-470)", () => {
+    const keysOf = (env: Record<string, unknown>) =>
+      failingKeys(env).filter((key) =>
+        ["CORS_ORIGINS", "GRAPHQL_INTROSPECTION", "LIST_MAX_TAKE"].includes(key)
+      );
+
+    it("accepts them set or blank", () => {
+      expect(
+        keysOf({
+          CORS_ORIGINS: "https://a.example,https://b.example",
+          GRAPHQL_INTROSPECTION: "false",
+          LIST_MAX_TAKE: "500",
+        })
+      ).toEqual([]);
+      expect(keysOf({ CORS_ORIGINS: "", GRAPHQL_INTROSPECTION: "", LIST_MAX_TAKE: "" })).toEqual(
+        []
+      );
+    });
+
+    it.each([
+      ["a host without a scheme", "badman.example"],
+      ["a path", "https://badman.example/app"],
+      ["a trailing slash", "https://badman.example/"],
+      ["a wildcard", "*"],
+      ["a default port", "https://badman.example:443"],
+      ["one bad entry among good ones", "https://a.example,b.example"],
+    ])("rejects CORS_ORIGINS with %s", (_what, value) => {
+      expect(keysOf({ CORS_ORIGINS: value })).toEqual(["CORS_ORIGINS"]);
+    });
+
+    it("accepts CORS_ORIGINS with a port and spaces around the entries", () => {
+      expect(keysOf({ CORS_ORIGINS: " http://localhost:3001 , https://a.example" })).toEqual([]);
+    });
+
+    it("rejects a list size under one and a non-boolean introspection", () => {
+      expect(keysOf({ GRAPHQL_INTROSPECTION: "maybe", LIST_MAX_TAKE: "0" })).toEqual(
+        expect.arrayContaining(["GRAPHQL_INTROSPECTION", "LIST_MAX_TAKE"])
+      );
+    });
+  });
 });

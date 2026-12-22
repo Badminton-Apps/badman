@@ -110,6 +110,7 @@ describe("AssemblyResolver", () => {
       it("skips them for an anonymous caller", async () => {
         await expect(readsOtherLineUps(asUser(undefined))).resolves.toEqual({
           readOtherLineUps: false,
+          readOpponentLineUp: false,
         });
         expect(EncounterCompetition.findByPk).not.toHaveBeenCalled();
       });
@@ -117,24 +118,26 @@ describe("AssemblyResolver", () => {
       it("skips them for the opposing team's captain, also after the start", async () => {
         await expect(readsOtherLineUps(asUser("away-captain"))).resolves.toEqual({
           readOtherLineUps: false,
+          readOpponentLineUp: false,
         });
       });
 
       it("reads them for the team's own captain", async () => {
         await expect(readsOtherLineUps(asUser("home-captain"))).resolves.toEqual({
           readOtherLineUps: true,
+          readOpponentLineUp: true,
         });
       });
 
       it("reads them for a team admin of the team's club", async () => {
         await expect(
           readsOtherLineUps(asUser("club-admin", ["home-club_edit:team"]))
-        ).resolves.toEqual({ readOtherLineUps: true });
+        ).resolves.toEqual({ readOtherLineUps: true, readOpponentLineUp: true });
       });
 
       it("reads them for Badminton Vlaanderen staff", async () => {
         await expect(readsOtherLineUps(asUser("staff", ["change-any:encounter"]))).resolves.toEqual(
-          { readOtherLineUps: true }
+          { readOtherLineUps: true, readOpponentLineUp: true }
         );
       });
 
@@ -144,7 +147,7 @@ describe("AssemblyResolver", () => {
             teamId: OTHER,
             encounterId: "enc-1",
           })
-        ).resolves.toEqual({ readOtherLineUps: false });
+        ).resolves.toEqual({ readOtherLineUps: false, readOpponentLineUp: false });
       });
 
       it("skips them for an encounter that does not exist", async () => {
@@ -152,6 +155,7 @@ describe("AssemblyResolver", () => {
 
         await expect(readsOtherLineUps(asUser("home-captain"))).resolves.toEqual({
           readOtherLineUps: false,
+          readOpponentLineUp: false,
         });
       });
 
@@ -160,7 +164,19 @@ describe("AssemblyResolver", () => {
 
         await expect(
           readsOtherLineUps(asUser("home-captain"), { teamId: SLUG, encounterId: "enc-1" })
-        ).resolves.toEqual({ readOtherLineUps: true });
+        ).resolves.toEqual({ readOtherLineUps: true, readOpponentLineUp: true });
+      });
+      // The own side reads the club's other line-ups at once, but the opponent's only once the
+      // caller may see it: from the planned start (BAD-485, BAD-470).
+      it("reads the opponent's line-up for the own captain only from the start", async () => {
+        jest
+          .spyOn(EncounterCompetition, "findByPk")
+          .mockResolvedValue({ ...encounter, date: new Date("2999-01-01T18:00:00Z") } as never);
+
+        await expect(readsOtherLineUps(asUser("home-captain"))).resolves.toEqual({
+          readOtherLineUps: true,
+          readOpponentLineUp: false,
+        });
       });
     });
   });

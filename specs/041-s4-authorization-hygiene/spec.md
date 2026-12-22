@@ -100,7 +100,7 @@ A player's email, phone, birth date, login id, notification settings and rights 
 2. **Given** a logged-in player, **When** they query their own profile, **Then** they see their own email, phone and settings.
 3. **Given** any caller, **When** they filter a list on a protected field, **Then** the filter is refused; list sizes are capped.
 4. **Given** a user, **When** they read notifications, **Then** they only get their own.
-5. **Given** production, **When** the API runs, **Then** schema introspection is off and request variables are not sent to third parties.
+5. **Given** production, **When** the API runs, **Then** schema introspection is off and request variables are not sent to third parties. *(2026-12-22: introspection stays on until the frontend builds from a committed schema, BAD-501.)*
 6. **Given** an encounter that has not been played, **When** a caller outside the visibility rule in FR-040 (for example an anonymous caller or a player of the opposing team) reads the encounter, its games or its line-ups, **Then** they get no line-up: no saved line-up and no planned players in games without a result. Once a game has a result, its players are public again.
 
 ---
@@ -226,7 +226,7 @@ When rights, roles or important records change, admins can see who did what and 
 - **FR-011**: Notification queries MUST only return the caller's notifications.
 - **FR-012**: Reading a field MUST NOT create rows.
 - **FR-013**: File downloads that contain personal data MUST require a policy.
-- **FR-014**: In production, schema introspection MUST be off, request variables MUST NOT be sent to third parties, and allowed origins MUST be limited to Badman's frontends.
+- **FR-014**: In production, schema introspection MUST be off, request variables MUST NOT be sent to third parties, and allowed origins MUST be limited to Badman's frontends. *(2026-12-22: introspection stays on until the frontend builds from a committed schema, BAD-501; allowed origins come from `CORS_ORIGINS` and stay open until it is set, BAD-432.)*
 - **FR-015**: Which enrollment data is public MUST follow Badminton Vlaanderen's answer in BAD-396.
 - **FR-040**: A team's line-up for an encounter that has not been played MUST only be visible to the callers the line-up rule allows. This covers the saved line-up (complete or draft) and the planned players of games that have no result yet. One rule, checked in one place on the read side, MUST serve every read path. "Played" means the encounter has a result entered; "planned start" is the encounter's current date and time, so a moved encounter follows its new time. Until Badminton Vlaanderen answers (questions on BAD-485), the rule is:
   - Before the planned start: the team's captain and temporary captain, the players on the team's roster for the season, holders of `{clubId}_edit:team` or `{clubId}_enter:results` for the team's club, and holders of `change-any:encounter` or `edit-any:club`.
@@ -306,7 +306,7 @@ When rights, roles or important records change, admins can see who did what and 
 
 - The frontend (separate repository) needs changes for `PERMISSION_DENIED`, the profile claim flow, restoring deleted records, provincial roles and fields that become protected. Those are tracked as frontend tickets next to the backend ones.
 - Today's visibility rules on the `Player` type (the player and the roles that need the data) are the intended rules; this spec extends them to every type, it does not redesign them.
-- Production settings (introspection, origins) can differ from staging and development; the frontend's type generation uses a non-production API.
+- Production settings (introspection, origins) can differ from staging and development; the frontend's type generation uses a non-production API. *(Corrected 2026-12-22: the frontend build generates its types from the API it is built against, so introspection stays on there until BAD-501.)*
 - Soft-deleted records are kept indefinitely; purging old deleted records is not part of this spec.
 - Retention for failed jobs defaults to 30 days unless the plan finds a reason to differ.
 - Encounters, games, memberships and ranking rows are not soft deleted; they keep their current lifecycle, but no longer disappear because a related record is deleted.

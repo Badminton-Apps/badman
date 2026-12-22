@@ -42,7 +42,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 - [x] T021 [US1] Model and migration for `ProfileClaimRequest` in DB/models/personal/profile-claim-request.model.ts (data-model.md)
 - [x] T022 [US1] Test, then an Auth0 `/userinfo` client in BA/services/auth0-userinfo.service.ts (email, email_verified; timeout; no logging of the token)
 - [x] T023 [US1] Tests, then `claimAccount` per contracts/graphql-changes.md (linked, pending, already linked, idempotent pending), plus `profileClaimRequests` and `decideProfileClaimRequest` in GQL/resolvers/player/
-- [ ] T024 [US1] When BAD-395 is answered: role management policies per the answer, tests per mutation
+- [ ] T024 [US1] BAD-395: role management policies per the assumption of 2026-12-21 (R-V2: only Badminton Vlaanderen and holders of the explicit role right; edit rights on the linked club, team or competition do not give it) until Badminton Vlaanderen answers otherwise, tests per mutation
 - [x] T025 [US1] Frontend ticket: profile claim result and the approval screen (BAD-479)
 
 ## Phase 4: Scope-safe update inputs (BAD-469, slice 3, US2)
@@ -54,17 +54,17 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 5: Personal data (BAD-470, slice 4, US3)
 
-- [ ] T030 [US3] Runtime test with the GraphQL module and mocked models: protected fields through `Player`, team roster, club members, players of a game with a result, and line-up validation, anonymous and as the player
-- [ ] T031 [US3] Field middleware `protectedField` in GQL/utils/protected-field.ts on the model `@Field` options in DB/models/player.model.ts; `toPublicPlayer()` where resolvers build plain objects
-- [ ] T032 [US3] Remove `sub` as a GraphQL field; restrict `claims`, `roles`, `permissions`, `setting`; reading `setting` no longer creates a row (tests first)
-- [ ] T033 [US3] Notification queries filtered on the caller (tests first)
-- [ ] T034 [US3] Test, then `ListArgs` deny list for protected keys in `where` and `order` and a `take` cap (500, configurable) in GQL/utils/list.args.ts; check the frontend's largest list request
-- [ ] T035 [US3] Downloads with personal data get a policy (test first)
-- [ ] T036 [US3] Production settings in GQL/grapqhl.module.ts (introspection, `sendVariableValues`, debug) and CORS origins from config in apps/api/src/main.ts; document `CORS_ORIGINS` in .env.example
-- [ ] T037 [US3] When BAD-396 is answered: enrollment read policies per the answer
-- [ ] T038 [US3] Frontend ticket: handle `null` protected fields
-- [ ] T080 [US3] Line-up visibility (FR-040, research R19): tests per role before and after the planned start (list in R19), then, once the BAD-485 check is in `feat/refactor`, route every read of a saved line-up or of the players of a game without a result through the `lineupVisible` policy; a test lists those read paths; follow Badminton Vlaanderen's answer on BAD-485
-- [ ] T081 [US3] Frontend ticket: empty line-ups and games without players on upcoming encounters
+- [x] T030 [US3] (#1234) Runtime test with the GraphQL module and mocked models: protected fields through `Player`, team roster, club members, players of a game with a result, and line-up validation, anonymous and as the player
+- [x] T031 [US3] (#1234, on the model in DB/player-field-visibility.ts) Field middleware `protectedField` in GQL/utils/protected-field.ts on the model `@Field` options in DB/models/player.model.ts; `toPublicPlayer()` where resolvers build plain objects
+- [x] T032 [US3] Restrict `claims`, `roles`, `permissions`, `setting` (#1234); reading `setting` no longer creates a row (BAD-470). `sub` stays a field: others get a fixed placeholder for a linked profile (#1234), which the frontend uses to tell a linked profile from an unlinked one
+- [x] T033 [US3] (#1234) Notification queries filtered on the caller (tests first)
+- [x] T034 [US3] `ListArgs` deny list for protected keys in `where` and `order` (#1234) and a `take` cap (500, `LIST_MAX_TAKE`) in GQL/utils/list.args.ts (BAD-470). The frontend sends at most a table page; a list without `take` is left to its resolver, because a club has up to ~670 members and an event up to ~2,500 encounters; the players search keeps its own default (25) and maximum (200)
+- [x] T035 [US3] Downloads with personal data get a policy: ranking exports (#1234); enrollment, average level, exceptions and locations exports (BAD-470)
+- [x] T036 [US3] (BAD-470) Production settings in GQL/graphql-server-settings.ts (no variables to usage reporting, no stack traces on staging and production via `includeStacktraceInErrorResponses`, introspection behind `GRAPHQL_INTROSPECTION`) and CORS origins from `CORS_ORIGINS` in apps/api/src/cors.ts; both documented in .env.example. Introspection stays on until the frontend builds from a committed schema (BAD-501; the frontend build introspects the API it is built against); `CORS_ORIGINS` unset still allows every origin, so each environment sets it (BAD-432)
+- [ ] T037 [US3] BAD-396: enrollment read policies per the assumption of 2026-12-21 (R-V1: what the app shows today; a club's enrollment details for Badminton Vlaanderen, the club itself and holders of the enrollment claims) until Badminton Vlaanderen answers otherwise. Its own ticket, not part of BAD-470
+- [x] T038 [US3] Frontend ticket: handle `null` protected fields (BAD-492)
+- [x] T080 [US3] (#1233; read-path test in BAD-470) Line-up visibility (FR-040, research R19): tests per role before and after the planned start (list in R19), then, once the BAD-485 check is in `feat/refactor`, route every read of a saved line-up or of the players of a game without a result through the `lineupVisible` policy; a test lists those read paths; follow Badminton Vlaanderen's answer on BAD-485
+- [x] T081 [US3] Frontend ticket: empty line-ups and games without players on upcoming encounters (BAD-492)
 
 ## Phase 6: Authentication plumbing (BAD-471, slice 5, US4)
 
