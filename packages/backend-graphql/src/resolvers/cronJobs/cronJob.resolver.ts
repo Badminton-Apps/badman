@@ -8,8 +8,8 @@ import {
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { ListArgs } from "../../utils";
 import * as cron from "cron";
-import { User } from "@badman/backend-authorization";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { CronService } from "@badman/backend-orchestrator";
 
@@ -22,12 +22,9 @@ export class CronJobResolver {
     private _cronsService: CronService
   ) {}
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Query(() => [CronJob])
   async cronJobs(@User() user: Player, @Args() listArgs: ListArgs): Promise<CronJob[]> {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to view the CronJobs`);
-    }
-
     return CronJob.findAll(ListArgs.toFindOptions(listArgs));
   }
 
@@ -39,15 +36,12 @@ export class CronJobResolver {
     return cronTime.toISO();
   }
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Mutation(() => CronJob)
   async runCronJob(
     @User() user: Player,
     @Args("id", { type: () => ID }) id: string
   ): Promise<CronJob> {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to run this CronJob`);
-    }
-
     const cronJobDb = await CronJob.findByPk(id);
     if (!cronJobDb) {
       throw new NotFoundException(`${CronJob.name}: ${id}`);
@@ -57,12 +51,9 @@ export class CronJobResolver {
     return cronJobDb;
   }
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Mutation(() => CronJob)
   async updateCronJob(@User() user: Player, @Args("data") updateCronJobData: CronJobUpdateInput) {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this CronJob`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     let result: CronJob;

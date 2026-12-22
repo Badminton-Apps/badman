@@ -1,5 +1,5 @@
 import { EncounterListLoaderService, isPlainFilter } from "../../loaders";
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EncounterCompetition,
@@ -18,7 +18,7 @@ import { Sync, SyncQueue } from "@badman/backend-queue";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { GameLinkType, getRankingProtected } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Op } from "sequelize";
@@ -514,6 +514,7 @@ export class GamesResolver {
     return updatedGame;
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament), globalClaim(Permission.SyncCompetition))
   @Mutation(() => Boolean)
   async syncGame(
     @User() user: Player,
@@ -522,10 +523,6 @@ export class GamesResolver {
     @Args("drawId", { type: () => ID, nullable: true }) drawId: string,
     @Args("gameCode", { type: () => ID, nullable: true }) gameCode: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament", "sync:competition"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
     this._syncQueue.add(
       Sync.ScheduleSyncTournamentGame,
       {

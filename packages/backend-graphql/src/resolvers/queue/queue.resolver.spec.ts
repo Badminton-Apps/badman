@@ -1,7 +1,7 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { getQueueToken } from "@nestjs/bull";
-import { UnauthorizedException } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../utils/error-codes";
@@ -62,13 +62,8 @@ describe("QueueResolver", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("queueStats (query)", () => {
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      await expect(resolver.queueStats(buildUser(false))).rejects.toThrow(UnauthorizedException);
-      expect(syncQueue.getWaitingCount).not.toHaveBeenCalled();
-    });
-
     it("aggregates counters for both queues", async () => {
-      const result = await resolver.queueStats(buildUser(true));
+      const result = await resolver.queueStats();
 
       expect(result).toEqual([
         { name: "sync", waiting: 1, active: 1, completed: 1, failed: 1, delayed: 1 },
@@ -78,12 +73,6 @@ describe("QueueResolver", () => {
   });
 
   describe("queueJobs (query)", () => {
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      await expect(resolver.queueJobs(buildUser(false), "sync", "failed", 50)).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("maps bull jobs onto the transport shape", async () => {
       syncQueue.getFailed.mockResolvedValue([
         {
@@ -180,13 +169,6 @@ describe("QueueResolver", () => {
   });
 
   describe("retryQueueJob (mutation)", () => {
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      await expect(resolver.retryQueueJob(buildUser(false), "sync", "1")).rejects.toThrow(
-        UnauthorizedException
-      );
-      expect(syncQueue.getJob).not.toHaveBeenCalled();
-    });
-
     it("rejects a job that no longer exists with QUEUE_JOB_NOT_FOUND", async () => {
       syncQueue.getJob.mockResolvedValue(null);
 
@@ -313,4 +295,21 @@ describe("QueueResolver", () => {
       expect(syncQueue.getJob).not.toHaveBeenCalled();
     });
   });
+});
+
+describe("QueueResolver authorization (declared policies)", () => {
+  it.each(["queueStats", "queueJobs", "retryQueueJob"] as const)(
+    "%s needs change:job",
+    async (method) => {
+      await expect(authorizationOutcome(QueueResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(QueueResolver, method, { user: testPlayer(["edit:competition"]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(QueueResolver, method, { user: testPlayer(["change:job"]) })
+      ).resolves.toBe("allowed");
+    }
+  );
 });

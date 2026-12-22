@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Faq, Player } from "@badman/backend-database";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
@@ -74,12 +74,6 @@ describe("FaqResolver", () => {
   });
 
   describe("createFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks add:faq permission", async () => {
-      await expect(resolver.createFaq(buildUser(false), {} as any)).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("creates faq and commits on success", async () => {
       const newFaq = { id: "f-new" } as unknown as Faq;
       jest.spyOn(Faq, "create").mockResolvedValue(newFaq);
@@ -97,12 +91,6 @@ describe("FaqResolver", () => {
   });
 
   describe("updateFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit:faq permission", async () => {
-      await expect(resolver.updateFaq(buildUser(false), { id: "f-uuid" } as any)).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when faq not found", async () => {
       jest.spyOn(Faq, "findByPk").mockResolvedValue(null);
       await expect(resolver.updateFaq(buildUser(true), { id: "missing" } as any)).rejects.toThrow(
@@ -127,12 +115,6 @@ describe("FaqResolver", () => {
   });
 
   describe("deleteFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit:faq permission", async () => {
-      await expect(resolver.deleteFaq(buildUser(false), "f-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when faq not found", async () => {
       jest.spyOn(Faq, "findByPk").mockResolvedValue(null);
       await expect(resolver.deleteFaq(buildUser(true), "missing")).rejects.toThrow(

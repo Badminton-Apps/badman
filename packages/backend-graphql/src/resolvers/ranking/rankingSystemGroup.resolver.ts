@@ -1,5 +1,5 @@
 import { LoggingAction } from "@badman/utils";
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawTournament,
@@ -15,7 +15,7 @@ import {
   AuditService,
 } from "@badman/backend-database";
 import { PointsService, StartVisualRankingDate } from "@badman/backend-ranking";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
@@ -61,6 +61,7 @@ export class RankingGroupsResolver {
     return group.getSubEventTournaments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.AddEvent))
   @Mutation(() => RankingGroup)
   async addSubEventsToRankingGroup(
     @User() user: Player,
@@ -70,11 +71,6 @@ export class RankingGroupsResolver {
     @Args("tournaments", { type: () => [ID], nullable: true })
     tournaments: string[]
   ) {
-    if (!(await user.hasAnyPermission(["add:event"]))) {
-      throw new UnauthorizedException(
-        `You do not have permission to add subevents to a ranking group`
-      );
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -109,6 +105,7 @@ export class RankingGroupsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.RemoveEvent))
   @Mutation(() => RankingGroup)
   async removeSubEventsToRankingGroup(
     @User() user: Player,
@@ -118,11 +115,6 @@ export class RankingGroupsResolver {
     @Args("tournaments", { type: () => [ID], nullable: true })
     tournaments: string[]
   ) {
-    if (!(await user.hasAnyPermission(["remove:event"]))) {
-      throw new UnauthorizedException(
-        `You do not have permission to remove subevents to a ranking group`
-      );
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 

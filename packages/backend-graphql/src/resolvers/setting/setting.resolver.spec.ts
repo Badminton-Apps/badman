@@ -1,6 +1,7 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
 import { Test, TestingModule } from "@nestjs/testing";
-import { UnauthorizedException, NotFoundException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Sequelize } from "sequelize-typescript";
 import { SettingResolver } from "./setting.resolver";
 import { AdminSetting, AdminSettingUpdateInput, Player } from "@badman/backend-database";
@@ -85,6 +86,36 @@ describe("SettingResolver", () => {
     });
   });
 
+  describe("updateAdminSetting authorization (declared policy)", () => {
+    const call = (key: string | null, permissions: string[] | null) => {
+      jest
+        .spyOn(AdminSetting, "findByPk")
+        .mockResolvedValue((key ? { id: "some-uuid", key } : null) as never);
+      return authorizationOutcome(SettingResolver, "updateAdminSetting", {
+        user: permissions ? testPlayer(permissions) : undefined,
+        args: { data: { id: "some-uuid" } },
+      });
+    };
+
+    it.each([
+      ["enrollment", ["change:enrollment"], "allowed"],
+      ["enrollment", ["change-any:encounter"], "PERMISSION_DENIED"],
+      ["movingEncounters", ["change-any:encounter"], "allowed"],
+      ["movingEncounters", ["change:enrollment"], "PERMISSION_DENIED"],
+      ["unknown-key", ["change:enrollment", "change-any:encounter"], "PERMISSION_DENIED"],
+    ] as const)("setting %s with %j: %s", async (key, permissions, outcome) => {
+      await expect(call(key, [...permissions])).resolves.toBe(outcome);
+    });
+
+    it("refuses an anonymous caller", async () => {
+      await expect(call("enrollment", null)).resolves.toBe("UNAUTHENTICATED");
+    });
+
+    it("refuses a setting that does not exist", async () => {
+      await expect(call(null, ["change:enrollment"])).resolves.toBe("PERMISSION_DENIED");
+    });
+  });
+
   describe("updateAdminSetting (mutation)", () => {
     const mockUser = (hasPermission: boolean) =>
       ({
@@ -120,43 +151,6 @@ describe("SettingResolver", () => {
       );
 
       expect(mockTransaction.rollback).toHaveBeenCalled();
-    });
-
-    it("should throw UnauthorizedException when user lacks permission", async () => {
-      const user = mockUser(false);
-      const updateData = { id: "some-uuid", enabled: true } as any;
-
-      const mockSettingInstance = {
-        key: "enrollment",
-        update: jest.fn(),
-      };
-
-      jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(mockSettingInstance as any);
-
-      await expect(resolver.updateAdminSetting(user, updateData)).rejects.toThrow(
-        UnauthorizedException
-      );
-
-      expect(user.hasAnyPermission).toHaveBeenCalledWith(["change:enrollment"]);
-      expect(mockTransaction.rollback).toHaveBeenCalled();
-    });
-
-    it("should check the correct permission for the setting key", async () => {
-      const user = mockUser(false);
-      const updateData = { id: "some-uuid", enabled: true } as any;
-
-      const mockSettingInstance = {
-        key: "enrollment",
-        update: jest.fn(),
-      };
-
-      jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(mockSettingInstance as any);
-
-      await expect(resolver.updateAdminSetting(user, updateData)).rejects.toThrow(
-        UnauthorizedException
-      );
-
-      expect(user.hasAnyPermission).toHaveBeenCalledWith(["change:enrollment"]);
     });
 
     it("should update and commit when authorized and setting exists", async () => {

@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   DrawCompetition,
@@ -190,5 +191,25 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
       fallers: 2,
     } as DrawCompetitionUpdateInput);
     expect(flags(standings)).toBe("RF");
+  });
+});
+
+describe("DrawCompetitionResolver authorization (declared policies)", () => {
+  it.each([
+    ["updateDrawCompetition", ["edit:competition"]],
+    ["recalculateDrawCompetitionRankingPoints", ["re-sync:points"]],
+    ["recalculateStandingDraw", ["re-sync:points"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(DrawCompetitionResolver, method, {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(DrawCompetitionResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(DrawCompetitionResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
   });
 });

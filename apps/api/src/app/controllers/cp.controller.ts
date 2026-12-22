@@ -16,7 +16,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   GoneException,
   Headers,
@@ -68,18 +67,9 @@ export class CpController implements OnModuleInit {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Post("generate")
   async generate(@User() user: Player, @Body() body: { eventId: string; locale?: string }) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Authentication required");
-    }
-
-    const hasPermission = await user.hasAnyPermission(["edit:competition"]);
-
-    if (!hasPermission) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     this._cleanupExpiredRecords();
 
     const { eventId, locale = "nl_BE" } = body;

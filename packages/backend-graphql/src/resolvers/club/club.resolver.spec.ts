@@ -862,3 +862,20 @@ describe("ClubsResolver", () => {
     });
   });
 });
+
+describe("ClubsResolver authorization (declared policies)", () => {
+  it.each([
+    ["createClub", ["add:club"]],
+    ["confirmClubPlayerMembership", ["change:transfer"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(ClubsResolver, method, {})).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(ClubsResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(ClubsResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
+  });
+});

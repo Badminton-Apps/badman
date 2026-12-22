@@ -1,14 +1,11 @@
 import { AdminSetting, AdminSettingUpdateInput, Player } from "@badman/backend-database";
 import { Args, Mutation, Query, Resolver } from "@nestjs/graphql";
-import { User } from "@badman/backend-authorization";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Authorize, User } from "@badman/backend-authorization";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { toCalendarDate } from "@badman/utils";
 
-const SETTING_PERMISSIONS: Record<string, string[]> = {
-  enrollment: ["change:enrollment"],
-  movingEncounters: ["change-any:encounter"],
-};
+import { SETTING_PERMISSIONS, settingEditor } from "./setting.policies";
 
 /**
  * The setting dates are calendar days (`date` columns). Clients send the
@@ -42,6 +39,7 @@ export class SettingResolver {
     return AdminSetting.findAll();
   }
 
+  @Authorize(settingEditor)
   @Mutation(() => AdminSetting)
   async updateAdminSetting(
     @User() user: Player,
@@ -55,15 +53,8 @@ export class SettingResolver {
         throw new NotFoundException(`Setting not found`);
       }
 
-      const requiredPermissions = SETTING_PERMISSIONS[setting.key];
-      if (!requiredPermissions) {
+      if (!SETTING_PERMISSIONS[setting.key]) {
         throw new NotFoundException(`No permissions configured for setting "${setting.key}"`);
-      }
-
-      if (!(await user.hasAnyPermission(requiredPermissions))) {
-        throw new UnauthorizedException(
-          `You do not have permission to edit the "${setting.key}" setting`
-        );
       }
 
       const result = await setting.update(

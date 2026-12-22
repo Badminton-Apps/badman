@@ -1,10 +1,10 @@
 import { Claim, Player } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, Field, ID, InputType, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { AuditService } from "@badman/backend-database";
 import { ListArgs } from "../../utils";
 
@@ -40,6 +40,7 @@ export class ClaimResolver {
     return Claim.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditClaims))
   @Mutation(() => Boolean)
   async assignClaim(
     @User() user: Player,
@@ -47,10 +48,6 @@ export class ClaimResolver {
     @Args("playerId", { type: () => ID }) playerId: string,
     @Args("active") active: boolean
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission([`edit:claims`]))) {
-      throw new UnauthorizedException(`You do not have permission to edit claims`);
-    }
-
     const transaction = await this._sequelize.transaction();
     try {
       const player = await Player.findByPk(playerId, {
@@ -75,15 +72,12 @@ export class ClaimResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditClaims))
   @Mutation(() => Boolean)
   async assignClaims(
     @User() user: Player,
     @Args("claims", { type: () => [ClaimInput] }) claims: ClaimInput[]
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["edit:claims"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit claims`);
-    }
-
     const transaction = await this._sequelize.transaction();
     try {
       for (const { playerId, claimId, active } of claims) {

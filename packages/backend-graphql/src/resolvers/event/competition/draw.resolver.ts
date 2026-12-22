@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawCompetitionUpdateInput,
@@ -66,15 +66,12 @@ export class DrawCompetitionResolver {
     return draw.getEncounterCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => DrawCompetition)
   async updateDrawCompetition(
     @User() user: Player,
     @Args("data") updateDrawCompetitionData: DrawCompetitionUpdateInput
   ): Promise<DrawCompetition> {
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to update a competition`);
-    }
-
     // if no transaction is passed, create a new one
     const transaction = await this._sequelize.transaction();
 
@@ -169,16 +166,13 @@ export class DrawCompetitionResolver {
     return results;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateDrawCompetitionRankingPoints(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -228,15 +222,12 @@ export class DrawCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateStandingDraw(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string
   ) {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     const draw = await DrawCompetition.findByPk(drawId, {
       attributes: ["id"],
     });

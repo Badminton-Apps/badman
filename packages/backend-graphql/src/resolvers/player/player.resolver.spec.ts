@@ -875,3 +875,24 @@ describe("PlayersResolver — games ResolveField (line-up visibility)", () => {
     ).toEqual(["played", "line-up", "tournament"]);
   });
 });
+
+describe("PlayersResolver authorization (declared policies)", () => {
+  it.each([
+    ["createPlayer", ["add:player"]],
+    ["updatePlayer", ["edit-any:player"]],
+    ["removePlayer", ["delete:player"]],
+    ["recalculatePlayerRankingPoints", ["re-sync:points"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(PlayersResolver, method, {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(PlayersResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(PlayersResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
+  });
+});

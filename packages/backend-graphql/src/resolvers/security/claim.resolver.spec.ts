@@ -1,5 +1,6 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Claim, Player } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
@@ -63,13 +64,6 @@ describe("ClaimResolver", () => {
   });
 
   describe("assignClaim (mutation)", () => {
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      await expect(
-        resolver.assignClaim(buildUser(false), "c-uuid", "p-uuid", true)
-      ).rejects.toThrow(UnauthorizedException);
-      expect(mockTransaction.rollback).not.toHaveBeenCalled();
-    });
-
     it("throws NotFoundException when player not found", async () => {
       jest.spyOn(Player, "findByPk").mockResolvedValue(null);
       await expect(resolver.assignClaim(buildUser(true), "c-uuid", "p-uuid", true)).rejects.toThrow(
@@ -117,12 +111,6 @@ describe("ClaimResolver", () => {
   });
 
   describe("assignClaims (mutation)", () => {
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      await expect(resolver.assignClaims(buildUser(false), [])).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when a player in the list is not found", async () => {
       jest.spyOn(Player, "findByPk").mockResolvedValue(null);
       await expect(
@@ -237,5 +225,22 @@ describe("ClaimResolver", () => {
       expect(mockTransaction.commit).not.toHaveBeenCalled();
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
+  });
+});
+
+describe("ClaimResolver authorization (declared policies)", () => {
+  it.each([
+    ["assignClaim", ["edit:claims"]],
+    ["assignClaims", ["edit:claims"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(ClaimResolver, method, {})).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(ClaimResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(ClaimResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
   });
 });

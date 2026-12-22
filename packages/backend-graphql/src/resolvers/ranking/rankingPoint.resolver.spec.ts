@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Sequelize } from "sequelize-typescript";
 import { Player, RankingPoint } from "@badman/backend-database";
@@ -86,4 +87,23 @@ describe("RankingPointResolver — player ResolveField", () => {
       expect(results).toHaveLength(10);
     });
   });
+});
+
+describe("RankingPointResolver authorization (declared policies)", () => {
+  it.each([["recalculateRankingPoints", ["re-sync:points"]]] as const)(
+    "%s needs one of %j",
+    async (method, permissions) => {
+      await expect(authorizationOutcome(RankingPointResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(RankingPointResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      for (const permission of permissions) {
+        await expect(
+          authorizationOutcome(RankingPointResolver, method, { user: testPlayer([permission]) })
+        ).resolves.toBe("allowed");
+      }
+    }
+  );
 });

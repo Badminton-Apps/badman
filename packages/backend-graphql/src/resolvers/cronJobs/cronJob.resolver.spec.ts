@@ -1,5 +1,6 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { CronJob, Player } from "@badman/backend-database";
 import { CronService } from "@badman/backend-orchestrator";
@@ -50,25 +51,9 @@ describe("CronJobResolver", () => {
       jest.spyOn(CronJob, "findAll").mockResolvedValue([]);
       expect(await resolver.cronJobs(buildUser(true), {} as any)).toEqual([]);
     });
-
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      const findAll = jest.spyOn(CronJob, "findAll");
-      await expect(resolver.cronJobs(buildUser(false), {} as any)).rejects.toThrow(
-        UnauthorizedException
-      );
-      expect(findAll).not.toHaveBeenCalled();
-    });
   });
 
   describe("runCronJob (mutation)", () => {
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      const findByPk = jest.spyOn(CronJob, "findByPk");
-      await expect(resolver.runCronJob(buildUser(false), "j-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-      expect(findByPk).not.toHaveBeenCalled();
-    });
-
     it("throws NotFoundException when cron job not found", async () => {
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(null);
       await expect(resolver.runCronJob(buildUser(true), "missing")).rejects.toThrow(
@@ -89,12 +74,6 @@ describe("CronJobResolver", () => {
   });
 
   describe("updateCronJob (mutation)", () => {
-    it("throws UnauthorizedException when user lacks change:job permission", async () => {
-      await expect(
-        resolver.updateCronJob(buildUser(false), { id: "j-uuid" } as any)
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when cron job not found", async () => {
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(null);
       await expect(
@@ -179,5 +158,25 @@ describe("CronJobResolver", () => {
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(mockTransaction.commit).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("CronJobResolver authorization (declared policies)", () => {
+  it.each([
+    ["cronJobs", ["change:job"]],
+    ["runCronJob", ["change:job"]],
+    ["updateCronJob", ["change:job"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(CronJobResolver, method, {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(CronJobResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(CronJobResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
   });
 });

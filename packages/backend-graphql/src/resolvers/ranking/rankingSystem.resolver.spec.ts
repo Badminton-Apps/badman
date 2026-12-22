@@ -1,5 +1,6 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Player, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
@@ -69,14 +70,6 @@ describe("RankingSystemResolver — invalidation hook", () => {
       ).rejects.toThrow("db boom");
 
       expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
-      expect(rankingSystemService.invalidate).not.toHaveBeenCalled();
-    });
-
-    it("does NOT call invalidate() when the caller is unauthorized", async () => {
-      await expect(
-        resolver.updateRankingSystem(buildUser(false), { id: "s1" } as any)
-      ).rejects.toThrow(UnauthorizedException);
-
       expect(rankingSystemService.invalidate).not.toHaveBeenCalled();
     });
   });
@@ -217,5 +210,29 @@ describe("RankingSystemResolver — with the real cache (BAD-415, S2 B5)", () =>
     const after = await resolver.rankingSystem("s1");
     expect(after).toMatchObject({ name: "after" });
     jest.restoreAllMocks();
+  });
+});
+
+describe("RankingSystemResolver authorization (declared policies)", () => {
+  it.each([
+    ["createRankingSystem", ["edit:ranking"]],
+    ["updateRankingSystem", ["edit:ranking"]],
+    ["addRankingGroupToRankingSystem", ["edit:ranking"]],
+    ["removeRankingGroupToRankingSystem", ["edit:ranking"]],
+    ["copyRankingSystem", ["edit:ranking"]],
+    ["copyPlacesPoints", ["edit:ranking"]],
+    ["removeRankingSystem", ["edit:ranking"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expect(authorizationOutcome(RankingSystemResolver, method, {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(RankingSystemResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    for (const permission of permissions) {
+      await expect(
+        authorizationOutcome(RankingSystemResolver, method, { user: testPlayer([permission]) })
+      ).resolves.toBe("allowed");
+    }
   });
 });

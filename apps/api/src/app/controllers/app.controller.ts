@@ -1,4 +1,4 @@
-import { AllowAnonymous, Public, User } from "@badman/backend-authorization";
+import { AllowAnonymous, holds, Permission, Public, User } from "@badman/backend-authorization";
 
 import { Player } from "@badman/backend-database";
 import { PlannerService } from "@badman/backend-generator";
@@ -32,6 +32,9 @@ export class AppController {
     private configService: ConfigService<ConfigType>
   ) {}
 
+  // Public so the development-only impersonation below can run for a request
+  // without a login; every caller still needs change:job, checked below.
+  @Public()
   @Post("queue-job")
   async getQueueJob(
     @User() user: Player,
@@ -65,7 +68,7 @@ export class AppController {
       if (isDevelopment && allowNoAuth && asPlayerId) {
         const devUser = await Player.findByPk(asPlayerId);
         if (devUser) {
-          const hasPermission = await devUser.hasAnyPermission(["change:job"]);
+          const hasPermission = await holds(devUser, Permission.ChangeJob);
           if (hasPermission) {
             this.logger.warn(
               `[DEV ONLY] Unauthenticated queue-job: impersonating player ${asPlayerId}. Never enable in production.`
@@ -91,7 +94,7 @@ export class AppController {
       `User (id: ${userForJob.id}) is trying to add a job to the queue with args: ${JSON.stringify(args)}`
     );
 
-    const hasPermission = await userForJob.hasAnyPermission(["change:job"]);
+    const hasPermission = await holds(userForJob, Permission.ChangeJob);
     if (!hasPermission) {
       this.logger.debug(
         `User (id: ${userForJob.id} / ${userForJob?.fullName || "unknown"}) does not have permission to add a job to the queue`

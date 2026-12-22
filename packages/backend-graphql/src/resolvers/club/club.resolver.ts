@@ -197,12 +197,9 @@ export class ClubsResolver {
     return distinctPlayers;
   }
 
+  @Authorize(globalClaim(Permission.AddClub))
   @Mutation(() => Club)
   async createClub(@User() user: Player, @Args("data") newClubData: ClubNewInput) {
-    if (!(await user.hasAnyPermission(["add:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to add a club`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

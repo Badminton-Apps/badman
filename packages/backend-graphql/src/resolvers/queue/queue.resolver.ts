@@ -1,8 +1,8 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, UnauthorizedException } from "@nestjs/common";
+import { Logger } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Job, Queue } from "bull";
 import { GraphQLError } from "graphql";
@@ -10,7 +10,7 @@ import { ErrorCode } from "../../utils/error-codes";
 import { QueueJob, QueueStats } from "./queue.object";
 
 /** Permission required for every operation on this resolver. */
-const QUEUE_PERMISSION = "change:job";
+const QUEUE_PERMISSION = globalClaim(Permission.ChangeJob);
 
 /** The states a job can be listed by. Bull knows more, these are the useful ones. */
 const LISTABLE_STATES = ["waiting", "active", "delayed", "failed"] as const;
@@ -25,13 +25,13 @@ export class QueueResolver {
     @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue
   ) {}
 
+  @Authorize(QUEUE_PERMISSION)
   @Query(() => [QueueStats])
-  async queueStats(@User() user: Player): Promise<QueueStats[]> {
-    await this._assertPermission(user);
-
+  async queueStats(): Promise<QueueStats[]> {
     return Promise.all(this._allQueues().map(([name, queue]) => this._statsFor(name, queue)));
   }
 
+  @Authorize(QUEUE_PERMISSION)
   @Query(() => [QueueJob])
   async queueJobs(
     @User() user: Player,
@@ -39,8 +39,6 @@ export class QueueResolver {
     @Args("state", { type: () => String }) state: string,
     @Args("limit", { type: () => Int, nullable: true, defaultValue: 50 }) limit: number
   ): Promise<QueueJob[]> {
-    await this._assertPermission(user);
-
     const queue = this._getQueue(queueName);
     const listableState = this._getState(state);
 
@@ -57,14 +55,13 @@ export class QueueResolver {
     return jobs.map((job) => this._toQueueJob(job, queueName, listableState));
   }
 
+  @Authorize(QUEUE_PERMISSION)
   @Mutation(() => QueueJob)
   async retryQueueJob(
     @User() user: Player,
     @Args("queue", { type: () => String }) queueName: string,
     @Args("id", { type: () => ID }) id: string
   ): Promise<QueueJob> {
-    await this._assertPermission(user);
-
     const queue = this._getQueue(queueName);
     const job = await queue.getJob(id);
 
@@ -116,12 +113,6 @@ export class QueueResolver {
       });
     }
     return error;
-  }
-
-  private async _assertPermission(user: Player): Promise<void> {
-    if (!(await user.hasAnyPermission([QUEUE_PERMISSION]))) {
-      throw new UnauthorizedException(`You do not have permission to inspect the queues`);
-    }
   }
 
   private _allQueues(): [string, Queue][] {

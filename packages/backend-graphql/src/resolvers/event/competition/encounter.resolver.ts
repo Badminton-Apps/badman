@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   EncounterValidationInput,
   EncounterValidationOutput,
@@ -779,16 +779,13 @@ export class EncounterCompetitionResolver {
     return encounter;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateEncounterCompetitionRankingPoints(
     @User() user: Player,
     @Args("encounterId", { type: () => ID }) encounterId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

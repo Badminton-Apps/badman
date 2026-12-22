@@ -1,5 +1,6 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { AuditService, Player, RankingPlace, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
@@ -127,33 +128,23 @@ describe("RankingPlaceResolver — cache integration", () => {
     });
 
     it.each([
-      ["edit-any:player", ["edit-any:player"]],
-      ["player-1_edit:player", ["player-1_edit:player"]],
-      ["no permissions", []],
-    ])("refuses a user with %s", async (_label: string, granted: string[]) => {
-      const user = userWith(granted);
-      await expect(
-        resolver.updateRankingPlace(user, {
-          id: "place-1",
-          playerId: "player-1",
-          single: 8,
-        } as never)
-      ).rejects.toThrow(UnauthorizedException);
-      await expect(
-        resolver.newRankingPlace(user, { playerId: "player-1", single: 8 } as never)
-      ).rejects.toThrow(UnauthorizedException);
-      await expect(resolver.removeRankingPlace(user, "place-1")).rejects.toThrow(
-        UnauthorizedException
-      );
-      expect(user.hasAnyPermission).toHaveBeenCalledWith(["edit:ranking"]);
-    });
-
-    it("refuses before looking the place up", async () => {
-      const findByPk = jest.spyOn(RankingPlace, "findByPk");
-      await expect(resolver.removeRankingPlace(userWith([]), "missing")).rejects.toThrow(
-        UnauthorizedException
-      );
-      expect(findByPk).not.toHaveBeenCalled();
+      ["edit-any:player", ["edit-any:player"], "PERMISSION_DENIED"],
+      ["player-1_edit:player", ["player-1_edit:player"], "PERMISSION_DENIED"],
+      ["no permissions", [], "PERMISSION_DENIED"],
+      ["edit:ranking", ["edit:ranking"], "allowed"],
+    ] as const)("a user with %s: %s", async (_label, granted, outcome) => {
+      for (const method of [
+        "updateRankingPlace",
+        "newRankingPlace",
+        "removeRankingPlace",
+      ] as const) {
+        await expect(
+          authorizationOutcome(RankingPlaceResolver, method, { user: testPlayer([...granted]) })
+        ).resolves.toBe(outcome);
+        await expect(authorizationOutcome(RankingPlaceResolver, method, {})).resolves.toBe(
+          "UNAUTHENTICATED"
+        );
+      }
     });
 
     it("lets a ranking administrator update and add a place", async () => {
