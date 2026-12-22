@@ -81,17 +81,17 @@ export class NotificationResolver {
 
   @ResolveField(() => EventCompetition)
   async competition(@Parent() notification: Notification): Promise<EventCompetition> {
-    return notification.getCompetition();
+    return notification.getCompetition({ paranoid: false });
   }
 
   @ResolveField(() => EventTournament)
   async tournament(@Parent() notification: Notification): Promise<EventTournament> {
-    return notification.getTournament();
+    return notification.getTournament({ paranoid: false });
   }
 
   @ResolveField(() => Club)
   async club(@Parent() notification: Notification): Promise<Club> {
-    return notification.getClub();
+    return notification.getClub({ paranoid: false });
   }
 
   @LoggedIn()

@@ -571,11 +571,13 @@ export class AssemblyValidationService
           : Promise.resolve(new Map()),
         // Club membership on the day of the encounter (BAD-460); without a
         // date there is nothing to check.
-        encounter?.date ? Club.findByPk(team.clubId, { attributes: ["id", "name"] }) : null,
+        encounter?.date
+          ? Club.findByPk(team.clubId, { attributes: ["id", "name"], paranoid: false })
+          : null,
         encounter?.date && lineUpIds.length > 0
           ? ClubPlayerMembership.findAll({
               where: { playerId: lineUpIds },
-              include: [{ model: Club, attributes: ["id", "name"] }],
+              include: [{ model: Club, attributes: ["id", "name"], paranoid: false }],
               // The newest membership names the player's club in the warning.
               order: [["start", "DESC"]],
             })
@@ -708,8 +710,8 @@ export class AssemblyValidationService
         [Op.or]: [{ homeTeamId: clubTeamIds }, { awayTeamId: clubTeamIds }],
       },
       include: [
-        { model: Team, as: "home", attributes: ["id", "name"] },
-        { model: Team, as: "away", attributes: ["id", "name"] },
+        { model: Team, as: "home", attributes: ["id", "name"], paranoid: false },
+        { model: Team, as: "away", attributes: ["id", "name"], paranoid: false },
       ],
     });
     if (encounters.length === 0) {

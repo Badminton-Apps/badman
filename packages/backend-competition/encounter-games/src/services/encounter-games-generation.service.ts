@@ -45,7 +45,7 @@ export class EncounterGamesGenerationService {
   private async _generate(encounterId: string, transaction: Transaction): Promise<Game[]> {
     // 1. Load encounter with required associations
     const encounter = await EncounterCompetition.findByPk(encounterId, {
-      include: [{ model: Team, as: "home" }],
+      include: [{ model: Team, as: "home", paranoid: false }],
       transaction,
     });
 

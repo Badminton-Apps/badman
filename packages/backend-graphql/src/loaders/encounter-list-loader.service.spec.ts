@@ -37,7 +37,10 @@ describe("EncounterListLoaderService", () => {
     ]);
 
     expect(findAll).toHaveBeenCalledTimes(1);
-    expect(findAll).toHaveBeenCalledWith({ where: { id: { [Op.in]: ["l1", "l2"] } } });
+    expect(findAll).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: ["l1", "l2"] } },
+      paranoid: false,
+    });
     expect(result.map((l) => l?.id ?? null)).toEqual(["l1", "l2", null]);
   });
 
@@ -80,7 +83,10 @@ describe("EncounterListLoaderService", () => {
       where: { gameId: { [Op.in]: ["g1", "g2"] } },
     });
     expect(findPlayers).toHaveBeenCalledTimes(1);
-    expect(findPlayers).toHaveBeenCalledWith({ where: { id: { [Op.in]: ["p1", "p2"] } } });
+    expect(findPlayers).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: ["p1", "p2"] } },
+      paranoid: false,
+    });
     expect(g1.map(({ player, membership }) => [player.id, membership.team])).toEqual([
       ["p1", 1],
       ["p2", 2],
@@ -94,7 +100,10 @@ describe("EncounterListLoaderService", () => {
     await Promise.all([service.location("l1"), service.location("l1")]);
 
     expect(findAll).toHaveBeenCalledTimes(1);
-    expect(findAll).toHaveBeenCalledWith({ where: { id: { [Op.in]: ["l1"] } } });
+    expect(findAll).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: ["l1"] } },
+      paranoid: false,
+    });
   });
 
   it("does not query players when the games have no memberships", async () => {

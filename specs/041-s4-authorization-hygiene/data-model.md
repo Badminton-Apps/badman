@@ -51,12 +51,13 @@ Rules: at most one `PENDING` request per `sub` (partial unique index `WHERE stat
 ### Player
 
 - `sub`: no longer a GraphQL field; partial unique index `WHERE sub IS NOT NULL AND "deletedAt" IS NULL`.
-- `deletedAt`, `deletedById` (soft delete). Slug and member id unique indexes become partial on `"deletedAt" IS NULL`.
+- `deletedAt`, `deletedById` (soft delete). The unique indexes on slug and on first name, last name and member id become partial on `"deletedAt" IS NULL`.
 
-### Club, Team, Location, EventTournament
+### Club, Team, Location, EventCompetition, EventTournament
 
 - `deletedAt`, `deletedById` (soft delete).
-- Unique indexes on slug and natural keys (`Clubs.clubId`, `Teams.link` + season, `EventTournament.visualCode`) become partial on `"deletedAt" IS NULL`.
+- The unique indexes on slug and on the natural keys become partial on `"deletedAt" IS NULL`: `Clubs` (name, `clubId`), `EventCompetitions` (name, season, type, `visualCode`), `EventTournaments` (name, `firstDay`, `visualCode`). Locations have no unique key.
+- Teams keep only the slug index: no unique index on `link` + season, because the production copy has 13 pairs that appear twice, so that index cannot be built (BAD-475, T059).
 
 ### Logging (`system."Logs"`)
 

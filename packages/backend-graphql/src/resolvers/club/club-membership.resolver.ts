@@ -36,11 +36,11 @@ export class ClubPlayerMembershipsResolver {
 
   @ResolveField(() => Club)
   async club(@Parent() membership: ClubPlayerMembership): Promise<Club> {
-    return membership.getClub();
+    return membership.getClub({ paranoid: false });
   }
 
   @ResolveField(() => Player)
   async player(@Parent() membership: ClubPlayerMembership): Promise<Player> {
-    return membership.getPlayer();
+    return membership.getPlayer({ paranoid: false });
   }
 }

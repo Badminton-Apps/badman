@@ -25,6 +25,29 @@
 async function createIndexConcurrently(queryInterface, schema, name, statement) {
   await queryInterface.sequelize.query(statement, { retry: { max: 1 } });
 
+  const state = await indexState(queryInterface, schema, name);
+  if (state === "missing") {
+    throw new Error(`Index ${schema}."${name}" was not created`);
+  }
+  if (state === "invalid") {
+    throw new Error(
+      `Index ${schema}."${name}" is invalid: an earlier build of it failed. ` +
+        `Drop it with DROP INDEX CONCURRENTLY ${schema}."${name}"; and run the migration again.`
+    );
+  }
+}
+
+/**
+ * Whether an index exists, and whether it is valid. An invalid index is the
+ * leftover of a concurrent build that failed; a migration that builds it again
+ * drops it first.
+ *
+ * @param {import('sequelize').QueryInterface} queryInterface
+ * @param {string} schema the schema of the index
+ * @param {string} name the index name
+ * @returns {Promise<"missing" | "valid" | "invalid">}
+ */
+async function indexState(queryInterface, schema, name) {
   const [rows] = await queryInterface.sequelize.query(
     `SELECT i.indisvalid AS valid
        FROM pg_index i
@@ -33,15 +56,8 @@ async function createIndexConcurrently(queryInterface, schema, name, statement) 
       WHERE n.nspname = :schema AND c.relname = :name`,
     { replacements: { schema, name } }
   );
-  if (rows.length === 0) {
-    throw new Error(`Index ${schema}."${name}" was not created`);
-  }
-  if (!rows[0].valid) {
-    throw new Error(
-      `Index ${schema}."${name}" is invalid: an earlier build of it failed. ` +
-        `Drop it with DROP INDEX CONCURRENTLY ${schema}."${name}"; and run the migration again.`
-    );
-  }
+  if (rows.length === 0) return "missing";
+  return rows[0].valid ? "valid" : "invalid";
 }
 
-module.exports = { createIndexConcurrently };
+module.exports = { createIndexConcurrently, indexState };

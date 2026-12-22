@@ -41,7 +41,6 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 import { ClubWithPlayerMembershipType, TeamWithPlayerMembershipType } from "../_interception";
 import { playerAccountField, playerDetailsField, playerSubField } from "../player-field-visibility";
@@ -66,6 +65,8 @@ export function normaliseLoginSub(sub: string | null | undefined): string | null
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted players.
+  paranoid: true,
   schema: "public",
 })
 @ObjectType("Player", { description: "A player is also a logged in user" })
@@ -83,6 +84,11 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
   @Field(() => String, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.STRING)
   email?: string;
@@ -99,9 +105,13 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.DATE)
   birthDate?: Date;
 
-  // One login links one profile (BAD-468). Keep in sync with
-  // database/migrations/20261210110000-players_sub_unique.js (replaces the S2 players_sub_idx).
-  @Index({ name: "players_sub_unique_idx", unique: true, where: { sub: { [Op.ne]: null } } })
+  // One login links one profile that is not deleted (BAD-468, BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js (replaces players_sub_unique_idx).
+  @Index({
+    name: "players_sub_active_key",
+    unique: true,
+    where: { sub: { [Op.ne]: null }, deletedAt: null },
+  })
   @Field(() => String, { nullable: true, middleware: [playerSubField] })
   @Column(DataType.STRING)
   sub?: string;
@@ -122,13 +132,13 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   }
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   firstName?: string;
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   lastName?: string;
@@ -144,12 +154,13 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.BOOLEAN)
   competitionPlayer?: boolean;
 
+  @Index({ name: "players_slug_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   slug?: string;
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   memberId?: string;

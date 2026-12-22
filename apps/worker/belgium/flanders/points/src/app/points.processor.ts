@@ -30,6 +30,8 @@ export class PointProcessor extends FailedJobReporter {
       include: [
         {
           model: Player,
+          // A deleted player keeps their level in the points of a game (BAD-475).
+          paranoid: false,
         },
       ],
     });

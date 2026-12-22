@@ -66,10 +66,12 @@ export class EncounterValidationService extends ValidationService<
         {
           association: "home",
           attributes: ["id", "name", "clubId"],
+          paranoid: false,
         },
         {
           association: "away",
           attributes: ["id", "name", "clubId"],
+          paranoid: false,
         },
       ],
     });
@@ -118,10 +120,12 @@ export class EncounterValidationService extends ValidationService<
         {
           association: "home",
           attributes: ["id", "clubId"],
+          paranoid: false,
         },
         {
           association: "away",
           attributes: ["id", "clubId"],
+          paranoid: false,
         },
       ],
     });

@@ -59,6 +59,8 @@ import { LocationEventTournamentMembership } from "./tournament/location-event-m
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted locations.
+  paranoid: true,
   schema: "event",
 } as TableOptions)
 @ObjectType({ description: "A Location" })
@@ -75,6 +77,11 @@ export class Location extends Model<InferAttributes<Location>, InferCreationAttr
 
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
+
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
 
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)

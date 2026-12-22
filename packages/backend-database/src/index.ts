@@ -7,3 +7,4 @@ export * from "./types";
 export * from "./models";
 export * from "./queries";
 export * from "./audit";
+export * from "./soft-delete";

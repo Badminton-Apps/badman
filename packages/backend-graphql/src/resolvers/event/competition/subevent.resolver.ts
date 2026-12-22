@@ -104,7 +104,8 @@ export class SubEventCompetitionResolver {
     }
 
     // One query counts every player's games in the sub-event, where the old
-    // code ran one query per draw, encounter and game (S2 research C4).
+    // code ran one query per draw, encounter and game (S2 research C4). A deleted
+    // player still counts: these are games that were played (BAD-475).
     const rows = await this._sequelize.query<{
       playerId: string;
       gender: "M" | "F";

@@ -67,8 +67,14 @@ const ADDED: Expected[] = [
   },
 ];
 
-// players_sub_idx was added in S2 and replaced by players_sub_unique_idx (BAD-468).
-const DROPPED = ["lastPlaces_ranking_index", "ranking_index", "players_sub_idx"];
+// players_sub_idx was added in S2 and replaced by players_sub_unique_idx (BAD-468), which
+// became the partial players_sub_active_key with soft delete (BAD-475, soft-delete.spec.ts).
+const DROPPED = [
+  "lastPlaces_ranking_index",
+  "ranking_index",
+  "players_sub_idx",
+  "players_sub_unique_idx",
+];
 
 /**
  * Indexes the same tables already had through `@Index` decorators. `@Table({
@@ -138,13 +144,5 @@ describe("S2 indexes in the model declarations", () => {
 
   it.each(KEPT)("still builds %s", (name) => {
     expect(indexes.has(name)).toBe(true);
-  });
-
-  it("builds players_sub_unique_idx: one login links one profile (BAD-468)", async () => {
-    const index = indexes.get("players_sub_unique_idx");
-    expect(index?.table.split(".").pop()).toBe("Players");
-    expect(await columnsOf("players_sub_unique_idx")).toEqual(["sub"]);
-    expect(index?.sql?.split(/\bWHERE\b/)[1]?.trim()).toBe("`sub` IS NOT NULL");
-    expect(await uniqueFlag("players_sub_unique_idx", index?.table ?? "")).toBe(1);
   });
 });

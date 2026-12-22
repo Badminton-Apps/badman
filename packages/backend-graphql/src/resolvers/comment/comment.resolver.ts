@@ -175,8 +175,8 @@ export class CommentResolver {
     user: Player,
     transaction: Transaction
   ) {
-    const home = await link.getHome();
-    const away = await link.getAway();
+    const home = await link.getHome({ paranoid: false });
+    const away = await link.getAway({ paranoid: false });
 
     // Scope the permission to the side being commented on: comment.clubId comes from the client.
     if (
@@ -210,8 +210,8 @@ export class CommentResolver {
       transaction,
     });
 
-    const home = await link.getHome();
-    const away = await link.getAway();
+    const home = await link.getHome({ paranoid: false });
+    const away = await link.getAway({ paranoid: false });
 
     if (
       !(

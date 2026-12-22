@@ -86,7 +86,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 ## Phase 8: Cascade fixes (BAD-472, slice 7, US5)
 
 - [x] T049 [P] [US5] Read-only check on the production copy: orphan counts for every foreign key in data-model.md "Foreign key actions" (2026-12-22: 0 for every key; every key was ON DELETE CASCADE, all columns nullable, no unvalidated keys)
-- [x] T050 [US5] Migration database/migrations/20261222100000-safe_delete_foreign_keys.js: constraint names looked up in `pg_constraint`; actions per data-model.md; `down` restores `CASCADE`; up, up, down, down, up on the dev database; under 0.5 s on a clone of the production copy
+- [x] T050 [US5] Migration database/migrations/20261222100000-safe_delete_foreign_keys.js: constraint names looked up in `pg_constraint`; actions per data-model.md; `down` restores `CASCADE`; up, up, down, down, up on the dev database; both lock their tables with a 5 s lock_timeout (checked on the dev database against a held lock); under 0.5 s on a clone of the production copy
 - [x] T051 [US5] Model associations declare the same `onDelete` actions (both sides of each association); a test on `sync()` (SQLite) asserts the actions (packages/backend-database/src/models/safe-delete-foreign-keys.spec.ts)
 - [x] T052 [US5] Run the migration on the dev database; delete a player, location and court there and check encounters, teams and games stay (integration test safe-delete-foreign-keys.integration.spec.ts, RUN_INTEGRATION_TESTS=1; also checked on a clone of the production copy). `removeClub`, `deleteTeam` and `deleteTeams` answer a refused delete with `HAS_HISTORY`
 
@@ -101,9 +101,9 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 10: Soft delete (BAD-475, slice 9, US5)
 
-- [ ] T059 [US5] Migrations: `deletedAt`, `deletedById` on the six tables; partial unique indexes (concurrent helper) per data-model.md
-- [ ] T060 [US5] `paranoid: true` on `Club`, `Player`, `Team`, `Location`, `EventCompetition`, `EventTournament`; model index declarations match
-- [ ] T061 [US5] Test listing raw SQL on paranoid tables; add `"deletedAt" IS NULL` filters (search, dashboard, standings and others)
+- [x] T059 [US5] Migrations: `deletedAt`, `deletedById` on the six tables; partial unique indexes (concurrent helper) per data-model.md: 20261223100000-soft_delete_columns.js and 20261223100100-soft_delete_unique_indexes.js; up, up, down, down, up on the dev database; both lock their tables with a 5 s lock_timeout (checked on the dev database against a held lock); about 0.65 s on a clone of the production copy. No team index on link + season: the production copy has 13 duplicate pairs
+- [x] T060 [US5] `paranoid: true` on `Club`, `Player`, `Team`, `Location`, `EventCompetition`, `EventTournament`; model index declarations match
+- [x] T061 [US5] Test listing raw SQL on paranoid tables; add `"deletedAt" IS NULL` filters (search, dashboard, standings and others): four raw queries found (search, a player's encounters, a sub-event's players, the Twizzit flag reset); only the search filters, the others are history or a reset. The test counts references and filters per file. Relation reads that show history (loaders, association getters, worker includes of home and away, the players of a game in the points calculation) read with `paranoid: false`; lists and lookups by id or slug hide deleted records
 - [ ] T062 [US5] Sync processors look up with `paranoid: false` and restore with an audit entry (tests per processor)
 - [ ] T063 [US5] Tests, then `remove*` soft deletes with audit; `restore*` and `deletedRecords` (global only)
 - [ ] T064 [US5] Quickstart US5 on the dev database; frontend ticket for the restore screens

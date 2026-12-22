@@ -78,6 +78,7 @@ export class GamesResolver {
         {
           model: Player,
           as: "players",
+          paranoid: false,
         },
       ],
       ...options,
@@ -353,6 +354,7 @@ export class GamesResolver {
           {
             model: Player,
             through: { attributes: ["team", "player", "single", "double", "mix"] },
+            paranoid: false,
           },
         ],
       });

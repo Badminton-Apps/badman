@@ -263,6 +263,7 @@ export class DrawStandingCompetitionProcessor {
           if (!teams.has(e.homeTeamId) && e.homeTeamId) {
             const homeTeam = await e.getHome({
               transaction,
+              paranoid: false,
               include: [
                 {
                   model: EventEntry,
@@ -277,6 +278,7 @@ export class DrawStandingCompetitionProcessor {
           if (!teams.has(e.awayTeamId) && e.awayTeamId) {
             const awayTeam = await e.getAway({
               transaction,
+              paranoid: false,
               include: [
                 {
                   model: EventEntry,

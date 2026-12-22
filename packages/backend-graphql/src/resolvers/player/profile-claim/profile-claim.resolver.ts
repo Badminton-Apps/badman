@@ -57,6 +57,6 @@ export class ProfileClaimResolver {
   async player(@Parent() request: ProfileClaimRequest): Promise<Player | null> {
     if (request.player) return request.player;
     if (!request.playerId) return null;
-    return Player.findByPk(request.playerId);
+    return Player.findByPk(request.playerId, { paranoid: false });
   }
 }

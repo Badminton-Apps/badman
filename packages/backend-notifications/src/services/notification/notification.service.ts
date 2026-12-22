@@ -306,6 +306,8 @@ export class NotificationService {
       this.push
     );
     const awayTeam = await encounter.getAway({
+      // A deleted team keeps its encounters (BAD-475).
+      paranoid: false,
       include: [
         {
           association: "captain",
@@ -506,12 +508,12 @@ export class NotificationService {
     }
 
     if (!encounter?.home) {
-      const homeTeam = await Team.findByPk(encounter.homeTeamId);
+      const homeTeam = await Team.findByPk(encounter.homeTeamId, { paranoid: false });
       encounter.home = homeTeam as Team | undefined;
     }
 
     if (!encounter?.away) {
-      const awayTeam = await Team.findByPk(encounter.awayTeamId);
+      const awayTeam = await Team.findByPk(encounter.awayTeamId, { paranoid: false });
       encounter.away = awayTeam as Team | undefined;
     }
 
@@ -545,12 +547,19 @@ export class NotificationService {
     }
   }
 
+  // paranoid: false: an encounter against a deleted team still notifies the other team (BAD-475).
   private async _loadEncounterTeams(
     encounter: EncounterCompetition
   ): Promise<{ homeTeam: Team; awayTeam: Team } | null> {
     const [homeTeam, awayTeam] = await Promise.all([
-      Team.findByPk(encounter.homeTeamId, { include: [{ association: "captain" }] }),
-      Team.findByPk(encounter.awayTeamId, { include: [{ association: "captain" }] }),
+      Team.findByPk(encounter.homeTeamId, {
+        paranoid: false,
+        include: [{ association: "captain" }],
+      }),
+      Team.findByPk(encounter.awayTeamId, {
+        paranoid: false,
+        include: [{ association: "captain" }],
+      }),
     ]);
 
     if (!homeTeam || !awayTeam) {
@@ -570,10 +579,12 @@ export class NotificationService {
         {
           association: "home",
           attributes: ["id", "name"],
+          paranoid: false,
         },
         {
           association: "away",
           attributes: ["id", "name"],
+          paranoid: false,
         },
       ],
     });
@@ -584,10 +595,12 @@ export class NotificationService {
         {
           association: "home",
           attributes: ["id", "name"],
+          paranoid: false,
         },
         {
           association: "away",
           attributes: ["id", "name"],
+          paranoid: false,
         },
       ],
     });

@@ -78,6 +78,7 @@ export class RankingController implements OnModuleDestroy {
           {
             model: Player,
             attributes: ["firstName", "lastName", "gender", "memberId"],
+            paranoid: false,
           },
         ],
       });
@@ -158,6 +159,7 @@ export class RankingController implements OnModuleDestroy {
           {
             model: Player,
             attributes: ["firstName", "lastName", "gender", "memberId"],
+            paranoid: false,
           },
         ],
       });
@@ -253,6 +255,7 @@ export class RankingController implements OnModuleDestroy {
           {
             model: Player,
             attributes: ["firstName", "lastName", "gender", "memberId"],
+            paranoid: false,
           },
         ],
       });

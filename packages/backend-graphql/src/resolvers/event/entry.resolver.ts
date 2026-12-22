@@ -67,7 +67,7 @@ export class EventEntryResolver {
 
   @ResolveField(() => [Player])
   async players(@Parent() eventEntry: EventEntry): Promise<Player[]> {
-    return eventEntry.getPlayers();
+    return eventEntry.getPlayers({ paranoid: false });
   }
 
   @ResolveField(() => SubEventCompetition, { nullable: true })

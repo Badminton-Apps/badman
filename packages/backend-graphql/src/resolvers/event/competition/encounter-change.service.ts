@@ -65,7 +65,10 @@ export class EncounterChangeService {
     this.logger.log(`[propose] encounterId=${input.encounterId} userId=${user.id}`);
 
     const encounter = await EncounterCompetition.findByPk(input.encounterId, {
-      include: [{ association: "home" }, { association: "away" }],
+      include: [
+        { association: "home", paranoid: false },
+        { association: "away", paranoid: false },
+      ],
     });
 
     if (!encounter) {
@@ -74,8 +77,8 @@ export class EncounterChangeService {
       });
     }
 
-    const homeTeam = await encounter.getHome();
-    const awayTeam = await encounter.getAway();
+    const homeTeam = await encounter.getHome({ paranoid: false });
+    const awayTeam = await encounter.getAway({ paranoid: false });
 
     const isHome = await holds(
       user,
@@ -207,7 +210,10 @@ export class EncounterChangeService {
       include: [
         {
           association: "encounter",
-          include: [{ association: "home" }, { association: "away" }],
+          include: [
+            { association: "home", paranoid: false },
+            { association: "away", paranoid: false },
+          ],
         },
       ],
     });
@@ -224,7 +230,7 @@ export class EncounterChangeService {
         extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
       });
     }
-    const awayTeam = await encounter.getAway();
+    const awayTeam = await encounter.getAway({ paranoid: false });
 
     const isAway = await holds(
       user,
@@ -375,7 +381,10 @@ export class EncounterChangeService {
           include: [
             {
               association: "encounter",
-              include: [{ association: "home" }, { association: "away" }],
+              include: [
+                { association: "home", paranoid: false },
+                { association: "away", paranoid: false },
+              ],
             },
           ],
         },
@@ -401,7 +410,7 @@ export class EncounterChangeService {
       });
     }
 
-    const homeTeam = await encounter.getHome();
+    const homeTeam = await encounter.getHome({ paranoid: false });
     const isHome = await holds(
       user,
       forClub(homeTeam.clubId, Permission.ChangeEncounter),
@@ -616,7 +625,7 @@ export class EncounterChangeService {
 
     const encounter = await EncounterCompetition.findByPk(input.encounterId, {
       attributes: ["id", "date", "locationId", "drawId"],
-      include: [{ association: "home", attributes: ["id", "clubId"] }],
+      include: [{ association: "home", attributes: ["id", "clubId"], paranoid: false }],
     });
     if (!encounter) {
       throw new GraphQLError(`Encounter not found: ${input.encounterId}`, {

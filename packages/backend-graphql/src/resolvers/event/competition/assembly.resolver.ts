@@ -138,7 +138,10 @@ export class AssemblyResolver {
         .filter((player) => !!player.id)
         .map((player) => [`${player.id}`.toLowerCase(), player])
     );
-    const basePlayers = await Player.findAll({ where: { id: [...stored.keys()] } });
+    const basePlayers = await Player.findAll({
+      where: { id: [...stored.keys()] },
+      paranoid: false,
+    });
 
     return basePlayers
       .map(

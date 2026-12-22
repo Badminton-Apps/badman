@@ -104,11 +104,13 @@ export class AssemblyController {
         homeTeam = data.team;
         awayTeam = await data.encounter.getAway({
           attributes: ["id", "name"],
+          paranoid: false,
         });
         isHomeTeam = true;
       } else {
         homeTeam = await data.encounter.getHome({
           attributes: ["id", "name"],
+          paranoid: false,
         });
         awayTeam = data.team;
         isHomeTeam = false;

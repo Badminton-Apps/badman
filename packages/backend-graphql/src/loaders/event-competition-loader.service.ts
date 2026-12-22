@@ -38,7 +38,11 @@ export class EventCompetitionLoaderService {
       if (ids.length > 1 && process.env["NODE_ENV"] !== "production") {
         this.logger.debug(`batched ${ids.length} event-competition lookups`);
       }
-      const events = await EventCompetition.findAll({ where: { id: { [Op.in]: [...ids] } } });
+      // paranoid: false: the sub-events of a deleted competition still show it (BAD-475).
+      const events = await EventCompetition.findAll({
+        where: { id: { [Op.in]: [...ids] } },
+        paranoid: false,
+      });
       return reindexByKey(ids, events, (e) => e.id);
     } catch (err) {
       this.logger.error(`batch event-competition load failed for ${ids.length} ids`, err);

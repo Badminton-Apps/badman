@@ -66,14 +66,20 @@ async function removeTagged() {
     where: { encounterChangeId: changes.map((c) => c.id) },
     hooks: false,
   });
-  await EncounterChange.destroy({ where: { id: changes.map((c) => c.id) }, hooks: false });
+  await EncounterChange.destroy({
+    where: { id: changes.map((c) => c.id) },
+    hooks: false,
+  });
   await EncounterCompetition.destroy({ where: { id: encounterIds }, hooks: false });
-  await Team.destroy({ where: { id: teamIds }, hooks: false });
+  await Team.destroy({ where: { id: teamIds }, hooks: false, force: true });
   const locations = await Location.findAll({ where: { clubId: clubIds } });
-  await Court.destroy({ where: { locationId: locations.map((l) => l.id) }, hooks: false });
-  await Location.destroy({ where: { id: locations.map((l) => l.id) }, hooks: false });
-  await Player.destroy({ where: { id: playerIds }, hooks: false });
-  await Club.destroy({ where: { id: clubIds }, hooks: false });
+  await Court.destroy({
+    where: { locationId: locations.map((l) => l.id) },
+    hooks: false,
+  });
+  await Location.destroy({ where: { id: locations.map((l) => l.id) }, hooks: false, force: true });
+  await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
+  await Club.destroy({ where: { id: clubIds }, hooks: false, force: true });
 }
 
 async function createFixture(): Promise<Fixture> {
@@ -161,7 +167,7 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
   });
 
   it("deleting a player keeps the encounters, teams and audit entries that refer to them", async () => {
-    await Player.destroy({ where: { id: f.player.id }, hooks: false });
+    await Player.destroy({ where: { id: f.player.id }, hooks: false, force: true });
 
     const encounter = await EncounterCompetition.findByPk(f.encounter.id);
     expect(encounter).not.toBeNull();
@@ -187,7 +193,7 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
   });
 
   it("deleting a location keeps the teams, encounters and proposed dates that refer to it", async () => {
-    await Location.destroy({ where: { id: f.location.id }, hooks: false });
+    await Location.destroy({ where: { id: f.location.id }, hooks: false, force: true });
 
     const home = await Team.findByPk(f.home.id);
     expect(home).not.toBeNull();
@@ -207,8 +213,8 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     expect(await Game.findByPk(f.game.id)).not.toBeNull();
   });
 
-  // The GraphQL layer maps these refusals to HAS_HISTORY by constraint name and by the
-  // "update or delete" message (backend-graphql utils/has-history.ts); pin both here.
+  // A hard delete (a script or purge; the API only soft deletes since BAD-475) is refused by
+  // these keys; pin the constraint name and the "update or delete" message here.
   const refusalOf = async (promise: Promise<unknown>) => {
     try {
       await promise;
@@ -218,16 +224,20 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     throw new Error("expected the delete to be refused");
   };
 
-  it("a team with encounters cannot be deleted", async () => {
-    const err = await refusalOf(Team.destroy({ where: { id: f.home.id }, hooks: false }));
+  it("the hard-delete key refuses a team with encounters", async () => {
+    const err = await refusalOf(
+      Team.destroy({ where: { id: f.home.id }, hooks: false, force: true })
+    );
     expect(err).toBeInstanceOf(ForeignKeyConstraintError);
     expect(err.index).toBe("EncounterCompetitions_homeTeamId_fkey");
     expect(err.parent?.message).toMatch(/^update or delete on table "Teams"/);
     expect(await EncounterCompetition.findByPk(f.encounter.id)).not.toBeNull();
   });
 
-  it("a club with teams cannot be deleted", async () => {
-    const err = await refusalOf(Club.destroy({ where: { id: f.club.id }, hooks: false }));
+  it("the hard-delete key refuses a club with teams", async () => {
+    const err = await refusalOf(
+      Club.destroy({ where: { id: f.club.id }, hooks: false, force: true })
+    );
     expect(err).toBeInstanceOf(ForeignKeyConstraintError);
     expect(err.index).toBe("Teams_clubId_fkey");
     expect(err.parent?.message).toMatch(/^update or delete on table "Clubs"/);
