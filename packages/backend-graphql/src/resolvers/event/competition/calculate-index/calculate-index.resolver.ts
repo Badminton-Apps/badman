@@ -1,5 +1,4 @@
-import { LoggedIn, User } from "@badman/backend-authorization";
-import { Player } from "@badman/backend-database";
+import { LoggedIn } from "@badman/backend-authorization";
 import { IndexCalculationService, isFailure, isSuccess } from "@badman/backend-enrollment";
 import { IsUUID } from "@badman/utils";
 import { Logger } from "@nestjs/common";
@@ -23,8 +22,7 @@ export class CalculateIndexResolver {
       "(PLAYER_NOT_FOUND, SUB_EVENT_NOT_FOUND, RANKING_SYSTEM_NOT_FOUND, INTERNAL_ERROR).",
   })
   async calculateIndex(
-    @Args({ name: "inputs", type: () => [CalculateIndexInput] }) inputs: CalculateIndexInput[],
-    @User() user: Player
+    @Args({ name: "inputs", type: () => [CalculateIndexInput] }) inputs: CalculateIndexInput[]
   ): Promise<CalculateIndexResult[]> {
     if (!inputs || inputs.length === 0) {
       throw new GraphQLError("inputs must be a non-empty array.", {
