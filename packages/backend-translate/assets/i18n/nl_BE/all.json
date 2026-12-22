@@ -321,7 +321,7 @@
         "player-club-none": "<strong>{player.fullName}</strong> heeft op de dag van de ontmoeting geen club",
         "same-pairs": "Dezelfde paren van beide ploegen spelen tegen elkaar in <strong>{game1}</strong> en <strong>{game2}</strong>. De wedstrijdleider wisselt de paren van de bezoekers om bij het startuur.",
         "subtitute-team-index": "s",
-        "incomplete": "De opstelling is onvolledig: <strong>{missing}</strong> wedstrijden hebben geen spelers. De ploeg verliest de laagste wedstrijden.",
+        "incomplete": "De opstelling is onvolledig: <strong>{missing}</strong> wedstrijd(en) niet volledig ingevuld. De ploeg verliest de laagste wedstrijden.",
         "substitute-too-strong": "<strong>{player.fullName}</strong> is sterker dan elke titularis en kan nooit invallen",
         "player-other-line-up": "<strong>{player.fullName}</strong> is ook opgesteld voor {team.name} in {encounter.home.name} - {encounter.away.name} om {encounter.time}"
       }

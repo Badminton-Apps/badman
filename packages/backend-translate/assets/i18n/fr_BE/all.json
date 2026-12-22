@@ -321,7 +321,7 @@
         "player-club-none": "<strong>{player.fullName}</strong> n'a aucun club le jour de la rencontre",
         "same-pairs": "Les mêmes paires des deux équipes se rencontrent dans <strong>{game1}</strong> et <strong>{game2}</strong>. Le juge-arbitre inverse les paires des visiteurs à l'heure de début.",
         "subtitute-team-index": "s",
-        "incomplete": "La composition est incomplète : <strong>{missing}</strong> matchs n'ont pas de joueurs. L'équipe perd les matchs les plus faibles.",
+        "incomplete": "La composition est incomplète : <strong>{missing}</strong> match(s) pas entièrement rempli(s). L'équipe perd les matchs les plus faibles.",
         "substitute-too-strong": "<strong>{player.fullName}</strong> est plus fort que chaque titulaire et ne peut jamais entrer comme remplaçant",
         "player-other-line-up": "<strong>{player.fullName}</strong> est aussi aligné(e) pour {team.name} dans {encounter.home.name} - {encounter.away.name} à {encounter.time}"
       }
