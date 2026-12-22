@@ -3,6 +3,7 @@ import {
   ApolloServerPluginLandingPageProductionDefault,
 } from "@apollo/server/plugin/landingPage/default";
 import { AuthorizationModule } from "@badman/backend-authorization";
+import type { ApolloServerPlugin } from "@apollo/server";
 import { ApolloDriver } from "@nestjs/apollo";
 import { Module } from "@nestjs/common";
 import { GqlModuleOptions, GraphQLModule } from "@nestjs/graphql";
@@ -17,6 +18,7 @@ import { LoadersModule } from "./loaders";
 import { ResilientDateTimeScalar } from "./scalars";
 import { createFormatError } from "./utils/format-error";
 import { graphqlServerSettings } from "./graphql-server-settings";
+import { queryLimitsPlugin } from "./query-limits/query-limits.plugin";
 import {
   AvailabilityModule,
   ClubResolverModule,
@@ -43,12 +45,16 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: async (config: ConfigService<ConfigType>) => {
-        const plugins = [];
+        const plugins: ApolloServerPlugin[] = [];
         const env = config.get<string>("NODE_ENV");
         const settings = graphqlServerSettings({
           env,
           introspection: config.get<boolean | string>("GRAPHQL_INTROSPECTION"),
+          maxDepth: config.get<number | string>("GRAPHQL_MAX_DEPTH"),
+          maxCost: config.get<number | string>("GRAPHQL_MAX_COST"),
         });
+        // Refuses queries over the depth or cost limit before any resolver runs (BAD-487).
+        plugins.push(queryLimitsPlugin(settings.queryLimits));
 
         if (env !== "production") {
           plugins.push(ApolloServerPluginLandingPageLocalDefault({ footer: false }));

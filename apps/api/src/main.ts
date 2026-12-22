@@ -12,6 +12,8 @@ import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app";
 import { corsOptions } from "./cors";
+import { rateLimitSettings, registerRateLimit, trustProxyHops } from "./rate-limit";
+import { TokenVerifier } from "@badman/backend-authorization";
 import { registerRequestContext } from "./request-context";
 
 import fmp from "@fastify/multipart";
@@ -25,6 +27,8 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter({
       bodyLimit: 10048576,
+      // Only the proxies in front of the API may report the client IP (BAD-487).
+      trustProxy: trustProxyHops(process.env["NODE_ENV"], process.env["TRUST_PROXY_HOPS"]),
     }),
     {
       bufferLogs: true,
@@ -69,6 +73,20 @@ async function bootstrap() {
 
   app.enableCors(corsOptions(configService.get<string>("CORS_ORIGINS")));
   Logger.debug("Cors enabled");
+
+  // After CORS, so a 429 still carries the CORS headers (BAD-487).
+  const tokens = app.get(TokenVerifier);
+  await registerRateLimit(
+    app,
+    rateLimitSettings({
+      RATE_LIMIT_MAX: configService.get("RATE_LIMIT_MAX"),
+      RATE_LIMIT_WINDOW_MS: configService.get("RATE_LIMIT_WINDOW_MS"),
+      RATE_LIMIT_FRONTEND_MAX: configService.get("RATE_LIMIT_FRONTEND_MAX"),
+      RATE_LIMIT_FRONTEND_KEY: configService.get("RATE_LIMIT_FRONTEND_KEY"),
+    }),
+    (headers) => tokens.loginSubOf(headers)
+  );
+  Logger.debug("Rate limit enabled");
 
   app.enableVersioning({
     type: VersioningType.URI,

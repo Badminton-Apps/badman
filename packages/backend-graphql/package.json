@@ -34,6 +34,7 @@
     "moment": "^2.30.1",
     "uuid": "^11.0.5",
     "graphql-type-json": "^0.3.2",
+    "graphql-query-complexity": "^2.0.0",
     "graphql": "^16.14.2",
     "dataloader": "^2.2.3",
     "@sentry/nestjs": "^10.43.0",

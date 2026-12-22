@@ -220,6 +220,16 @@ export const configSchema = Joi.object({
   GRAPHQL_INTROSPECTION: Joi.boolean().empty("").optional(),
   LIST_MAX_TAKE: Joi.number().integer().min(1).empty("").optional(),
 
+  // Request limits (BAD-487). See .env.example.
+  GRAPHQL_MAX_DEPTH: Joi.number().integer().min(1).empty("").optional(),
+  GRAPHQL_MAX_COST: Joi.number().integer().min(1).empty("").optional(),
+  RATE_LIMIT_MAX: Joi.number().integer().min(1).empty("").optional(),
+  RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1000).empty("").optional(),
+  RATE_LIMIT_FRONTEND_MAX: Joi.number().integer().min(1).empty("").optional(),
+  // A shared secret: long enough that it cannot be guessed.
+  RATE_LIMIT_FRONTEND_KEY: Joi.string().min(32).empty("").optional(),
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).empty("").optional(),
+
   APOLLO_GRAPH_REF: Joi.when("NODE_ENV", {
     is: Joi.valid("production", "staging", "beta"),
     then: Joi.string().required(),
@@ -321,6 +331,13 @@ export type ConfigType = {
   CORS_ORIGINS?: string;
   GRAPHQL_INTROSPECTION?: boolean;
   LIST_MAX_TAKE?: number;
+  GRAPHQL_MAX_DEPTH?: number;
+  GRAPHQL_MAX_COST?: number;
+  RATE_LIMIT_MAX?: number;
+  RATE_LIMIT_WINDOW_MS?: number;
+  RATE_LIMIT_FRONTEND_MAX?: number;
+  RATE_LIMIT_FRONTEND_KEY?: string;
+  TRUST_PROXY_HOPS?: number;
   RENDER_API_KEY: string;
   RENDER_API_URL: string;
   RENDER_WAIT_TIME?: number;

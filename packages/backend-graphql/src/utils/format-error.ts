@@ -32,6 +32,7 @@ export function errorCodeForStatus(status: number): ErrorCode | undefined {
   if (status === 401) return ErrorCode.UNAUTHENTICATED;
   if (status === 403) return ErrorCode.PERMISSION_DENIED;
   if (status === 404) return ErrorCode.NOT_FOUND;
+  if (status === 429) return ErrorCode.RATE_LIMITED;
   if (status < 500) return ErrorCode.BAD_USER_INPUT;
   return ErrorCode.INTERNAL_ERROR;
 }

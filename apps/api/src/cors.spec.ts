@@ -55,8 +55,8 @@ describe("CORS origins (BAD-470)", () => {
 });
 
 describe("CORS options", () => {
-  it("lets browsers read the request id of a response (BAD-473)", () => {
-    expect(corsOptions(undefined).exposedHeaders).toEqual(["x-request-id"]);
+  it("lets browsers read the request id (BAD-473) and when to retry after a 429 (BAD-487)", () => {
+    expect(corsOptions(undefined).exposedHeaders).toEqual(["x-request-id", "retry-after"]);
   });
 
   it("keeps the methods, credentials and origin check", () => {
