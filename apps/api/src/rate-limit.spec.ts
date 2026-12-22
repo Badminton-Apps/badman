@@ -1,12 +1,15 @@
 import {
   callerKey,
   DEFAULT_RATE_LIMIT_FRONTEND_MAX,
+  DEFAULT_RATE_LIMIT_MODE,
   DEFAULT_RATE_LIMIT_MAX,
   DEFAULT_RATE_LIMIT_WINDOW_MS,
   FRONTEND_BUCKET,
   FRONTEND_KEY_HEADER,
   isFrontendKey,
   isUnlimited,
+  keyTypeOf,
+  OverLimitTracker,
   rateLimitedBody,
   rateLimitSettings,
   trustProxyHops,
@@ -20,12 +23,14 @@ describe("rate limit (BAD-487)", () => {
   describe("rateLimitSettings", () => {
     it("uses the defaults when nothing is configured", () => {
       expect(rateLimitSettings({})).toEqual({
+        mode: "log",
         max: DEFAULT_RATE_LIMIT_MAX,
         windowMs: DEFAULT_RATE_LIMIT_WINDOW_MS,
         frontendMax: DEFAULT_RATE_LIMIT_FRONTEND_MAX,
       });
       expect(
         rateLimitSettings({
+          RATE_LIMIT_MODE: "",
           RATE_LIMIT_MAX: "",
           RATE_LIMIT_WINDOW_MS: "",
           RATE_LIMIT_FRONTEND_MAX: "",
@@ -37,12 +42,25 @@ describe("rate limit (BAD-487)", () => {
     it("takes the configured values", () => {
       expect(
         rateLimitSettings({
+          RATE_LIMIT_MODE: "enforce",
           RATE_LIMIT_MAX: "50",
           RATE_LIMIT_WINDOW_MS: 10_000,
           RATE_LIMIT_FRONTEND_MAX: "900",
           RATE_LIMIT_FRONTEND_KEY: FRONTEND_KEY,
         })
-      ).toEqual({ max: 50, windowMs: 10_000, frontendMax: 900, frontendKey: FRONTEND_KEY });
+      ).toEqual({
+        mode: "enforce",
+        max: 50,
+        windowMs: 10_000,
+        frontendMax: 900,
+        frontendKey: FRONTEND_KEY,
+      });
+    });
+
+    it("only warns by default: enforcing needs RATE_LIMIT_MODE=enforce", () => {
+      expect(DEFAULT_RATE_LIMIT_MODE).toBe("log");
+      expect(rateLimitSettings({ RATE_LIMIT_MODE: "off" }).mode).toBe("off");
+      expect(rateLimitSettings({ RATE_LIMIT_MODE: "strict" }).mode).toBe("log");
     });
   });
 
@@ -110,6 +128,29 @@ describe("rate limit (BAD-487)", () => {
       await expect(
         callerKey({ headers: { [FRONTEND_KEY_HEADER]: "" }, ip: "3.3.3.3" }, {}, noLogin)
       ).resolves.toBe("ip:3.3.3.3");
+    });
+  });
+
+  describe("keyTypeOf", () => {
+    it("names what a key stands for without the key", () => {
+      expect(keyTypeOf("login:auth0|p")).toBe("login");
+      expect(keyTypeOf("ip:1.1.1.1")).toBe("ip");
+      expect(keyTypeOf(FRONTEND_BUCKET)).toBe("frontend");
+    });
+  });
+
+  describe("OverLimitTracker", () => {
+    it("reports the first time a key goes over in a window, then counts", () => {
+      const tracker = new OverLimitTracker();
+      expect(tracker.record("ip:1", 1000, 0)).toEqual({ first: true, over: 1 });
+      expect(tracker.record("ip:1", 1000, 500)).toEqual({ first: false, over: 2 });
+      expect(tracker.record("ip:2", 1000, 500)).toEqual({ first: true, over: 1 });
+    });
+
+    it("reports a key again in its next window", () => {
+      const tracker = new OverLimitTracker();
+      tracker.record("ip:1", 1000, 0);
+      expect(tracker.record("ip:1", 1000, 1000)).toEqual({ first: true, over: 1 });
     });
   });
 

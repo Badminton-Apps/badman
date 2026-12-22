@@ -4,6 +4,7 @@ import {
   getNamedType,
   getNullableType,
   getVariableValues,
+  GraphQLCompositeType,
   GraphQLError,
   GraphQLSchema,
   isCompositeType,
@@ -19,34 +20,50 @@ import {
   getComplexity,
 } from "graphql-query-complexity";
 import { ErrorCode } from "../utils/error-codes";
+import { listMaxTake } from "../utils/list.args";
 
 /**
  * Query size limits (BAD-487). Defaults leave headroom above the frontend's
  * heaviest operation; the measurement is in the BAD-487 pull request.
  */
 export const DEFAULT_QUERY_MAX_DEPTH = 12;
-export const DEFAULT_QUERY_MAX_COST = 100_000;
+export const DEFAULT_QUERY_MAX_COST = 400_000;
 
 /**
- * Rows a list is assumed to return when the operation sets no page size. Lists
- * without one are mostly the children of one parent (a club's teams, a team's
- * players).
+ * Rows a nested list (the children of one parent: a club's teams, a team's
+ * players) is assumed to return when the operation sets no page size. A list on
+ * the root type or a paged result without one returns every row, so it counts as
+ * `listMaxTake()` rows.
  */
 export const DEFAULT_LIST_SIZE = 10;
+
+/**
+ * Depth limit for `__schema` and `__type`. The standard introspection query, which
+ * type generation sends, is 13 levels deep; deeper nesting only multiplies the answer.
+ */
+export const INTROSPECTION_MAX_DEPTH = 15;
 
 export interface QueryLimits {
   maxDepth: number;
   maxCost: number;
 }
 
-/** Introspection (`__schema`, `__type`, `__typename`) is never counted: type generation reads it. */
-const isIntrospectionField = (name: string) => name.startsWith("__");
+/** `__typename` is free; `__schema` and `__type` have their own depth limit. */
+const isTypename = (name: string) => name === "__typename";
+const isIntrospectionRoot = (name: string) => name === "__schema" || name === "__type";
 
-/**
- * The number of nested field levels of the operation, leaves included:
- * `{ club { id } }` is 2. Fragments count where they are spread.
- */
-export function operationDepth(document: DocumentNode, operation: OperationDefinitionNode): number {
+export interface OperationDepths {
+  /** Nested field levels outside introspection, leaves included: `{ club { id } }` is 2. */
+  depth: number;
+  /** The same for `__schema` and `__type` selections, counted from the root. */
+  introspectionDepth: number;
+}
+
+/** Fragments count where they are spread. */
+export function operationDepths(
+  document: DocumentNode,
+  operation: OperationDefinitionNode
+): OperationDepths {
   const fragments = new Map<string, FragmentDefinitionNode>();
   for (const definition of document.definitions) {
     if (definition.kind === Kind.FRAGMENT_DEFINITION) {
@@ -54,30 +71,51 @@ export function operationDepth(document: DocumentNode, operation: OperationDefin
     }
   }
 
-  const depthOf = (selectionSet: SelectionSetNode | undefined, visiting: Set<string>): number => {
-    let deepest = 0;
+  const depthOf = (
+    selectionSet: SelectionSetNode | undefined,
+    visiting: Set<string>,
+    inIntrospection: boolean
+  ): OperationDepths => {
+    const deepest: OperationDepths = { depth: 0, introspectionDepth: 0 };
+    const take = (found: OperationDepths) => {
+      deepest.depth = Math.max(deepest.depth, found.depth);
+      deepest.introspectionDepth = Math.max(deepest.introspectionDepth, found.introspectionDepth);
+    };
     for (const selection of selectionSet?.selections ?? []) {
-      let depth = 0;
       if (selection.kind === Kind.FIELD) {
-        if (isIntrospectionField(selection.name.value)) continue;
-        depth = 1 + depthOf(selection.selectionSet, visiting);
+        const name = selection.name.value;
+        if (isTypename(name)) continue;
+        const introspection = inIntrospection || isIntrospectionRoot(name);
+        const below = depthOf(selection.selectionSet, visiting, introspection);
+        take(
+          introspection
+            ? { depth: 0, introspectionDepth: 1 + below.introspectionDepth }
+            : {
+                depth: 1 + below.depth,
+                introspectionDepth: below.introspectionDepth && 1 + below.introspectionDepth,
+              }
+        );
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-        depth = depthOf(selection.selectionSet, visiting);
+        take(depthOf(selection.selectionSet, visiting, inIntrospection));
       } else {
         const name = selection.name.value;
         const fragment = fragments.get(name);
         // Validation refuses unknown and cyclic fragments before this runs.
         if (!fragment || visiting.has(name)) continue;
         visiting.add(name);
-        depth = depthOf(fragment.selectionSet, visiting);
+        take(depthOf(fragment.selectionSet, visiting, inIntrospection));
         visiting.delete(name);
       }
-      deepest = Math.max(deepest, depth);
     }
     return deepest;
   };
 
-  return depthOf(operation.selectionSet, new Set());
+  return depthOf(operation.selectionSet, new Set(), false);
+}
+
+/** The nesting depth outside introspection, see {@link operationDepths}. */
+export function operationDepth(document: DocumentNode, operation: OperationDefinitionNode): number {
+  return operationDepths(document, operation).depth;
 }
 
 const pageSizeOf = (args: Record<string, unknown>): number | undefined => {
@@ -89,28 +127,30 @@ const pageSizeOf = (args: Record<string, unknown>): number | undefined => {
  * Cost ≈ the number of objects the API may load:
  * - a scalar or enum field costs nothing;
  * - an object costs 1 plus its fields;
- * - a list costs its page size (`take`, else {@link DEFAULT_LIST_SIZE}) times one item;
- * - a paged result (`{ count, rows }` with `take` on the paged field) scales its
- *   rows from the default size to its page size.
- * A field can set its own cost with `@Field({ complexity })`, which wins.
+ * - a list costs its page size times one item. Without `take`, a list on the root
+ *   type counts `listMaxTake()` rows (it returns every row), a nested list
+ *   {@link DEFAULT_LIST_SIZE};
+ * - a paged result (`{ count, rows }`, `take` on the paged field) costs its page
+ *   size (`take`, else `listMaxTake()`) times one row.
+ * Introspection counts like any other field. A field can set its own cost with
+ * `@Field({ complexity })`, which wins.
  */
-const badmanEstimator: ComplexityEstimator = ({
-  field,
-  args,
-  childComplexity,
-}: ComplexityEstimatorArgs) => {
-  if (isIntrospectionField(field.name)) return 0;
-  if (!isCompositeType(getNamedType(field.type))) return 0;
+const badmanEstimator =
+  (rootTypes: ReadonlySet<GraphQLCompositeType | null | undefined>): ComplexityEstimator =>
+  ({ type, field, args, childComplexity }: ComplexityEstimatorArgs) => {
+    if (!isCompositeType(getNamedType(field.type))) return 0;
 
-  const take = pageSizeOf(args);
-  if (isListType(getNullableType(field.type))) {
-    return (take ?? DEFAULT_LIST_SIZE) * (1 + childComplexity);
-  }
-  if (take !== undefined) {
-    return 1 + Math.ceil((childComplexity * take) / DEFAULT_LIST_SIZE);
-  }
-  return 1 + childComplexity;
-};
+    const take = pageSizeOf(args);
+    if (isListType(getNullableType(field.type))) {
+      const rows = take ?? (rootTypes.has(type) ? listMaxTake() : DEFAULT_LIST_SIZE);
+      return rows * (1 + childComplexity);
+    }
+    if (field.args.some((arg) => arg.name === "take")) {
+      // The rows were counted at the nested default size; scale them to the page size.
+      return 1 + Math.ceil((childComplexity * (take ?? listMaxTake())) / DEFAULT_LIST_SIZE);
+    }
+    return 1 + childComplexity;
+  };
 
 export function operationCost(options: {
   schema: GraphQLSchema;
@@ -123,7 +163,10 @@ export function operationCost(options: {
     query: options.document,
     operationName: options.operationName ?? undefined,
     variables: options.variables ?? {},
-    estimators: [fieldExtensionsEstimator(), badmanEstimator],
+    estimators: [
+      fieldExtensionsEstimator(),
+      badmanEstimator(new Set([options.schema.getQueryType(), options.schema.getMutationType()])),
+    ],
   });
 }
 
@@ -158,9 +201,12 @@ export function assertWithinQueryLimits(options: {
   const { schema, document, operation, limits } = options;
   const variables = options.variables ?? {};
 
-  const depth = operationDepth(document, operation);
+  const { depth, introspectionDepth } = operationDepths(document, operation);
   if (depth > limits.maxDepth) {
     throw tooComplex("depth", limits.maxDepth, depth);
+  }
+  if (introspectionDepth > INTROSPECTION_MAX_DEPTH) {
+    throw tooComplex("depth", INTROSPECTION_MAX_DEPTH, introspectionDepth);
   }
 
   // Variables that do not fit the operation are refused by execution before any resolver runs.

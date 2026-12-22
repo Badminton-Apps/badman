@@ -1,11 +1,9 @@
+import { integerSetting, isDeployedEnvironment } from "@badman/utils";
 import {
   DEFAULT_QUERY_MAX_COST,
   DEFAULT_QUERY_MAX_DEPTH,
   QueryLimits,
 } from "./query-limits/query-limits";
-
-/** Environments that serve real users: they get the closed settings. */
-const DEPLOYED_ENVIRONMENTS = ["production", "staging"];
 
 export interface GraphqlServerSettingsInput {
   /** `NODE_ENV`. */
@@ -35,11 +33,6 @@ const asBoolean = (value: boolean | string | undefined): boolean | undefined => 
   return undefined;
 };
 
-const asPositiveInteger = (value: number | string | undefined): number | undefined => {
-  const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-  return typeof parsed === "number" && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
-};
-
 /**
  * The GraphQL settings that differ between a deployed API and a local one (BAD-470).
  *
@@ -53,14 +46,15 @@ export function graphqlServerSettings({
   maxDepth,
   maxCost,
 }: GraphqlServerSettingsInput): GraphqlServerSettings {
-  const deployed = DEPLOYED_ENVIRONMENTS.includes(env ?? "");
+  // Environments that serve real users get the closed settings.
+  const deployed = isDeployedEnvironment(env);
   return {
     introspection: asBoolean(introspection) ?? true,
     includeStacktraceInErrorResponses: !deployed,
     sendVariableValues: { none: true },
     queryLimits: {
-      maxDepth: asPositiveInteger(maxDepth) ?? DEFAULT_QUERY_MAX_DEPTH,
-      maxCost: asPositiveInteger(maxCost) ?? DEFAULT_QUERY_MAX_COST,
+      maxDepth: integerSetting(maxDepth) ?? DEFAULT_QUERY_MAX_DEPTH,
+      maxCost: integerSetting(maxCost) ?? DEFAULT_QUERY_MAX_COST,
     },
   };
 }

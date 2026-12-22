@@ -9,10 +9,15 @@ import { ErrorCode } from "../utils/error-codes";
 import {
   assertWithinQueryLimits,
   DEFAULT_LIST_SIZE,
+  DEFAULT_QUERY_MAX_COST,
+  DEFAULT_QUERY_MAX_DEPTH,
+  INTROSPECTION_MAX_DEPTH,
   operationCost,
   operationDepth,
+  operationDepths,
   QueryLimits,
 } from "./query-limits";
+import { DEFAULT_LIST_MAX_TAKE } from "../utils/list.args";
 
 const schema = buildSchema(`
   type Query {
@@ -70,9 +75,25 @@ const costOf = (query: string, variables: Record<string, unknown> = {}, operatio
 
 const limits: QueryLimits = { maxDepth: 4, maxCost: 100 };
 
-const check = (query: string, variables: Record<string, unknown> = {}) => {
+const check = (
+  query: string,
+  variables: Record<string, unknown> = {},
+  within: QueryLimits = limits
+) => {
   const { document, operation } = operationOf(query);
-  return () => assertWithinQueryLimits({ schema, document, operation, variables, limits });
+  return () => assertWithinQueryLimits({ schema, document, operation, variables, limits: within });
+};
+
+const defaults: QueryLimits = {
+  maxDepth: DEFAULT_QUERY_MAX_DEPTH,
+  maxCost: DEFAULT_QUERY_MAX_COST,
+};
+
+/** `__schema { types { fields { type { fields ... } } } }`, `levels` fields deep. */
+const nestedIntrospection = (levels: number) => {
+  const path = ["__schema", "types"];
+  while (path.length < levels - 1) path.push(path.length % 2 === 0 ? "fields" : "type");
+  return `{ ${path.join(" { ")} { name ${" }".repeat(path.length)} }`;
 };
 
 const refusal = (run: () => void): GraphQLError => {
@@ -111,9 +132,23 @@ describe("query limits (BAD-487)", () => {
       expect(depthOf(query, "Small")).toBe(2);
     });
 
-    it("leaves introspection fields out, so type generation keeps working", () => {
-      expect(depthOf(getIntrospectionQuery())).toBe(0);
+    it("does not count __typename", () => {
       expect(depthOf(`{ __typename club(id: "1") { __typename id } }`)).toBe(2);
+    });
+
+    it("measures __schema and __type apart from the rest of the operation", () => {
+      const { document, operation } = operationOf(
+        `{ club(id: "1") { id } __type(name: "Club") { fields { type { name } } } }`
+      );
+      expect(operationDepths(document, operation)).toEqual({ depth: 2, introspectionDepth: 4 });
+    });
+
+    it("keeps the standard introspection query within the introspection depth limit", () => {
+      const { document, operation } = operationOf(getIntrospectionQuery());
+      const { depth, introspectionDepth } = operationDepths(document, operation);
+      expect(depth).toBe(0);
+      expect(introspectionDepth).toBeGreaterThan(DEFAULT_QUERY_MAX_DEPTH);
+      expect(introspectionDepth).toBeLessThanOrEqual(INTROSPECTION_MAX_DEPTH);
     });
   });
 
@@ -123,10 +158,17 @@ describe("query limits (BAD-487)", () => {
       expect(costOf(`{ club(id: "1") { id teams(take: 2) { id club { id } } } }`)).toBe(1 + 2 * 2);
     });
 
-    it("multiplies a list by its page size, or the default size without one", () => {
+    it("multiplies a list by its page size", () => {
       expect(costOf(`{ players(take: 50) { id } }`)).toBe(50);
-      expect(costOf(`{ players { id } }`)).toBe(DEFAULT_LIST_SIZE);
       expect(costOf(`{ players(take: 50) { club { id } } }`)).toBe(50 * 2);
+    });
+
+    it("counts a root list without a page size at the largest page, as it returns every row", () => {
+      expect(costOf(`{ players { id } }`)).toBe(DEFAULT_LIST_MAX_TAKE);
+    });
+
+    it("counts a nested list without a page size at the default size", () => {
+      expect(costOf(`{ club(id: "1") { players { id } } }`)).toBe(1 + DEFAULT_LIST_SIZE);
     });
 
     it("reads the page size from the variables", () => {
@@ -135,7 +177,7 @@ describe("query limits (BAD-487)", () => {
 
     it("applies the page size of a paged list to its rows", () => {
       expect(costOf(`{ clubs(take: 100) { count rows { id } } }`)).toBe(1 + 100);
-      expect(costOf(`{ clubs { count rows { id } } }`)).toBe(1 + DEFAULT_LIST_SIZE);
+      expect(costOf(`{ clubs { count rows { id } } }`)).toBe(1 + DEFAULT_LIST_MAX_TAKE);
     });
 
     it("adds up aliases of the same field", () => {
@@ -148,8 +190,9 @@ describe("query limits (BAD-487)", () => {
       );
     });
 
-    it("leaves introspection out", () => {
-      expect(costOf(getIntrospectionQuery())).toBe(0);
+    it("counts introspection like other fields, except __typename", () => {
+      expect(costOf(`{ __typename }`)).toBe(0);
+      expect(costOf(`{ __schema { types { name } } }`)).toBe(1 + DEFAULT_LIST_SIZE);
     });
   });
 
@@ -186,8 +229,29 @@ describe("query limits (BAD-487)", () => {
       );
     });
 
-    it("lets introspection through, however deep", () => {
-      expect(check(getIntrospectionQuery())).not.toThrow();
+    it("lets the standard introspection query through with the default limits", () => {
+      expect(check(getIntrospectionQuery(), {}, defaults)).not.toThrow();
+    });
+
+    it("refuses introspection nested deeper than its own limit", () => {
+      const depthOnly = { ...defaults, maxCost: Number.MAX_SAFE_INTEGER };
+      expect(check(nestedIntrospection(INTROSPECTION_MAX_DEPTH), {}, depthOnly)).not.toThrow();
+      const error = refusal(check(nestedIntrospection(INTROSPECTION_MAX_DEPTH + 1), {}, depthOnly));
+      expect(error.extensions).toEqual(
+        expect.objectContaining({
+          code: ErrorCode.QUERY_TOO_COMPLEX,
+          limit: "depth",
+          max: INTROSPECTION_MAX_DEPTH,
+          actual: INTROSPECTION_MAX_DEPTH + 1,
+        })
+      );
+    });
+
+    it("refuses nested introspection that costs more than the limit", () => {
+      const error = refusal(check(nestedIntrospection(INTROSPECTION_MAX_DEPTH), {}, defaults));
+      expect(error.extensions).toEqual(
+        expect.objectContaining({ code: ErrorCode.QUERY_TOO_COMPLEX, limit: "cost" })
+      );
     });
 
     it("leaves invalid variables to execution, which refuses them", () => {

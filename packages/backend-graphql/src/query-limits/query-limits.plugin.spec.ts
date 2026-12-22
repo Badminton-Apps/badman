@@ -2,6 +2,7 @@ import { ApolloServer } from "@apollo/server";
 import { getIntrospectionQuery } from "graphql";
 import { createFormatError } from "../utils/format-error";
 import { ErrorCode } from "../utils/error-codes";
+import { DEFAULT_QUERY_MAX_COST, DEFAULT_QUERY_MAX_DEPTH } from "./query-limits";
 import { queryLimitsPlugin } from "./query-limits.plugin";
 
 const typeDefs = `
@@ -12,19 +13,22 @@ const typeDefs = `
 
 const resolve = jest.fn(() => [{ id: "p1", club: { id: "c1", players: [] } }]);
 
-const server = new ApolloServer({
-  typeDefs,
-  resolvers: { Query: { players: resolve } },
-  plugins: [queryLimitsPlugin({ maxDepth: 3, maxCost: 100 })],
-  formatError: createFormatError({ hideInternalMessages: true, logger: { error: jest.fn() } }),
-});
+const serverWith = (maxDepth: number, maxCost: number) =>
+  new ApolloServer({
+    typeDefs,
+    resolvers: { Query: { players: resolve } },
+    plugins: [queryLimitsPlugin({ maxDepth, maxCost })],
+    formatError: createFormatError({ hideInternalMessages: true, logger: { error: jest.fn() } }),
+  });
+const server = serverWith(3, 100);
+const defaultServer = serverWith(DEFAULT_QUERY_MAX_DEPTH, DEFAULT_QUERY_MAX_COST);
 
 const run = (query: string, variables?: Record<string, unknown>) =>
   server.executeOperation({ query, variables });
 
 describe("queryLimitsPlugin (BAD-487)", () => {
-  beforeAll(() => server.start());
-  afterAll(() => server.stop());
+  beforeAll(() => Promise.all([server.start(), defaultServer.start()]));
+  afterAll(() => Promise.all([server.stop(), defaultServer.stop()]));
   beforeEach(() => resolve.mockClear());
 
   it("runs an operation within the limits", async () => {
@@ -64,8 +68,8 @@ describe("queryLimitsPlugin (BAD-487)", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
-  it("answers the introspection query that type generation sends", async () => {
-    const response = await run(getIntrospectionQuery());
+  it("answers the introspection query that type generation sends, with the default limits", async () => {
+    const response = await defaultServer.executeOperation({ query: getIntrospectionQuery() });
     expect(response.body.kind === "single" && response.body.singleResult.errors).toBeUndefined();
   });
 });

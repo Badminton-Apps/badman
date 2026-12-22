@@ -95,6 +95,7 @@ describe("configSchema", () => {
 
   describe("request limits (BAD-487)", () => {
     const LIMIT_KEYS = [
+      "RATE_LIMIT_MODE",
       "GRAPHQL_MAX_DEPTH",
       "GRAPHQL_MAX_COST",
       "RATE_LIMIT_MAX",
@@ -109,6 +110,7 @@ describe("configSchema", () => {
     it("accepts them set or blank", () => {
       expect(
         keysOf({
+          RATE_LIMIT_MODE: "enforce",
           GRAPHQL_MAX_DEPTH: "12",
           GRAPHQL_MAX_COST: "100000",
           RATE_LIMIT_MAX: "300",
@@ -121,9 +123,14 @@ describe("configSchema", () => {
       expect(keysOf(Object.fromEntries(LIMIT_KEYS.map((key) => [key, ""])))).toEqual([]);
     });
 
-    it("rejects limits under one, a window under a second and a short frontend key", () => {
+    it.each(["off", "log", "enforce"])("accepts RATE_LIMIT_MODE=%s", (mode) => {
+      expect(keysOf({ RATE_LIMIT_MODE: mode })).toEqual([]);
+    });
+
+    it("rejects an unknown mode, limits under one, a short window and a short frontend key", () => {
       expect(
         keysOf({
+          RATE_LIMIT_MODE: "strict",
           GRAPHQL_MAX_DEPTH: "0",
           GRAPHQL_MAX_COST: "-1",
           RATE_LIMIT_MAX: "0",

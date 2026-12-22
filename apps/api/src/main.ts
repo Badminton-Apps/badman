@@ -76,17 +76,15 @@ async function bootstrap() {
 
   // After CORS, so a 429 still carries the CORS headers (BAD-487).
   const tokens = app.get(TokenVerifier);
-  await registerRateLimit(
-    app,
-    rateLimitSettings({
-      RATE_LIMIT_MAX: configService.get("RATE_LIMIT_MAX"),
-      RATE_LIMIT_WINDOW_MS: configService.get("RATE_LIMIT_WINDOW_MS"),
-      RATE_LIMIT_FRONTEND_MAX: configService.get("RATE_LIMIT_FRONTEND_MAX"),
-      RATE_LIMIT_FRONTEND_KEY: configService.get("RATE_LIMIT_FRONTEND_KEY"),
-    }),
-    (headers) => tokens.loginSubOf(headers)
-  );
-  Logger.debug("Rate limit enabled");
+  const rateLimit = rateLimitSettings({
+    RATE_LIMIT_MODE: configService.get("RATE_LIMIT_MODE"),
+    RATE_LIMIT_MAX: configService.get("RATE_LIMIT_MAX"),
+    RATE_LIMIT_WINDOW_MS: configService.get("RATE_LIMIT_WINDOW_MS"),
+    RATE_LIMIT_FRONTEND_MAX: configService.get("RATE_LIMIT_FRONTEND_MAX"),
+    RATE_LIMIT_FRONTEND_KEY: configService.get("RATE_LIMIT_FRONTEND_KEY"),
+  });
+  await registerRateLimit(app, rateLimit, (headers) => tokens.loginSubOf(headers));
+  Logger.log(`Rate limit mode: ${rateLimit.mode}`);
 
   app.enableVersioning({
     type: VersioningType.URI,

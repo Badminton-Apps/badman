@@ -23,19 +23,24 @@ class HealthController {
 
 const FRONTEND_KEY = "k".repeat(40);
 const settings: RateLimitSettings = {
+  mode: "enforce",
   max: 2,
   windowMs: 60_000,
   frontendMax: 4,
   frontendKey: FRONTEND_KEY,
 };
 /** Stands in for the token check: `Bearer valid-<name>` is the login `<name>`. */
-const loginSubOf = async (headers: Record<string, unknown>) => {
+const loginSubOf = jest.fn(async (headers: Record<string, unknown>) => {
   const match = /^Bearer valid-(.+)$/.exec(String(headers["authorization"] ?? ""));
   return match?.[1];
-};
+});
+
+const logger = { warn: jest.fn(), debug: jest.fn() };
 
 /** The API's set-up around the rate limit: proxy trust, prefix, versioning, CORS, error filter. */
-async function createApp(): Promise<NestFastifyApplication> {
+async function createApp(
+  overrides: Partial<RateLimitSettings> = {}
+): Promise<NestFastifyApplication> {
   const moduleRef = await Test.createTestingModule({
     controllers: [ThingController, HealthController],
   }).compile();
@@ -47,7 +52,7 @@ async function createApp(): Promise<NestFastifyApplication> {
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
   app.enableCors(corsOptions(undefined));
   app.useGlobalFilters(new ApiExceptionFilter(app.getHttpAdapter()));
-  await registerRateLimit(app, settings, loginSubOf);
+  await registerRateLimit(app, { ...settings, ...overrides }, loginSubOf, logger);
   // Apollo's route, outside the `api` prefix.
   app
     .getHttpAdapter()
@@ -63,6 +68,9 @@ describe("rate limit over HTTP (BAD-487)", () => {
 
   beforeEach(async () => {
     jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    logger.warn.mockClear();
+    logger.debug.mockClear();
+    loginSubOf.mockClear();
     app = await createApp();
   });
 
@@ -112,6 +120,10 @@ describe("rate limit over HTTP (BAD-487)", () => {
     const refused = await graphql(headers);
 
     expect(refused.statusCode).toBe(429);
+    // Apollo Client only reads the body of an error status in this media type.
+    expect(refused.headers["content-type"]).toBe(
+      "application/graphql-response+json; charset=utf-8"
+    );
     expect(refused.json()).toEqual({
       errors: [
         expect.objectContaining({
@@ -170,7 +182,65 @@ describe("rate limit over HTTP (BAD-487)", () => {
 
   it("never limits the health check", async () => {
     for (let i = 0; i < settings.max + 3; i++) {
-      expect((await get("/api/health", fromClient("1.2.3.4"))).statusCode).toBe(200);
+      expect(
+        (await get("/api/health", { ...fromClient("1.2.3.4"), authorization: "Bearer valid-x" }))
+          .statusCode
+      ).toBe(200);
     }
+    // Skipped before the caller is worked out, so no token is checked.
+    expect(loginSubOf).not.toHaveBeenCalled();
+  });
+
+  it("warns once per caller and window, naming only the caller type and route kind", async () => {
+    const headers = fromClient("11.11.11.11");
+    for (let i = 0; i < settings.max + 3; i++) await get("/api/v1/thing", headers);
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const [message] = logger.warn.mock.calls[0];
+    expect(message).toContain("ip caller over the rate limit on rest");
+    expect(message).toContain("3 requests in the window, limit 2");
+    expect(message).not.toContain("11.11.11.11");
+  });
+
+  it("logs the forwarded-for chain at debug level, for checking the proxy hops", async () => {
+    await get("/api/v1/thing", fromClient("12.12.12.12, 13.13.13.13"));
+    expect(logger.debug).toHaveBeenCalledWith(
+      "x-forwarded-for has 2 entries; client address taken: 13.13.13.13"
+    );
+  });
+
+  describe("in log mode (the default)", () => {
+    beforeEach(async () => {
+      await app.close();
+      app = await createApp({ mode: "log" });
+    });
+
+    it("counts and warns, but refuses nothing", async () => {
+      const headers = { authorization: "Bearer valid-player-9", ...fromClient("14.14.14.14") };
+      for (let i = 0; i < settings.max + 3; i++) {
+        const response = await graphql(headers);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers["x-ratelimit-limit"]).toBeUndefined();
+      }
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      const [message] = logger.warn.mock.calls[0];
+      expect(message).toContain("login caller over the rate limit on graphql");
+      expect(message).toContain("log mode: not refused");
+      expect(message).not.toContain("player-9");
+    });
+  });
+
+  describe("when off", () => {
+    beforeEach(async () => {
+      await app.close();
+      app = await createApp({ mode: "off" });
+    });
+
+    it("neither counts nor refuses", async () => {
+      for (let i = 0; i < settings.max + 3; i++) {
+        expect((await get("/api/v1/thing", fromClient("15.15.15.15"))).statusCode).toBe(200);
+      }
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 <!--
 Versions (newest first):
-- v1.21 — 2026-12-22 — Add "Rate limit: counts per API process, lists without a page size count as 10" (BAD-487).
+- v1.21 — 2026-12-22 — Add "Rate limit and query cost: counts per API process, root lists without a page size" (BAD-487).
 - v1.20 — 2026-12-22 — "Authorization: transition to declared policies": the allow-list and inline checks are gone (BAD-474); only the error messages remain (BAD-477).
 - v1.19 — 2026-12-22 — Add "Line-up rules: blocking check and save are not one transaction" (BAD-452).
 - v1.18 — 2026-12-21 — Add "Line-up visibility: lists are filtered after paging" (BAD-485).
@@ -82,7 +82,7 @@ Versions (newest first):
 | [GraphQL: older update inputs still use OmitType](#graphql-older-update-inputs-still-use-omittype) | Backend | `packages/backend-database/src/models/**/*.model.ts` | ~1 hour per input | the next change to such an input or its update mutation | open |
 | [Authorization: transition to declared policies](#authorization-transition-to-declared-policies) | Backend | `packages/backend-graphql/src/grapqhl.module.ts` | S4 slices 2–11 | BAD-474 converted every check; BAD-477 classifies the plain errors | open |
 | [Line-up visibility: lists are filtered after paging](#line-up-visibility-lists-are-filtered-after-paging) | Backend | `packages/backend-graphql/src/resolvers/player/player.resolver.ts`, `packages/backend-graphql/src/resolvers/game/game.resolver.ts` | ~1 day | A client pages through `Player.games` or `games` and relies on full pages | open |
-| [Rate limit: counts per API process, lists without a page size count as 10](#rate-limit-counts-per-api-process-lists-without-a-page-size-count-as-10) | Backend | `apps/api/src/rate-limit.ts`, `packages/backend-graphql/src/query-limits/query-limits.ts` | ~half day each | the API runs on more than one instance, or a query without `take` shows up in slow-request traces | open |
+| [Rate limit and query cost: counts per API process, root lists without a page size](#rate-limit-and-query-cost-counts-per-api-process-root-lists-without-a-page-size) | Backend | `apps/api/src/rate-limit.ts`, `packages/backend-graphql/src/query-limits/query-limits.ts`, `packages/backend-graphql/src/utils/list.args.ts` | ~half day each | the API runs on more than one instance, or a query without `take` shows up in slow-request traces | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -253,12 +253,12 @@ Versions (newest first):
 - **Fix**: run the check and the save in one transaction that locks the `Assembly` row (or the encounter) first.
 - **Status**: open. **Owner**: unowned.
 
-### Rate limit: counts per API process, lists without a page size count as 10
+### Rate limit and query cost: counts per API process, root lists without a page size
 
-- **Where**: `apps/api/src/rate-limit.ts` (BAD-487) and the cost model in `packages/backend-graphql/src/query-limits/query-limits.ts`.
-- **What**: the rate limit counts in memory, per API process: with more than one instance each one allows `RATE_LIMIT_MAX`, so a caller gets that many times more. The query cost assumes 10 rows for a list without `take`, while several such lists return every row of their parent (a club's members, an event's encounters).
-- **Why we shipped it**: the API runs as one instance, and a shared store (Redis) adds a round trip and a failure mode to every request. Lists without a page size are left to their resolvers since BAD-470; giving them a real size needs a per-field estimate.
-- **Fix**: pass the Redis client as the rate limit's `store` once the API scales out; set `@Field({ complexity })` on the unpaged lists that can grow large.
+- **Where**: `apps/api/src/rate-limit.ts` (BAD-487), the cost model in `packages/backend-graphql/src/query-limits/query-limits.ts` and `ListArgs` in `packages/backend-graphql/src/utils/list.args.ts`.
+- **What**: the rate limit counts in memory, per API process: with more than one instance each one allows `RATE_LIMIT_MAX`, so a caller gets that many times more. Root lists (`games`, `encounterCompetitions`, …) and paged results without `take` return every row of the table or filter, since `ListArgs` leaves a missing page size to the resolver. The cost model counts them as `LIST_MAX_TAKE` rows, which keeps the cost limit meaningful, but the database still reads every row. That makes the frontend's encounter and game lists, which send no `take`, cost about 180,000, and `GRAPHQL_MAX_COST` was raised to 400,000 to let them through. Nested lists without `take` (a club's members, an event's encounters) count as 10 rows and can return more.
+- **Why we shipped it**: the API runs as one instance, and a shared store (Redis) adds a round trip and a failure mode to every request. Giving root lists a default page size changes what the frontend gets back, so it needs the frontend to page first.
+- **Fix**: pass the Redis client as the rate limit's `store` once the API scales out. Give root lists a default `take` (or require one) once the frontend sends it, then lower `GRAPHQL_MAX_COST`; set `@Field({ complexity })` on nested lists that can grow large.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend

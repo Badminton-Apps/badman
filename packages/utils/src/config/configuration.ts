@@ -223,6 +223,8 @@ export const configSchema = Joi.object({
   // Request limits (BAD-487). See .env.example.
   GRAPHQL_MAX_DEPTH: Joi.number().integer().min(1).empty("").optional(),
   GRAPHQL_MAX_COST: Joi.number().integer().min(1).empty("").optional(),
+  // off: no counting; log (default): warn only; enforce: answer 429.
+  RATE_LIMIT_MODE: Joi.string().valid("off", "log", "enforce").empty("").optional(),
   RATE_LIMIT_MAX: Joi.number().integer().min(1).empty("").optional(),
   RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1000).empty("").optional(),
   RATE_LIMIT_FRONTEND_MAX: Joi.number().integer().min(1).empty("").optional(),
@@ -333,6 +335,7 @@ export type ConfigType = {
   LIST_MAX_TAKE?: number;
   GRAPHQL_MAX_DEPTH?: number;
   GRAPHQL_MAX_COST?: number;
+  RATE_LIMIT_MODE?: "off" | "log" | "enforce";
   RATE_LIMIT_MAX?: number;
   RATE_LIMIT_WINDOW_MS?: number;
   RATE_LIMIT_FRONTEND_MAX?: number;

@@ -412,6 +412,9 @@ importers:
       fastify:
         specifier: ^5.0.0
         version: 5.8.5
+      fastify-plugin:
+        specifier: ^6.0.1
+        version: 6.0.1
       ical-generator:
         specifier: ^8.1.1
         version: 8.1.1(@types/luxon@3.7.1)(@types/node@22.19.21)(luxon@3.7.2)(moment-timezone@0.5.48)(moment@2.30.1)
