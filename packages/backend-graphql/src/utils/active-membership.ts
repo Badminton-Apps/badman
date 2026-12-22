@@ -1,4 +1,5 @@
 import { ClubPlayerMembership } from "@badman/backend-database";
+import { membershipCheckInstant } from "@badman/utils";
 import { Op, Transaction } from "sequelize";
 
 /**
@@ -27,22 +28,29 @@ export async function activeClubIdsOf(playerId: string) {
 }
 
 /**
- * Whether the player has a confirmed membership of the club that has not ended.
- * It may start later: during enrollment a team for next season can have a
- * captain whose membership starts on 1 July.
+ * Whether the player has a confirmed membership of the club that runs into the
+ * team's season: it may start later (a transfer on 1 July counts), and it must
+ * not end before the later of today and the season's membership check moment
+ * (`membershipCheckInstant`, midday on 1 July). So in May a membership that
+ * ends on 30 June does not count for next season's team, the same moment the
+ * enrollment's player-club rule uses (BAD-482).
  */
 export async function hasClubMembership(
   playerId: string,
   clubId: string,
-  transaction?: Transaction
+  { season, transaction }: { season: number | undefined; transaction?: Transaction }
 ) {
+  const now = new Date();
+  // Every team has a season; without one only today counts.
+  const seasonStart = season === undefined ? now : membershipCheckInstant(season);
+  const runsPast = seasonStart > now ? seasonStart : now;
   const membership = await ClubPlayerMembership.findOne({
     attributes: ["id"],
     where: {
       playerId,
       clubId,
       confirmed: true,
-      [Op.or]: [{ end: null }, { end: { [Op.gt]: new Date() } }],
+      [Op.or]: [{ end: null }, { end: { [Op.gt]: runsPast } }],
     },
     transaction,
   });

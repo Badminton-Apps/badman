@@ -39,6 +39,12 @@ import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
+import {
+  assertCaptainAndLocationsOfClub,
+  assertLinkOfClub,
+  badUserInput,
+  isClubLocation,
+} from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
 
 @Resolver(() => Team)
@@ -109,7 +115,9 @@ export class TeamsResolver {
     newTeamData: TeamNewInput,
     nationalCountsAsMixed: boolean,
     user: Player,
-    transaction: Transaction
+    transaction: Transaction,
+    /** Added to a refusal, e.g. the team's `inputIndex` in createTeams. */
+    errorExtensions?: Record<string, unknown>
   ): Promise<{
     result: TeamResult;
     indexPayload?: {
@@ -138,15 +146,37 @@ export class TeamsResolver {
       });
     }
 
+    // Idempotent on (link, season) within the club: the club's own team for the
+    // season is returned, also one Badminton Vlaanderen moved to the club. Only
+    // a new team checks the link's history, so another club's team is never
+    // returned and its link not continued (BAD-482).
     if (newTeamData.link) {
       const existing = await Team.findOne({
-        where: { link: newTeamData.link, season: newTeamData.season },
+        where: { link: newTeamData.link, season: newTeamData.season, clubId: dbClub.id },
         transaction,
       });
       if (existing) {
         return { result: { teamId: existing.id, clubId: dbClub.id, alreadyExisted: true } };
       }
     }
+
+    await assertLinkOfClub({
+      link: newTeamData.link,
+      clubId: dbClub.id,
+      season: newTeamData.season as number,
+      allowOtherClubLink: await user.hasAnyPermission(["edit-any:club"]),
+      errorExtensions,
+      transaction,
+    });
+
+    await assertCaptainAndLocationsOfClub({
+      clubId: dbClub.id,
+      season: newTeamData.season as number,
+      captain: { field: "captainId", id: newTeamData.captainId },
+      locations: PREFERRED_LOCATION_FIELDS.map((field) => ({ field, id: newTeamData[field] })),
+      errorExtensions,
+      transaction,
+    });
 
     if (!newTeamData.teamNumber) {
       const types = [newTeamData.type];
@@ -361,7 +391,7 @@ export class TeamsResolver {
 
   @Mutation(() => TeamResult, {
     description:
-      "Create a team for a club. Idempotent on (link, season): when an existing team is found for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, INTERNAL_ERROR). Only Badminton Vlaanderen can create teams outside the enrollment period.",
+      "Create a team for a club. Idempotent on (link, season): when the club already has a team for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, BAD_USER_INPUT, INTERNAL_ERROR). BAD_USER_INPUT names the field: a captain without a confirmed membership of the club (captainId), a preferred location of another club (prefferedLocationId, prefferedLocation2Id), or a link of another club's team (link; only edit-any:club may continue another club's link from an earlier season). Only Badminton Vlaanderen can create teams outside the enrollment period.",
   })
   async createTeam(
     @Args("data") newTeamData: TeamNewInput,
@@ -457,14 +487,22 @@ export class TeamsResolver {
 
       // Sequential — NOT parallel. Team number auto-assignment uses Team.max + 1
       // which is non-atomic; concurrent calls produce duplicate team numbers.
-      for (const team of newTeamData.sort((a, b) => {
-        if (a.type === SubEventTypeEnum.MX && b.type === SubEventTypeEnum.NATIONAL) return 1;
-        if (a.type === SubEventTypeEnum.NATIONAL && b.type === SubEventTypeEnum.MX) return -1;
-        if (a.type === b.type) return (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
-        return (a.type ?? a.name ?? "").localeCompare(b.type ?? b.name ?? "");
-      })) {
+      // A refusal names the team by its position in the caller's input.
+      const ordered = newTeamData
+        .map((team, inputIndex) => ({ team, inputIndex }))
+        .sort(({ team: a }, { team: b }) => {
+          if (a.type === SubEventTypeEnum.MX && b.type === SubEventTypeEnum.NATIONAL) return 1;
+          if (a.type === SubEventTypeEnum.NATIONAL && b.type === SubEventTypeEnum.MX) return -1;
+          if (a.type === b.type) return (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
+          return (a.type ?? a.name ?? "").localeCompare(b.type ?? b.name ?? "");
+        });
+      for (const { team, inputIndex } of ordered) {
         this.logger.debug(`Creating team ${team.name}`);
-        cores.push(await this._createTeamCore(team, nationalCountsAsMixed, user, transaction));
+        cores.push(
+          await this._createTeamCore(team, nationalCountsAsMixed, user, transaction, {
+            inputIndex,
+          })
+        );
       }
 
       const payloads = cores.flatMap((c) => (c.indexPayload ? [c.indexPayload] : []));
@@ -583,7 +621,10 @@ export class TeamsResolver {
       if (team.clubId !== clubId) {
         // The captain and the preferred locations belong to the old club.
         const changes: Partial<Team> = { clubId };
-        if (team.captainId && !(await hasClubMembership(team.captainId, clubId, transaction))) {
+        if (
+          team.captainId &&
+          !(await hasClubMembership(team.captainId, clubId, { season: team.season, transaction }))
+        ) {
           changes.captainId = null as unknown as string;
         }
         for (const field of PREFERRED_LOCATION_FIELDS) {
@@ -626,7 +667,12 @@ export class TeamsResolver {
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
       }
-      await assertClubMember(playerId, team.clubId, "playerId", transaction);
+      await assertCaptainAndLocationsOfClub({
+        clubId: team.clubId,
+        season: team.season,
+        captain: { field: "playerId", id: playerId },
+        transaction,
+      });
       await team.update({ captainId: playerId }, { transaction });
       await transaction.commit();
       return team;
@@ -667,9 +713,18 @@ export class TeamsResolver {
     }
 
     if (input.captainId && input.captainId !== team.captainId) {
-      await assertClubMember(input.captainId, clubId, "captainId", transaction);
+      await assertCaptainAndLocationsOfClub({
+        clubId,
+        season: team.season,
+        captain: { field: "captainId", id: input.captainId },
+        transaction,
+      });
     } else if (moves && team.captainId && input.captainId !== null) {
-      if (!(await hasClubMembership(team.captainId, clubId as string, transaction))) {
+      const member = await hasClubMembership(team.captainId, clubId as string, {
+        season: team.season,
+        transaction,
+      });
+      if (!member) {
         changes["captainId"] = null;
       }
     }
@@ -677,9 +732,12 @@ export class TeamsResolver {
     for (const field of PREFERRED_LOCATION_FIELDS) {
       const locationId = input[field];
       if (locationId && locationId !== team[field]) {
-        if (!(await isClubLocation(locationId, clubId, transaction))) {
-          throw badUserInput("The location must belong to the team's club", field);
-        }
+        await assertCaptainAndLocationsOfClub({
+          clubId,
+          season: team.season,
+          locations: [{ field, id: locationId }],
+          transaction,
+        });
       } else if (moves && team[field] && locationId !== null) {
         if (!(await isClubLocation(team[field] as string, clubId, transaction))) {
           changes[field] = null;
@@ -1130,40 +1188,12 @@ function teamOfData(args: { data?: { id?: string } }) {
   return uuidOrUndefined(args.data?.id);
 }
 
-function badUserInput(message: string, field: string) {
-  return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
-}
-
-async function assertClubMember(
-  playerId: string,
-  clubId: string | undefined,
-  field: string,
-  transaction?: Transaction
-) {
-  if (!clubId || !IsUUID(playerId) || !(await hasClubMembership(playerId, clubId, transaction))) {
-    throw badUserInput("The player must be a member of the team's club", field);
-  }
-}
-
 async function assertClubExists(clubId: string, transaction?: Transaction) {
   if (!(await Club.findByPk(clubId, { attributes: ["id"], transaction }))) {
     throw new GraphQLError("Club not found", {
       extensions: { code: ErrorCode.CLUB_NOT_FOUND, clubId },
     });
   }
-}
-
-async function isClubLocation(
-  locationId: string,
-  clubId: string | undefined,
-  transaction?: Transaction
-) {
-  if (!clubId || !IsUUID(locationId)) return false;
-  const location = await Location.findByPk(locationId, {
-    attributes: ["id", "clubId"],
-    transaction,
-  });
-  return location?.clubId === clubId;
 }
 
 @Resolver(() => TeamWithPlayerMembershipType)

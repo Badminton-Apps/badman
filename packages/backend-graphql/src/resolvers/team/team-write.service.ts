@@ -2,6 +2,7 @@ import { Club, Team, TeamPlayerMembership } from "@badman/backend-database";
 import { Injectable, Logger } from "@nestjs/common";
 import { v4 as uuid } from "uuid";
 import { Transaction } from "sequelize";
+import { assertCaptainAndLocationsOfClub, assertLinkOfClub } from "./team-club-fields";
 
 export interface UpsertTeamCoreArgs {
   link?: string | null;
@@ -16,7 +17,10 @@ export interface UpsertTeamCoreArgs {
   prefferedLocationId?: string | null;
   players: string[];
   txId: string;
+  /** The team's index in the submit input; refusals carry it as `inputIndex`. */
   txIndex: number;
+  /** A global club admin may continue another club's link (BAD-482). */
+  allowOtherClubLink?: boolean;
   transaction: Transaction;
 }
 
@@ -57,8 +61,10 @@ export class TeamWriteService {
     players,
     txId,
     txIndex,
+    allowOtherClubLink = false,
     transaction,
   }: UpsertTeamCoreArgs): Promise<UpsertTeamCoreResult> {
+    const errorExtensions = { inputIndex: txIndex };
     const resolvedLink = link ?? uuid();
     const tempNumber = 1_000_000_000 + txIndex;
     const tempName = `__tmp_${txId}_${txIndex}`;
@@ -72,6 +78,41 @@ export class TeamWriteService {
         lock: transaction.LOCK.UPDATE,
       });
     }
+
+    // The club's own team for the season is matched first (a team Badminton
+    // Vlaanderen moved to the club keeps its link); a new team checks the link.
+    if (!team) {
+      await assertLinkOfClub({
+        link,
+        clubId,
+        season,
+        allowOtherClubLink,
+        errorExtensions,
+        transaction,
+      });
+    }
+
+    // Only values that change are checked: an existing team keeps the captain
+    // and location it already has, as with updateTeam (BAD-469).
+    await assertCaptainAndLocationsOfClub({
+      clubId,
+      season,
+      captain: {
+        field: "captainId",
+        id: captainId && captainId !== team?.captainId ? captainId : null,
+      },
+      locations: [
+        {
+          field: "preferredLocationId",
+          id:
+            prefferedLocationId && prefferedLocationId !== team?.prefferedLocationId
+              ? prefferedLocationId
+              : null,
+        },
+      ],
+      errorExtensions,
+      transaction,
+    });
 
     let alreadyExisted: boolean;
 
