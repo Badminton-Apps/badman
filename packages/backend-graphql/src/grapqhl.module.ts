@@ -71,7 +71,7 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
           // CORS is set on the HTTP server in apps/api/src/main.ts.
           playground: false,
           introspection: settings.introspection,
-          debug: settings.debug,
+          includeStacktraceInErrorResponses: settings.includeStacktraceInErrorResponses,
           autoSchemaFile: join(process.cwd(), "schema.gql"),
           buildSchemaOptions: {
             scalarsMap: [{ type: Date, scalar: ResilientDateTimeScalar }],

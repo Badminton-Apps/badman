@@ -10,8 +10,8 @@ export interface GraphqlServerSettingsInput {
 
 export interface GraphqlServerSettings {
   introspection: boolean;
-  /** Stack traces in error responses. */
-  debug: boolean;
+  /** Stack traces in error responses (Apollo Server 5 ignores `debug`). */
+  includeStacktraceInErrorResponses: boolean;
   /** Whether usage reporting sends the request variables (they can hold personal data). */
   sendVariableValues: { none: true };
 }
@@ -37,7 +37,7 @@ export function graphqlServerSettings({
   const deployed = DEPLOYED_ENVIRONMENTS.includes(env ?? "");
   return {
     introspection: asBoolean(introspection) ?? true,
-    debug: !deployed,
+    includeStacktraceInErrorResponses: !deployed,
     sendVariableValues: { none: true },
   };
 }

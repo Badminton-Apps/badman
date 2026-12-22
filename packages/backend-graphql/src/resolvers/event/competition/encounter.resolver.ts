@@ -140,6 +140,15 @@ export class EncounterCompetitionResolver {
     @User() user: Player,
     @Args() listArgs: ListArgs
   ): Promise<EncounterCompetition[]> {
+    // Checked before the lookup: a refused page size or filter is the caller's error, not one
+    // the catch below hides behind an empty list (BAD-470).
+    const findOptions = ListArgs.toFindOptions({
+      ...listArgs,
+      take: listArgs.take || 3,
+      skip: listArgs.skip || 0,
+      order: listArgs.order || [{ field: "date", direction: "DESC" }],
+    });
+
     try {
       // Use the provided playerId or fall back to the logged-in user's ID
       const targetPlayerId = user?.id;
@@ -238,19 +247,6 @@ export class EncounterCompetitionResolver {
         this.logger.log("[playerEncounterCompetitions] No encounters found for player");
         return [];
       }
-
-      // Set default values for pagination
-      const take = listArgs.take || 3;
-      const skip = listArgs.skip || 0;
-      const order = listArgs.order || [{ field: "date", direction: "DESC" }];
-
-      // Create find options with validated parameters
-      const findOptions = ListArgs.toFindOptions({
-        ...listArgs,
-        take,
-        skip,
-        order,
-      });
 
       // Fetch the actual encounter records
       const encounters = await EncounterCompetition.findAll({

@@ -125,11 +125,14 @@ describe("ListArgs.toFindOptions — list size", () => {
     expect(ListArgs.toFindOptions(listArgs({ take: 50 })).limit).toBe(50);
   });
 
-  it.each(["", "abc", "0", "-5"])("keeps the default for an unusable LIST_MAX_TAKE %p", (value) => {
-    process.env["LIST_MAX_TAKE"] = value;
-    expect(ListArgs.toFindOptions(listArgs({ take: 500 })).limit).toBe(500);
-    expect(refusal({ take: 501 })).toMatchObject({ extensions: { max: 500 } });
-  });
+  it.each(["", "abc", "0", "-5", "12abc", "1.5"])(
+    "keeps the default for an unusable LIST_MAX_TAKE %p",
+    (value) => {
+      process.env["LIST_MAX_TAKE"] = value;
+      expect(ListArgs.toFindOptions(listArgs({ take: 500 })).limit).toBe(500);
+      expect(refusal({ take: 501 })).toMatchObject({ extensions: { max: 500 } });
+    }
+  );
 
   it("refuses a negative page or offset", () => {
     expect(refusal({ take: -1 })).toMatchObject({

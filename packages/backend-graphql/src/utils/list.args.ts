@@ -71,7 +71,8 @@ export const DEFAULT_LIST_MAX_TAKE = 500;
 
 /** Read per call, so a changed setting needs no restart of the list code. */
 export const listMaxTake = (): number => {
-  const configured = Number.parseInt(process.env["LIST_MAX_TAKE"] ?? "", 10);
+  const raw = process.env["LIST_MAX_TAKE"]?.trim();
+  const configured = raw ? Number(raw) : Number.NaN;
   return Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_LIST_MAX_TAKE;
 };
 

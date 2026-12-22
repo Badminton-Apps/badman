@@ -2,11 +2,15 @@ import { graphqlServerSettings } from "./graphql-server-settings";
 
 describe("graphqlServerSettings (BAD-470)", () => {
   it.each(["production", "staging"])("hides stack traces in %s", (env) => {
-    expect(graphqlServerSettings({ env }).debug).toBe(false);
+    expect(graphqlServerSettings({ env }).includeStacktraceInErrorResponses).toBe(false);
   });
 
   it.each(["development", "test", undefined])("shows stack traces in %s", (env) => {
-    expect(graphqlServerSettings({ env }).debug).toBe(true);
+    expect(graphqlServerSettings({ env }).includeStacktraceInErrorResponses).toBe(true);
+  });
+
+  it("does not use the debug option, which Apollo Server 5 ignores", () => {
+    expect(graphqlServerSettings({ env: "staging" })).not.toHaveProperty("debug");
   });
 
   it.each(["production", "staging", "development"])(

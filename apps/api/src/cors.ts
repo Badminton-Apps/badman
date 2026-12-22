@@ -1,13 +1,24 @@
 type OriginCallback = (error: Error | null, allow?: boolean) => void;
 
-const normalise = (origin: string) => origin.trim().replace(/\/+$/, "").toLowerCase();
+/** The origin of a URL as browsers send it, or `undefined` when it is not a URL. */
+const originOf = (value: string): string | undefined => {
+  try {
+    const origin = new URL(value.trim()).origin;
+    return origin === "null" ? undefined : origin;
+  } catch {
+    return undefined;
+  }
+};
 
-/** The origins in `CORS_ORIGINS` (comma separated); empty when it is not set. */
+/**
+ * The origins in `CORS_ORIGINS` (comma separated); empty when it is not set. The config
+ * schema refuses an entry that is not exactly an origin, so nothing is skipped at runtime.
+ */
 export function parseCorsOrigins(configured: string | undefined | null): string[] {
   return (configured ?? "")
     .split(",")
-    .map(normalise)
-    .filter((origin) => origin.length > 0);
+    .map(originOf)
+    .filter((origin): origin is string => origin !== undefined);
 }
 
 /**
@@ -23,6 +34,7 @@ export function corsOriginCheck(configured: string | undefined | null) {
       callback(null, true);
       return;
     }
-    callback(null, allowed.includes(normalise(origin)));
+    const requested = originOf(origin);
+    callback(null, requested !== undefined && allowed.includes(requested));
   };
 }

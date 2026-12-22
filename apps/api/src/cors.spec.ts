@@ -33,6 +33,22 @@ describe("CORS origins (BAD-470)", () => {
     ).resolves.toBe(false);
   });
 
+  it("compares origins as URLs, so a default port or a capital matches", async () => {
+    await expect(answer("https://badman.example", "https://Badman.example:443")).resolves.toBe(
+      true
+    );
+  });
+
+  it("refuses an Origin header that is not a URL", async () => {
+    await expect(answer("https://badman.example", "null")).resolves.toBe(false);
+  });
+
+  it("skips a configured entry that is not a URL", () => {
+    expect(parseCorsOrigins("badman.example,https://staging.example")).toEqual([
+      "https://staging.example",
+    ]);
+  });
+
   it("answers a request without an Origin header, such as a server or a script", async () => {
     await expect(answer("https://badman.example", undefined)).resolves.toBe(true);
   });

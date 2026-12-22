@@ -62,6 +62,19 @@ class PlayerShapesResolver {
   rankingPlayer() {
     return playerRow();
   }
+
+  // The shapes the game and assembly resolvers build by spreading toJSON() (BAD-470): the
+  // membership carries its own id, which the player's id must override.
+  @Query(() => GamePlayerMembershipType)
+  gamePlayerSpread() {
+    const membership = { id: "membership-1", gameId: "game-1", playerId: PLAYER_ID, team: 1 };
+    return { ...membership, ...playerRow(), single: 5, double: 5, mix: 5 };
+  }
+
+  @Query(() => PlayerRankingType)
+  rankingPlayerSpread() {
+    return { ...playerRow(), single: 5, double: 6, mix: 7 };
+  }
 }
 
 const viewer = (id: string, permissions: string[] = []) => ({
@@ -130,6 +143,14 @@ describe("protected player fields", () => {
     ["club members", `{ row: clubPlayer { id firstName email phone birthDate } }`],
     ["game players", `{ row: gamePlayer { id firstName email phone birthDate } }`],
     ["validation output", `{ row: rankingPlayer { id firstName email phone birthDate } }`],
+    [
+      "game players as the game resolver spreads them",
+      `{ row: gamePlayerSpread { id firstName email phone birthDate } }`,
+    ],
+    [
+      "line-up players as the assembly resolver spreads them",
+      `{ row: rankingPlayerSpread { id firstName email phone birthDate } }`,
+    ],
   ] as const;
 
   describe.each(detailPaths)("e-mail, phone and birth date through %s", (_path, query) => {

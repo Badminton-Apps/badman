@@ -68,6 +68,13 @@ export interface ValidateOptions {
    * find nothing.
    */
   readOtherLineUps?: boolean;
+  /**
+   * Whether the check for pairs that would meet twice (BAD-461) may read the opponent's saved
+   * line-up. Its warning tells which pairs that line-up holds, so only set it for a caller who
+   * may see the opponent's line-up under the visibility rule (BAD-485, BAD-470). Needs
+   * `readOtherLineUps` too.
+   */
+  readOpponentLineUp?: boolean;
 }
 
 export class AssemblyValidationService
@@ -407,6 +414,8 @@ export class AssemblyValidationService
 
     /** See {@link ValidateOptions.readOtherLineUps}. Part of the data cache key. */
     readOtherLineUps?: boolean;
+    /** See {@link ValidateOptions.readOpponentLineUp}. Part of the data cache key. */
+    readOpponentLineUp?: boolean;
   }): Promise<AssemblyValidationData> {
     const idPlayers = (
       [
@@ -571,7 +580,7 @@ export class AssemblyValidationService
               order: [["start", "DESC"]],
             })
           : Promise.resolve([] as ClubPlayerMembership[]),
-        args.readOtherLineUps && encounter && opponentTeamId
+        args.readOtherLineUps && args.readOpponentLineUp && encounter && opponentTeamId
           ? Assembly.findOne({
               where: { encounterId: encounter.id, teamId: opponentTeamId },
               attributes: ["id", "assembly"],
@@ -865,7 +874,11 @@ export class AssemblyValidationService
   ) {
     // In the arguments, so a check with other line-ups is cached apart from one without.
     const data = await super.validate(
-      { ...args, readOtherLineUps: options.readOtherLineUps === true },
+      {
+        ...args,
+        readOtherLineUps: options.readOtherLineUps === true,
+        readOpponentLineUp: options.readOpponentLineUp === true,
+      },
       { ...runFor, teamId: args.teamId }
     );
 

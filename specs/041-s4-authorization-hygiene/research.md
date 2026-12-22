@@ -85,7 +85,7 @@ REST gets an equivalent exception filter that maps to HTTP 401/403/404/400/500 w
 
 ## R8. Production GraphQL and HTTP settings (FR-014)
 
-**Decision**: introspection, `sendVariableValues` and the debug flag depend on `NODE_ENV`: off in production. CORS origins come from configuration (`CORS_ORIGINS`), defaulting to the frontend URLs. The frontend's code generation points at a local API (verified: `NEXT_PUBLIC_BACKEND_URL` is localhost in the frontend's `.env`), so it keeps working.
+**Decision** (corrected 2026-12-22, BAD-470): request variables are never sent to usage reporting, and stack traces are left out of error responses on staging and production (`includeStacktraceInErrorResponses`; Apollo Server 5 ignores `debug`). Introspection is controlled by `GRAPHQL_INTROSPECTION` and stays on by default: the frontend's `prebuild` and `build` run code generation against `BACKEND_URL` (or `NEXT_PUBLIC_BACKEND_URL`), the API the frontend is built against, so a deployed frontend build needs introspection on its API. It can go off once the frontend builds from a committed schema (BAD-501). CORS origins come from `CORS_ORIGINS`, each entry an exact origin checked at boot; while it is unset every origin stays allowed, so an environment keeps working until it is configured (BAD-432).
 
 ## R9. Authentication plumbing (FR-016 to FR-018)
 

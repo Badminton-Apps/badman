@@ -1,12 +1,11 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { BadRequestException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { ExportController } from "./export.controller";
 import { EnrollmentService } from "../services/export/enrollment.service";
 import { ExceptionsService } from "../services/export/exceptions.service";
 import { LocationsService } from "../services/export/locations.service";
 import { TeamsService } from "../services/export/teams.service";
 import { AvgLevelService } from "../services/export/avg-level.service";
-import { Player } from "@badman/backend-database";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { toCSV, toXlsx } from "@badman/backend-utils";
 
@@ -28,14 +27,6 @@ const MOCK_HEADERS = [
   "Voorkeur speelmoment (dag)",
   "Voorkeur speelmoment (tijdstip)",
 ] as const;
-
-function mockUser(overrides: Partial<Player> = {}): Player {
-  return {
-    id: "user-1",
-    hasAnyPermission: jest.fn().mockResolvedValue(true),
-    ...overrides,
-  } as unknown as Player;
-}
 
 function mockRes() {
   return {
@@ -82,7 +73,7 @@ describe("ExportController", () => {
     it("returns XLSX content type by default (no format param)", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, {
+      await controller.getTeams(res, {
         eventId: VALID_EVENT_ID,
         format: undefined as any,
       });
@@ -96,7 +87,7 @@ describe("ExportController", () => {
     it("returns XLSX content type when format=xlsx", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "xlsx" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "xlsx" });
 
       expect(res.header).toHaveBeenCalledWith(
         "Content-Type",
@@ -107,7 +98,7 @@ describe("ExportController", () => {
     it("returns CSV content type when format=csv", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "csv" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "csv" });
 
       expect(res.header).toHaveBeenCalledWith("Content-Type", "text/csv; charset=utf-8");
     });
@@ -115,7 +106,7 @@ describe("ExportController", () => {
     it("sets Content-Disposition with eventName for XLSX", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "xlsx" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "xlsx" });
 
       expect(res.header).toHaveBeenCalledWith(
         "Content-Disposition",
@@ -126,7 +117,7 @@ describe("ExportController", () => {
     it("sets Content-Disposition with eventName for CSV", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "csv" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "csv" });
 
       expect(res.header).toHaveBeenCalledWith(
         "Content-Disposition",
@@ -137,7 +128,7 @@ describe("ExportController", () => {
     it("calls toXlsx with sheet name 'Teams'", async () => {
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "xlsx" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "xlsx" });
 
       expect(mockToXlsx).toHaveBeenCalledWith("Teams", MOCK_HEADERS, expect.any(Array));
     });
@@ -147,75 +138,23 @@ describe("ExportController", () => {
       mockToXlsx.mockReturnValue(xlsxBuffer);
       const res = mockRes();
 
-      await controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "xlsx" });
+      await controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "xlsx" });
 
       expect(res.send).toHaveBeenCalledWith(xlsxBuffer);
     });
   });
 
-  describe("GET /export/teams — auth", () => {
-    it("declares the export-teams:competition policy", async () => {
-      await expect(
-        authorizationOutcome(ExportController, "getTeams", { http: true })
-      ).resolves.toBe("UNAUTHENTICATED");
-      await expect(
-        authorizationOutcome(ExportController, "getTeams", { http: true, user: testPlayer([]) })
-      ).resolves.toBe("PERMISSION_DENIED");
-      await expect(
-        authorizationOutcome(ExportController, "getTeams", {
-          http: true,
-          user: testPlayer(["export-teams:competition"]),
-        })
-      ).resolves.toBe("allowed");
-    });
-
-    it("throws UnauthorizedException when user has no id", async () => {
-      const res = mockRes();
-
-      await expect(
-        controller.getTeams({ id: undefined } as unknown as Player, res, {
-          eventId: VALID_EVENT_ID,
-          format: "xlsx",
-        })
-      ).rejects.toThrow(UnauthorizedException);
-
-      expect(teamsService.getTeams).not.toHaveBeenCalled();
-    });
-
-    it("checks the export-teams:competition claim", async () => {
-      const hasAnyPermission = jest.fn().mockResolvedValue(true);
-
-      await controller.getTeams(mockUser({ hasAnyPermission } as any), mockRes(), {
-        eventId: VALID_EVENT_ID,
-        format: "xlsx",
-      });
-
-      expect(hasAnyPermission).toHaveBeenCalledWith(["export-teams:competition"]);
-    });
-
-    it("throws ForbiddenException when user lacks export-teams:competition", async () => {
-      const res = mockRes();
-
-      await expect(
-        controller.getTeams(
-          mockUser({ hasAnyPermission: jest.fn().mockResolvedValue(false) } as any),
-          res,
-          { eventId: VALID_EVENT_ID, format: "xlsx" }
-        )
-      ).rejects.toThrow(ForbiddenException);
-
-      expect(teamsService.getTeams).not.toHaveBeenCalled();
-    });
-  });
-
-  // Downloads with personal data declare who may fetch them (BAD-470); the guard refuses
-  // everyone else before the handler runs.
-  describe.each([
+  // Each export declares who may fetch it; the guard refuses everyone else before the
+  // handler runs (BAD-467, BAD-470).
+  const EXPORT_POLICIES = [
+    ["getTeams", "export-teams:competition"],
     ["getExceptions", "export-exceptions:competition"],
     ["getLocations", "export-locations:competition"],
     ["getEnrollment", "edit:competition"],
     ["getAvgLevel", "edit:competition"],
-  ] as const)("%s — declared policy", (method, claim) => {
+  ] as const;
+
+  describe.each(EXPORT_POLICIES)("%s — declared policy", (method, claim) => {
     it(`needs a login with ${claim}`, async () => {
       await expect(authorizationOutcome(ExportController, method, { http: true })).resolves.toBe(
         "UNAUTHENTICATED"
@@ -227,6 +166,18 @@ describe("ExportController", () => {
         authorizationOutcome(ExportController, method, { http: true, user: testPlayer([claim]) })
       ).resolves.toBe("allowed");
     });
+
+    it("refuses a user who only holds the other exports' claims", async () => {
+      const otherClaims = EXPORT_POLICIES.map(([, other]) => other).filter(
+        (other) => other !== claim
+      );
+      await expect(
+        authorizationOutcome(ExportController, method, {
+          http: true,
+          user: testPlayer(otherClaims),
+        })
+      ).resolves.toBe("PERMISSION_DENIED");
+    });
   });
 
   describe("GET /export/teams — validation", () => {
@@ -234,7 +185,7 @@ describe("ExportController", () => {
       const res = mockRes();
 
       await expect(
-        controller.getTeams(mockUser(), res, { eventId: VALID_EVENT_ID, format: "pdf" as any })
+        controller.getTeams(res, { eventId: VALID_EVENT_ID, format: "pdf" as any })
       ).rejects.toThrow(BadRequestException);
 
       expect(teamsService.getTeams).not.toHaveBeenCalled();
@@ -243,9 +194,9 @@ describe("ExportController", () => {
     it("throws BadRequestException when eventId is missing", async () => {
       const res = mockRes();
 
-      await expect(
-        controller.getTeams(mockUser(), res, { eventId: "", format: "xlsx" })
-      ).rejects.toThrow(BadRequestException);
+      await expect(controller.getTeams(res, { eventId: "", format: "xlsx" })).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(teamsService.getTeams).not.toHaveBeenCalled();
     });
@@ -254,7 +205,7 @@ describe("ExportController", () => {
       const res = mockRes();
 
       await expect(
-        controller.getTeams(mockUser(), res, { eventId: "not-a-uuid", format: "xlsx" })
+        controller.getTeams(res, { eventId: "not-a-uuid", format: "xlsx" })
       ).rejects.toThrow(BadRequestException);
 
       expect(teamsService.getTeams).not.toHaveBeenCalled();
