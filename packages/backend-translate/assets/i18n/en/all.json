@@ -3949,6 +3949,10 @@
         "buttons": {
           "close": "Close"
         },
+        "weeks": {
+          "mixed": "Mixed",
+          "menWomen": "Men/women"
+        },
         "dayContent": {
           "otherEncounters": "Other encounters",
           "originalDate": "Original date",
@@ -3959,6 +3963,17 @@
             "alreadyProposedTooltip": "This date has already been proposed"
           },
           "eventWarning": "Competition is not allowed",
+          "discouragedWarning": "Discouraged date: encounters may be played, but it is not recommended",
+          "holidayWarning": "Public holiday or holiday eve: many sports halls are closed",
+          "holidays": {
+            "armistice": "Armistice Day",
+            "christmas-eve": "Christmas Eve",
+            "christmas": "Christmas",
+            "new-years-eve": "New Year's Eve",
+            "new-year": "New Year's Day",
+            "easter": "Easter",
+            "easter-monday": "Easter Monday"
+          },
           "drawer": {
             "courts": "court(s)",
             "proposal": "Proposal",
@@ -3977,6 +3992,13 @@
               "validationFailed": "This date could not be validated",
               "permissionDenied": "You don't have permission to perform this action",
               "invalidState": "This action cannot be performed in the current state"
+            },
+            "otherCompetitionWeek": {
+              "title": "Week of the other competition",
+              "mixed": "This date is in a week of the mixed competition. Players may already have a mixed encounter that week. Are you sure you want to propose it?",
+              "menWomen": "This date is in a week of the men's and women's competition. Players may already have a men's or women's encounter that week. Are you sure you want to propose it?",
+              "confirm": "Propose anyway",
+              "cancel": "Cancel"
             }
           }
         }

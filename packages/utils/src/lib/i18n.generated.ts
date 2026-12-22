@@ -4032,6 +4032,10 @@ export type I18nTranslations = {
                     "buttons": {
                         "close": string;
                     };
+                    "weeks": {
+                        "mixed": string;
+                        "menWomen": string;
+                    };
                     "dayContent": {
                         "otherEncounters": string;
                         "originalDate": string;
@@ -4042,6 +4046,17 @@ export type I18nTranslations = {
                             "alreadyProposedTooltip": string;
                         };
                         "eventWarning": string;
+                        "discouragedWarning": string;
+                        "holidayWarning": string;
+                        "holidays": {
+                            "armistice": string;
+                            "christmas-eve": string;
+                            "christmas": string;
+                            "new-years-eve": string;
+                            "new-year": string;
+                            "easter": string;
+                            "easter-monday": string;
+                        };
                         "drawer": {
                             "courts": string;
                             "proposal": string;
@@ -4060,6 +4075,13 @@ export type I18nTranslations = {
                                 "validationFailed": string;
                                 "permissionDenied": string;
                                 "invalidState": string;
+                            };
+                            "otherCompetitionWeek": {
+                                "title": string;
+                                "mixed": string;
+                                "menWomen": string;
+                                "confirm": string;
+                                "cancel": string;
                             };
                         };
                     };

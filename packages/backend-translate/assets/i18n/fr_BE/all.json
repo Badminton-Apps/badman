@@ -2213,6 +2213,10 @@
         "buttons": {
           "close": "Fermer"
         },
+        "weeks": {
+          "mixed": "Mixte",
+          "menWomen": "Messieurs/dames"
+        },
         "dayContent": {
           "otherEncounters": "Autres rencontres",
           "originalDate": "Date originale",
@@ -2223,6 +2227,17 @@
             "alreadyProposedTooltip": "Cette date a déjà été proposée"
           },
           "eventWarning": "La compétition n'est pas autorisée",
+          "discouragedWarning": "Date déconseillée : les rencontres sont permises, mais déconseillées",
+          "holidayWarning": "Jour férié ou veille de jour férié : de nombreuses salles de sport sont fermées",
+          "holidays": {
+            "armistice": "Armistice",
+            "christmas-eve": "Réveillon de Noël",
+            "christmas": "Noël",
+            "new-years-eve": "Saint-Sylvestre",
+            "new-year": "Nouvel An",
+            "easter": "Pâques",
+            "easter-monday": "Lundi de Pâques"
+          },
           "drawer": {
             "courts": "terrain(s)",
             "proposal": "Proposition",
@@ -2241,6 +2256,13 @@
               "validationFailed": "Cette date n'a pas pu être validée",
               "permissionDenied": "Vous n'avez pas la permission d'effectuer cette action",
               "invalidState": "Cette action ne peut pas être effectuée dans l'état actuel"
+            },
+            "otherCompetitionWeek": {
+              "title": "Semaine de l'autre compétition",
+              "mixed": "Cette date tombe dans une semaine de la compétition mixte. Des joueurs ont peut-être déjà une rencontre mixte cette semaine-là. Voulez-vous vraiment proposer cette date ?",
+              "menWomen": "Cette date tombe dans une semaine de la compétition messieurs et dames. Des joueurs ont peut-être déjà une rencontre messieurs ou dames cette semaine-là. Voulez-vous vraiment proposer cette date ?",
+              "confirm": "Proposer quand même",
+              "cancel": "Annuler"
             }
           }
         }
