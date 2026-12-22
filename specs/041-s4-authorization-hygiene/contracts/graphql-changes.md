@@ -86,11 +86,11 @@ Update inputs list the fields an update may change (BAD-469). A field that the f
   - availability `locationId`: another location of the same club only;
   - `updateGame`: the game must belong to the encounter in `linkId` (`field: "gameId"`);
   - player `sub`: the stored value or the `N/A` placeholder is ignored; clearing it unlinks the login (`edit-any:player`); any other value is refused, because a login is linked through `claimAccount`. `createPlayer` refuses a login.
-- **Creating teams** (`createTeam`, `createTeams`, `submitEnrollment`; BAD-482) applies the same rules to the values sent, refused with `BAD_USER_INPUT` and `field`:
-  - `captainId`: a confirmed membership of the club that has not ended;
+- **Creating teams** (`createTeam`, `createTeams`, `submitEnrollment`; BAD-482) applies the same rules to the values sent, refused with `BAD_USER_INPUT` and `field`. `createTeams` and `submitEnrollment` add `inputIndex`, the team's position in the input:
+  - `captainId`: a confirmed membership of the club that runs into the team's season. It may start later, and must not end before the later of today and midday on 1 July of the season, so a membership ending on 30 June does not count for next season's team. `updateTeam` and `setTeamCaptain` check a new captain the same way;
   - `prefferedLocationId` / `prefferedLocation2Id` (`preferredLocationId` in `submitEnrollment`): a location of the club;
-  - `link`: the earlier teams with that link belong to the club. `edit-any:club` may continue another club's link from an earlier season (a club merger). Another club's team with the link in the same season is refused for everyone, so the `(link, season)` match of `createTeam` only returns the club's own team;
-  - `submitEnrollment` adds `inputIndex` to the refusal; for a team that already exists it checks only a captain or location that changes.
+  - `link`: the club's own team with the link in that season is matched first. `createTeam` returns it with `alreadyExisted: true`, and `submitEnrollment` updates it, so a team moved to the club keeps working. Otherwise, another club's team with the link in the same season is refused for everyone, and the most recent earlier team with the link must be the club's; `edit-any:club` may continue another club's link (a club merger);
+  - for a team that already exists, `submitEnrollment` checks only a captain or location that changes.
 - **Other behaviour changes:**
   - `RoleUpdateInput.claims` is now optional; without it the role keeps its claims;
   - `updatePlayer` needs `edit-any:player`; the per-player permission it also accepted could never match.

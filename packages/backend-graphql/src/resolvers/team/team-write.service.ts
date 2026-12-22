@@ -65,15 +65,6 @@ export class TeamWriteService {
     transaction,
   }: UpsertTeamCoreArgs): Promise<UpsertTeamCoreResult> {
     const errorExtensions = { inputIndex: txIndex };
-    await assertLinkOfClub({
-      link,
-      clubId,
-      season,
-      allowOtherClubLink,
-      errorExtensions,
-      transaction,
-    });
-
     const resolvedLink = link ?? uuid();
     const tempNumber = 1_000_000_000 + txIndex;
     const tempName = `__tmp_${txId}_${txIndex}`;
@@ -88,10 +79,24 @@ export class TeamWriteService {
       });
     }
 
+    // The club's own team for the season is matched first (a team Badminton
+    // Vlaanderen moved to the club keeps its link); a new team checks the link.
+    if (!team) {
+      await assertLinkOfClub({
+        link,
+        clubId,
+        season,
+        allowOtherClubLink,
+        errorExtensions,
+        transaction,
+      });
+    }
+
     // Only values that change are checked: an existing team keeps the captain
     // and location it already has, as with updateTeam (BAD-469).
     await assertCaptainAndLocationsOfClub({
       clubId,
+      season,
       captain: {
         field: "captainId",
         id: captainId && captainId !== team?.captainId ? captainId : null,

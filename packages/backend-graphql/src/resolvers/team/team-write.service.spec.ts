@@ -80,18 +80,37 @@ describe("TeamWriteService", () => {
       return err.extensions;
     };
 
-    it("refuses a link an earlier team of another club uses, before any write", async () => {
+    it("refuses a link whose most recent earlier team is another club's, before any write", async () => {
+      jest.spyOn(Team, "findOne").mockResolvedValue(null);
       jest
         .spyOn(Team, "findAll")
         .mockResolvedValue([{ clubId: "other-club", season: 2024 } as Team]);
-      const findOne = jest.spyOn(Team, "findOne");
       const create = jest.spyOn(Team, "create");
 
       await expect(
         refusal(service.upsertTeamCore(makeTxArgs({ link: "their-link", txIndex: 2 })))
       ).resolves.toMatchObject({ field: "link", inputIndex: 2 });
-      expect(findOne).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
+    });
+
+    it("updates the club's own team for the season without checking the link's history", async () => {
+      // A team Badminton Vlaanderen moved to this club keeps its link.
+      const team = fakeTeam({ id: "moved-team", link: "moved-link" });
+      const findOne = jest.spyOn(Team, "findOne").mockResolvedValue(team as never);
+      const findAll = jest
+        .spyOn(Team, "findAll")
+        .mockResolvedValue([{ clubId: "other-club", season: 2024 } as Team]);
+      jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+
+      const result = await service.upsertTeamCore(makeTxArgs({ link: "moved-link" }));
+
+      expect(result).toMatchObject({ teamId: "moved-team", alreadyExisted: true });
+      expect(findOne.mock.calls[0][0]?.where).toEqual({
+        link: "moved-link",
+        season: 2025,
+        clubId: "club-uuid",
+      });
+      expect(findAll).not.toHaveBeenCalled();
     });
 
     it("lets a global club admin continue another club's link", async () => {

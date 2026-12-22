@@ -1,6 +1,7 @@
 import { ClubPlayerMembership, Location, Team } from "@badman/backend-database";
 import { GraphQLError } from "graphql";
 import { Op } from "sequelize";
+import { membershipCheckInstant } from "@badman/utils";
 import { ErrorCode } from "../../utils";
 import { assertCaptainAndLocationsOfClub, assertLinkOfClub } from "./team-club-fields";
 
@@ -23,6 +24,7 @@ describe("team club fields (BAD-482)", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("assertLinkOfClub", () => {
+    // Called when the club has no team with the link in this season yet.
     const args = (overrides = {}) => ({
       link: "link-1",
       clubId: CLUB,
@@ -30,35 +32,47 @@ describe("team club fields (BAD-482)", () => {
       allowOtherClubLink: false,
       ...overrides,
     });
+    const teams = (...rows: { clubId: string; season: number }[]) =>
+      jest.spyOn(Team, "findAll").mockResolvedValue(rows as Team[]);
 
-    it("looks only at teams of other clubs with that link", async () => {
-      const findAll = jest.spyOn(Team, "findAll").mockResolvedValue([]);
+    it("reads the teams with the link up to this season, newest first", async () => {
+      const findAll = teams();
 
       await assertLinkOfClub(args());
 
-      const where = findAll.mock.calls[0][0]?.where as Record<string | symbol, unknown>;
-      expect(where).toEqual({ link: "link-1", clubId: { [Op.ne]: CLUB } });
+      const options = findAll.mock.calls[0][0];
+      expect(options?.where).toEqual({ link: "link-1", season: { [Op.lte]: 2027 } });
+      expect(options?.order).toEqual([["season", "DESC"]]);
     });
 
-    it("accepts a link only the club's own teams use", async () => {
-      jest.spyOn(Team, "findAll").mockResolvedValue([]);
+    it("accepts a new link", async () => {
+      teams();
       await expect(assertLinkOfClub(args())).resolves.toBeUndefined();
     });
 
-    it("refuses a link an earlier team of another club uses", async () => {
-      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2026 } as Team]);
+    it("accepts a link whose most recent earlier team is the club's", async () => {
+      teams({ clubId: CLUB, season: 2026 }, { clubId: CLUB, season: 2025 });
+      await expect(assertLinkOfClub(args())).resolves.toBeUndefined();
+    });
 
+    it("accepts a team Badminton Vlaanderen moved to the club, in the season after the move", async () => {
+      // The team was another club's until 2025 and was moved to this club in 2026.
+      teams({ clubId: CLUB, season: 2026 }, { clubId: OTHER_CLUB, season: 2025 });
+      await expect(assertLinkOfClub(args())).resolves.toBeUndefined();
+    });
+
+    it("refuses a link whose most recent earlier team is another club's", async () => {
+      teams({ clubId: OTHER_CLUB, season: 2026 }, { clubId: CLUB, season: 2025 });
       await expect(refusal(assertLinkOfClub(args()))).resolves.toMatchObject({ field: "link" });
     });
 
     it("lets a global club admin continue another club's link from an earlier season", async () => {
-      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2026 } as Team]);
-
+      teams({ clubId: OTHER_CLUB, season: 2026 });
       await expect(assertLinkOfClub(args({ allowOtherClubLink: true }))).resolves.toBeUndefined();
     });
 
     it("refuses a link another club uses in the same season, also for a global club admin", async () => {
-      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2027 } as Team]);
+      teams({ clubId: OTHER_CLUB, season: 2027 }, { clubId: CLUB, season: 2026 });
 
       await expect(
         refusal(assertLinkOfClub(args({ allowOtherClubLink: true })))
@@ -66,7 +80,7 @@ describe("team club fields (BAD-482)", () => {
     });
 
     it("adds the extra error details", async () => {
-      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2026 } as Team]);
+      teams({ clubId: OTHER_CLUB, season: 2026 });
 
       await expect(
         refusal(assertLinkOfClub(args({ errorExtensions: { inputIndex: 3 } })))
@@ -89,6 +103,7 @@ describe("team club fields (BAD-482)", () => {
 
       await assertCaptainAndLocationsOfClub({
         clubId: CLUB,
+        season: 2027,
         captain: { field: "captainId", id: PLAYER },
       });
 
@@ -98,6 +113,28 @@ describe("team club fields (BAD-482)", () => {
       );
     });
 
+    it("checks the captain's membership against the team's season", async () => {
+      // A membership that ends on 30 June 2027 does not count for a team of 2027.
+      jest.useFakeTimers({ now: new Date("2027-05-15T10:00:00Z") });
+      const findMembership = jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+
+      await expect(
+        refusal(
+          assertCaptainAndLocationsOfClub({
+            clubId: CLUB,
+            season: 2027,
+            captain: { field: "captainId", id: PLAYER },
+          })
+        )
+      ).resolves.toMatchObject({ field: "captainId" });
+      const where = findMembership.mock.calls[0][0]?.where as Record<string | symbol, unknown>;
+      expect(where[Op.or]).toEqual([
+        { end: null },
+        { end: { [Op.gt]: membershipCheckInstant(2027) } },
+      ]);
+      jest.useRealTimers();
+    });
+
     it("refuses a captain without a confirmed, not-ended membership of the club", async () => {
       jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
 
@@ -105,6 +142,7 @@ describe("team club fields (BAD-482)", () => {
         refusal(
           assertCaptainAndLocationsOfClub({
             clubId: CLUB,
+            season: 2027,
             captain: { field: "captainId", id: PLAYER },
           })
         )
@@ -118,6 +156,7 @@ describe("team club fields (BAD-482)", () => {
         refusal(
           assertCaptainAndLocationsOfClub({
             clubId: CLUB,
+            season: 2027,
             captain: { field: "captainId", id: "not-an-id" },
           })
         )
@@ -133,6 +172,7 @@ describe("team club fields (BAD-482)", () => {
       await expect(
         assertCaptainAndLocationsOfClub({
           clubId: CLUB,
+          season: 2027,
           locations: [{ field: "prefferedLocationId", id: LOCATION }],
         })
       ).resolves.toBeUndefined();
@@ -147,6 +187,7 @@ describe("team club fields (BAD-482)", () => {
         refusal(
           assertCaptainAndLocationsOfClub({
             clubId: CLUB,
+            season: 2027,
             locations: [{ field: "prefferedLocation2Id", id: LOCATION }],
             errorExtensions: { inputIndex: 1 },
           })
@@ -161,6 +202,7 @@ describe("team club fields (BAD-482)", () => {
         refusal(
           assertCaptainAndLocationsOfClub({
             clubId: CLUB,
+            season: 2027,
             locations: [{ field: "prefferedLocationId", id: LOCATION }],
           })
         )
@@ -173,6 +215,7 @@ describe("team club fields (BAD-482)", () => {
 
       await assertCaptainAndLocationsOfClub({
         clubId: CLUB,
+        season: 2027,
         captain: { field: "captainId", id: null },
         locations: [{ field: "prefferedLocationId", id: undefined }],
       });
