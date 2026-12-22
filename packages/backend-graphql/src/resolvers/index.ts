@@ -10,3 +10,4 @@ export * from "./security";
 export * from "./team";
 export * from "./notification";
 export * from "./faq";
+export * from "./soft-delete";

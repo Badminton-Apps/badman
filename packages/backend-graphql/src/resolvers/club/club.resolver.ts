@@ -38,13 +38,13 @@ import {
 import { GraphQLError } from "graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, assertUUID, hasHistoryError, isHistoryRefusal } from "../../utils";
+import { ListArgs, assertUUID, refuseKeyOfDeleted } from "../../utils";
 import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
 import { ClubMembershipService } from "./club-membership.service";
 import { clubInData, clubOfMembership, clubOfMembershipId, updatedClub } from "./club.policies";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedClub {
@@ -213,6 +213,7 @@ export class ClubsResolver {
       if (!newClubData.name) {
         throw new Error("Club name is required");
       }
+      await refuseKeyOfDeleted("Club", "clubId", newClubData.clubId, transaction);
 
       const clubDb = await Club.create(
         { ...newClubData, name: newClubData.name as string },
@@ -250,7 +251,24 @@ export class ClubsResolver {
         throw new NotFoundException(`${Club.name}: ${id}`);
       }
 
-      await clubDb.destroy({ transaction });
+      // A club with active teams is refused: its teams would stay active under a deleted club,
+      // still editable through the club's roles (BAD-475). Delete the teams first.
+      const activeTeamCount = await Team.count({ where: { clubId: clubDb.id }, transaction });
+      if (activeTeamCount > 0) {
+        this.logger.warn({
+          code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS,
+          clubId: id,
+          activeTeamCount,
+          userId,
+        });
+        throw new GraphQLError(
+          `Club ${id} still has ${activeTeamCount} active teams; delete them first`,
+          { extensions: { code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS, activeTeamCount } }
+        );
+      }
+
+      // Soft delete (BAD-475): the club's locations, memberships and history stay.
+      await softDelete("Club", [clubDb.id], user.id, transaction);
       await AuditService.record(
         {
           action: LoggingAction.RecordDeleted,
@@ -268,11 +286,6 @@ export class ClubsResolver {
       return clubDb;
     } catch (error) {
       await transaction.rollback();
-      if (isHistoryRefusal(error)) {
-        // Expected: a club with teams cannot be deleted (BAD-472).
-        this.logger.warn({ code: ErrorCode.HAS_HISTORY, clubId: id, userId });
-        throw hasHistoryError({ entity: "Club", id });
-      }
       this.logger.error(error);
       throw error;
     }

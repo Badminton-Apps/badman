@@ -59,11 +59,11 @@ import {
 import { GraphQLError } from "graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, WhereArgs, queryFixer } from "../../utils";
+import { ErrorCode, ListArgs, WhereArgs, queryFixer, refuseKeyOfDeleted } from "../../utils";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerAssociationService } from "./player-association.service";
 import { canSeeSide, getGameLineupAccess } from "../event/competition/lineup-visibility";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 const PLAYERS_DEFAULT_TAKE = 25;
 const PLAYERS_MAX_TAKE = 200;
@@ -395,6 +395,7 @@ export class PlayersResolver {
     const transaction = await this._sequelize.transaction();
 
     try {
+      await refuseKeyOfDeleted("Player", "memberId", playerData.memberId, transaction);
       const player = await Player.create(
         {
           ...playerData,
@@ -478,8 +479,8 @@ export class PlayersResolver {
         throw new NotFoundException(`${Player.name}: ${id}`);
       }
 
-      // destroy player
-      await player.destroy({ transaction });
+      // Soft delete (BAD-475): the player's games, entries, memberships and ranking stay.
+      await softDelete("Player", [player.id], user.id, transaction);
       // Only the member id: the entry outlives the profile, its personal data does not.
       await AuditService.record(
         {

@@ -31,6 +31,7 @@ import {
   PlayerResolverModule,
   RankingResolverModule,
   SecurityResolverModule,
+  SoftDeleteResolverModule,
   TeamResolverModule,
 } from "./resolvers";
 import { CronJobResolverModule } from "./resolvers/cronJobs/cronJob.module";
@@ -96,6 +97,7 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
     CommentResolverModule,
     RankingResolverModule,
     LocationResolverModule,
+    SoftDeleteResolverModule,
     AvailabilityModule,
     EventResolverModule,
     SecurityResolverModule,

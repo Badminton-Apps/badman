@@ -13,7 +13,6 @@ import {
   RankingPoint,
   RankingSystem,
   SubEventCompetition,
-  EventEntry,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
@@ -40,7 +39,7 @@ import { Queue } from "bull";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedEventCompetition {
@@ -307,77 +306,23 @@ export class EventCompetitionResolver {
   @Authorize(globalClaim(Permission.DeleteCompetition))
   @Mutation(() => Boolean)
   async removeEventCompetition(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    const eventTournament = await EventCompetition.findByPk(id);
-    if (!eventTournament) {
+    const eventCompetition = await EventCompetition.findByPk(id);
+    if (!eventCompetition) {
       throw new NotFoundException(`${EventCompetition.name}: ${id}`);
     }
 
+    // Soft delete (BAD-475): the event is hidden and can be restored; its sub-events, draws,
+    // encounters, games, entries and ranking points stay.
     const transaction = await this._sequelize.transaction();
-
     try {
-      const subEvents = await eventTournament.getSubEventCompetitions({
-        transaction,
-      });
-
-      for (const subEvent of subEvents) {
-        const draws = await subEvent.getDrawCompetitions({
-          transaction,
-        });
-
-        for (const draw of draws) {
-          const encounters = await draw.getEncounterCompetitions({
-            transaction,
-          });
-
-          for (const encounter of encounters) {
-            await encounter.destroy({
-              transaction,
-            });
-
-            const games = await encounter.getGames({
-              transaction,
-            });
-
-            for (const game of games) {
-              await game.destroy({
-                transaction,
-              });
-            }
-          }
-
-          // Clean up EventEntries first
-          const eventEntries = await EventEntry.findAll({
-            where: {
-              drawId: draw.id,
-              entryType: "competition",
-            },
-            transaction,
-          });
-
-          for (const entry of eventEntries) {
-            await entry.destroy({ transaction });
-          }
-
-          await draw.destroy({
-            transaction,
-          });
-        }
-
-        await subEvent.destroy({
-          transaction,
-        });
-      }
-
-      await eventTournament.destroy({
-        transaction,
-      });
+      await softDelete("EventCompetition", [eventCompetition.id], user.id, transaction);
       await AuditService.record(
         {
           action: LoggingAction.RecordDeleted,
           actorId: user.id,
           entity: "EventCompetition",
-          id: eventTournament.id,
-          before: { name: eventTournament.name, season: eventTournament.season },
+          id: eventCompetition.id,
+          before: { name: eventCompetition.name, season: eventCompetition.season },
         },
         transaction
       );
