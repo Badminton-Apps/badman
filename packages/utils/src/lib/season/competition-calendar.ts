@@ -1,5 +1,5 @@
 import { getISOWeek, getISOWeekYear } from "date-fns";
-import { SubEventTypeEnum } from "../enums";
+import { LevelType, SubEventTypeEnum } from "../enums";
 import {
   addDays,
   assertSeason,
@@ -88,6 +88,63 @@ export function weekCompetitionOfEventType(
     default:
       return null;
   }
+}
+
+/** The event levels of the Flemish competition, which C320 art. 26§6 is about. */
+const FLEMISH_LEVELS: readonly (LevelType | `${LevelType}`)[] = [LevelType.PROV, LevelType.LIGA];
+
+/**
+ * The week competition an encounter plays in, from its event's level and its
+ * sub-event's type: mixed or men's and women's for provincial and league
+ * events, null when the week split does not apply.
+ *
+ * C320 art. 26§6 is about the Flemish competition, so national events (whose
+ * sub-events the sync stores as MX) and events without a level, such as youth
+ * and recreational competitions, follow no week split (BAD-465).
+ */
+export function encounterWeekCompetition(
+  eventLevel: LevelType | `${LevelType}` | null | undefined,
+  eventType: SubEventTypeEnum | `${SubEventTypeEnum}` | null | undefined
+): WeekCompetition | null {
+  if (!eventLevel || !FLEMISH_LEVELS.includes(eventLevel)) {
+    return null;
+  }
+  return weekCompetitionOfEventType(eventType);
+}
+
+/** A week of the competition calendar. */
+export interface CompetitionWeek {
+  /** ISO week-numbering year */
+  year: number;
+  /** ISO week */
+  week: number;
+  /** The Monday the week starts on */
+  start: CalendarDate;
+  /** The competition that plays in the week */
+  competition: WeekCompetition;
+}
+
+/** The ISO weekday of a calendar date: 1 for Monday up to 7 for Sunday. */
+function isoWeekday(date: CalendarDate): number {
+  const { year, month, day } = parseCalendarDate(date);
+  return ((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7) + 1;
+}
+
+/**
+ * The weeks of the competition season `season`, in order: from the week of 1
+ * September `season` up to the week of 30 April `season + 1`, each with the
+ * competition that plays in it (`weekCompetition`).
+ *
+ * C320 art. 1§2 and art. 26§6. For the calendar where a club picks a new date
+ * (BAD-498).
+ */
+export function competitionWeeks(season: Season): CompetitionWeek[] {
+  const { from, to } = competitionSeasonWindow(season);
+  const weeks: CompetitionWeek[] = [];
+  for (let start = addDays(from, 1 - isoWeekday(from)); start <= to; start = addDays(start, 7)) {
+    weeks.push({ ...isoWeek(start), start, competition: weekCompetition(season, start) });
+  }
+  return weeks;
 }
 
 /**

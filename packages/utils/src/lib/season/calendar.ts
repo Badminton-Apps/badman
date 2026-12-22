@@ -78,6 +78,16 @@ export function assertSeason(season: Season): void {
 }
 
 /**
+ * Whether `season` is a whole year whose dates can be written as YYYY-MM-DD:
+ * 1000 up to 9998, so the second half (`season + 1`) still has four digits.
+ * Stricter than `assertSeason`; use it to refuse a season from outside, such
+ * as a GraphQL argument.
+ */
+export function isCalendarSeason(season: Season): boolean {
+  return Number.isInteger(season) && season >= 1000 && season <= 9998;
+}
+
+/**
  * The calendar date of an instant in a timezone, Europe/Brussels by default.
  * 30 April 22:30 UTC is 1 May in Brussels (summer time).
  * Throws a RangeError for an invalid date.

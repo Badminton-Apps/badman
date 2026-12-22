@@ -1,6 +1,7 @@
 export {
   BRUSSELS_TIME_ZONE,
   brusselsDayRange,
+  isCalendarSeason,
   storedInstant,
   toCalendarDate,
   type CalendarDate,

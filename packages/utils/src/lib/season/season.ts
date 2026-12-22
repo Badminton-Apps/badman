@@ -66,6 +66,20 @@ export function encounterSeason(
 }
 
 /**
+ * The season of an encounter: its event's season, or the season of the
+ * encounter date when the event has none (`encounterSeason`, the current
+ * moment without a date). The event's season wins because an encounter moved
+ * past 30 June still belongs to the event it was drawn in.
+ */
+export function seasonOfEncounter(
+  eventSeason: Season | null | undefined,
+  encounterDate: Date | null | undefined,
+  timeZone: string = BRUSSELS_TIME_ZONE
+): Season {
+  return eventSeason ?? encounterSeason(encounterDate ?? new Date(), timeZone);
+}
+
+/**
  * The instants whose `encounterSeason` is `season`: 1 July `season` 00:00 up
  * to and including 30 June `season + 1` 23:59:59.999, Brussels time.
  *

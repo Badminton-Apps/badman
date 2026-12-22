@@ -12,6 +12,7 @@ import {
   membershipWindow,
   oldestOpenScoreEntrySeason,
   seasonHalf,
+  seasonOfEncounter,
 } from "./season";
 
 /** An instant written as Brussels wall-clock time with its UTC offset. */
@@ -119,6 +120,24 @@ describe(`season module (process TZ ${process.env["TZ"]})`, () => {
     it("throws for an invalid date", () => {
       expect(() => encounterSeason(new Date("not a date"))).toThrow(RangeError);
       expect(() => encounterSeason("2027-02-30")).toThrow(RangeError);
+    });
+  });
+
+  describe("seasonOfEncounter (the event's season, else the encounter date's)", () => {
+    it("uses the event's season when there is one", () => {
+      expect(seasonOfEncounter(2025, new Date("2027-01-10T19:00:00.000Z"))).toBe(2025);
+    });
+
+    it("falls back to the season of the encounter date, read in Brussels", () => {
+      // 30 June 22:30 UTC is already 1 July 00:30 in Brussels.
+      expect(seasonOfEncounter(undefined, new Date("2027-06-30T22:30:00.000Z"))).toBe(2027);
+      expect(seasonOfEncounter(null, new Date("2027-06-30T21:30:00.000Z"))).toBe(2026);
+    });
+
+    it("falls back to the current moment without a date", () => {
+      jest.useFakeTimers().setSystemTime(new Date("2027-06-30T22:00:00.000Z"));
+      expect(seasonOfEncounter(null, null)).toBe(2027);
+      expect(seasonOfEncounter(undefined, undefined)).toBe(2027);
     });
   });
 

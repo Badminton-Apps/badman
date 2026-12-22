@@ -1,6 +1,7 @@
 export * from "./draw.resolver";
 export * from "./encounter.resolver";
 export * from "./encounter-change.resolver";
+export * from "./competition-calendar.resolver";
 export * from "./event.resolver";
 export * from "./subevent.resolver";
 export * from "./assembly.resolver";

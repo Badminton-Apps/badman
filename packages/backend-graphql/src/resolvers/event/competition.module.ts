@@ -15,6 +15,7 @@ import {
 import {
   AssemblyResolver,
   CalculateIndexResolver,
+  CompetitionCalendarResolver,
   LineUpRuleResolver,
   DrawCompetitionResolver,
   EncounterChangeCompetitionResolver,
@@ -49,6 +50,7 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
     EventCompetitionResolver,
     EncounterCompetitionResolver,
     EncounterChangeCompetitionResolver,
+    CompetitionCalendarResolver,
     DrawCompetitionResolver,
     SubEventCompetitionResolver,
     AssemblyResolver,

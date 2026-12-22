@@ -21,9 +21,9 @@ import {
   EncounterChangeAction,
   brusselsDayRange,
   competitionSeasonWindow,
-  encounterSeason,
   isInCompetitionSeason,
   LoggingAction,
+  seasonOfEncounter,
 } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bull";
@@ -101,7 +101,7 @@ export class EncounterChangeService {
 
     const event = await this._loadEvent(encounter);
 
-    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+    const season = seasonOfEncounter(event?.season, encounter.date);
     for (const d of input.dates) {
       if (!isInCompetitionSeason(d.date, season)) {
         throw new GraphQLError(
@@ -240,7 +240,7 @@ export class EncounterChangeService {
 
     const event = await this._loadEvent(encounter);
 
-    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+    const season = seasonOfEncounter(event?.season, encounter.date);
 
     for (const d of input.newDates ?? []) {
       if (!isInCompetitionSeason(d.date, season)) {
@@ -423,7 +423,7 @@ export class EncounterChangeService {
     await assertMovingEncountersOpen();
 
     const event = await this._loadEvent(encounter);
-    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+    const season = seasonOfEncounter(event?.season, encounter.date);
 
     if (!changeDate.date) {
       throw new GraphQLError("This proposal has no date and cannot be finalized", {
@@ -620,7 +620,7 @@ export class EncounterChangeService {
     }
 
     const event = await this._loadEvent(encounter);
-    const season = event?.season ?? encounterSeason(encounter.date ?? new Date());
+    const season = seasonOfEncounter(event?.season, encounter.date);
 
     // Only the days of the competition season, the dates propose accepts.
     const seasonDays = brusselsDayRange(competitionSeasonWindow(season));

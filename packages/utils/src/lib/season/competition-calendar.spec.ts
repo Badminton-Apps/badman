@@ -1,9 +1,11 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
-import { SubEventTypeEnum } from "../enums";
+import { LevelType, SubEventTypeEnum } from "../enums";
 import {
   competitionHolidayOn,
   competitionHolidays,
+  competitionWeeks,
   easterSunday,
+  encounterWeekCompetition,
   isoWeek,
   weekCompetition,
   weekCompetitionOfEventType,
@@ -83,6 +85,75 @@ describe(`competition calendar (process TZ ${process.env["TZ"]})`, () => {
       [undefined, null],
     ])("%s → %s", (eventType, competition) => {
       expect(weekCompetitionOfEventType(eventType)).toBe(competition);
+    });
+  });
+
+  describe("encounterWeekCompetition", () => {
+    it.each([
+      [LevelType.PROV, SubEventTypeEnum.MX, "mixed"],
+      [LevelType.LIGA, SubEventTypeEnum.M, "men-women"],
+      [LevelType.PROV, SubEventTypeEnum.F, "men-women"],
+    ] as const)("%s %s → %s", (level, type, expected) => {
+      expect(encounterWeekCompetition(level, type)).toBe(expected);
+    });
+
+    it.each([
+      // National events: the sync stores their sub-events as MX
+      [LevelType.NATIONAL, SubEventTypeEnum.MX],
+      // Events without a level: youth and recreational competitions
+      [null, SubEventTypeEnum.M],
+      [undefined, SubEventTypeEnum.MX],
+      // A Flemish event with a sub-event type that has no week split
+      [LevelType.PROV, SubEventTypeEnum.NATIONAL],
+      [LevelType.LIGA, null],
+    ] as const)("%s %s → no week split", (level, type) => {
+      expect(encounterWeekCompetition(level, type)).toBeNull();
+    });
+  });
+
+  describe("competitionWeeks", () => {
+    const weeks = competitionWeeks(2026);
+
+    it("starts with the week of 1 September and ends with the week of 30 April", () => {
+      // 1 September 2026 is a Tuesday in week 36; 30 April 2027 a Friday in week 17
+      expect(weeks[0]).toEqual({ year: 2026, week: 36, start: "2026-08-31", competition: "mixed" });
+      expect(weeks[weeks.length - 1]).toEqual({
+        year: 2027,
+        week: 17,
+        start: "2027-04-26",
+        competition: "men-women",
+      });
+    });
+
+    it("lists every week once, each starting on a Monday seven days after the previous", () => {
+      // weeks 36-53 of 2026 and 1-17 of 2027
+      expect(weeks).toHaveLength(18 + 17);
+      for (let i = 1; i < weeks.length; i++) {
+        const previous = new Date(`${weeks[i - 1].start}T12:00:00Z`).getTime();
+        const current = new Date(`${weeks[i].start}T12:00:00Z`).getTime();
+        expect(current - previous).toBe(7 * 24 * 3600 * 1000);
+        expect(new Date(`${weeks[i].start}T12:00:00Z`).getUTCDay()).toBe(1);
+      }
+    });
+
+    it("gives each week the competition weekCompetition gives its days", () => {
+      for (const week of weeks) {
+        expect(week.competition).toBe(weekCompetition(2026, week.start));
+        expect(isoWeek(week.start)).toEqual({ year: week.year, week: week.week });
+      }
+      // 2026-27: mixed in the even weeks, so weeks 53 and 1 are both men's and women's
+      expect(weeks.find((w) => w.year === 2026 && w.week === 46)?.competition).toBe("mixed");
+      expect(weeks.find((w) => w.year === 2026 && w.week === 53)?.competition).toBe("men-women");
+      expect(weeks.find((w) => w.year === 2027 && w.week === 1)?.competition).toBe("men-women");
+    });
+
+    it("starts on 1 September itself when that is a Monday", () => {
+      // 1 September 2025 is a Monday
+      expect(competitionWeeks(2025)[0].start).toBe("2025-09-01");
+    });
+
+    it("refuses an invalid season", () => {
+      expect(() => competitionWeeks(Number.NaN)).toThrow();
     });
   });
 
