@@ -42,6 +42,7 @@ import {
 } from "../../models";
 import {
   bindsBasePlayers,
+  lineUpPlayers,
   PlayerClubRule,
   PlayerCompStatusRule,
   PlayerGenderRule,
@@ -57,6 +58,17 @@ import {
   TeamSubeventIndexRule,
   TeamSubstitutesRule,
 } from "./rules";
+
+export interface ValidateOptions {
+  /**
+   * Whether the checks may read other saved line-ups: the opponent's for pairs that would meet
+   * twice (BAD-461) and the club's other line-ups that day (BAD-454). Their messages name players
+   * on those line-ups, so only set it for a caller who may see the team's own line-up under the
+   * line-up visibility rule (docs/lineup-visibility-rules.md). Off by default: the two checks then
+   * find nothing.
+   */
+  readOtherLineUps?: boolean;
+}
 
 export class AssemblyValidationService
   extends ValidationService<AssemblyValidationData, AssemblyValidationError<unknown>>
@@ -392,6 +404,9 @@ export class AssemblyValidationService
     double4?: string[];
 
     subtitudes?: string[];
+
+    /** See {@link ValidateOptions.readOtherLineUps}. Part of the data cache key. */
+    readOtherLineUps?: boolean;
   }): Promise<AssemblyValidationData> {
     const idPlayers = (
       [
@@ -556,7 +571,7 @@ export class AssemblyValidationService
               order: [["start", "DESC"]],
             })
           : Promise.resolve([] as ClubPlayerMembership[]),
-        encounter && opponentTeamId
+        args.readOtherLineUps && encounter && opponentTeamId
           ? Assembly.findOne({
               where: { encounterId: encounter.id, teamId: opponentTeamId },
               attributes: ["id", "assembly"],
@@ -565,7 +580,7 @@ export class AssemblyValidationService
             })
           : null,
         // The club's line-ups on the same day, for players on two (BAD-454)
-        encounter?.date && lineUpIds.length > 0
+        args.readOtherLineUps && encounter?.date && lineUpIds.length > 0
           ? this.fetchOtherLineUps(encounter, team)
           : Promise.resolve([] as OtherLineUp[]),
       ]);
@@ -711,7 +726,6 @@ export class AssemblyValidationService
       const clubTeam = clubTeams.find((t) => t.id === row.teamId);
       if (!other?.date || !clubTeam) continue;
 
-      const lineUp = row.assembly ?? {};
       const date = new Date(other.date);
       lineUps.push({
         encounterId: other.id,
@@ -720,17 +734,7 @@ export class AssemblyValidationService
         home: other.home ? { id: other.home.id, name: other.home.name } : undefined,
         away: other.away ? { id: other.away.id, name: other.away.name } : undefined,
         team: { id: clubTeam.id, name: clubTeam.name },
-        playerIds: [
-          lineUp.single1,
-          lineUp.single2,
-          lineUp.single3,
-          lineUp.single4,
-          ...(lineUp.double1 ?? []),
-          ...(lineUp.double2 ?? []),
-          ...(lineUp.double3 ?? []),
-          ...(lineUp.double4 ?? []),
-          ...(lineUp.subtitudes ?? []),
-        ].filter((id): id is string => !!id),
+        playerIds: lineUpPlayers(row.assembly),
       });
     }
     return lineUps;
@@ -856,12 +860,14 @@ export class AssemblyValidationService
       playerId?: string;
       teamId?: string;
       clubId?: string;
-    }
+    },
+    options: ValidateOptions = {}
   ) {
-    const data = await super.validate(args, {
-      ...runFor,
-      teamId: args.teamId,
-    });
+    // In the arguments, so a check with other line-ups is cached apart from one without.
+    const data = await super.validate(
+      { ...args, readOtherLineUps: options.readOtherLineUps === true },
+      { ...runFor, teamId: args.teamId }
+    );
 
     // Log cache memory usage after each validation
     this.logCacheMemoryUsage();

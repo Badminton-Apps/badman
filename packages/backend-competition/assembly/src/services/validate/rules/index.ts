@@ -1,4 +1,5 @@
 export * from "./_rule.base";
+export * from "./line-up-players";
 export * from "./player-club.rule";
 export * from "./player-comp-status.rule";
 export * from "./player-gender.rule";

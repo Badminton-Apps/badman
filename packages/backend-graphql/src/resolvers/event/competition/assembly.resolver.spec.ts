@@ -1,6 +1,12 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
-import { Assembly, EncounterCompetition, Player, Team } from "@badman/backend-database";
+import {
+  Assembly,
+  EncounterCompetition,
+  Player,
+  Team,
+  TeamPlayerMembership,
+} from "@badman/backend-database";
 import { AssemblyValidationService } from "@badman/backend-assembly";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
@@ -50,12 +56,112 @@ describe("AssemblyResolver", () => {
     it("delegates validation to AssemblyValidationService", async () => {
       const fakeOutput = { valid: true, errors: [] };
       mockAssemblyService.validate.mockResolvedValue(fakeOutput);
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+      jest.spyOn(Team, "findOne").mockResolvedValue(null);
       const result = await resolver.validateAssembly(buildUser(), {
         teamId: "t-uuid",
         encounterId: "enc-uuid",
       } as any);
       expect(mockAssemblyService.validate).toHaveBeenCalled();
       expect(result).toBe(fakeOutput);
+    });
+
+    // The checks that read other saved line-ups only run for a caller on the team's own side
+    // under the line-up visibility rule (BAD-454, BAD-485).
+    describe("reading other saved line-ups", () => {
+      const HOME = "11111111-1111-4111-8111-111111111111";
+      const AWAY = "22222222-2222-4222-8222-222222222222";
+      const OTHER = "33333333-3333-4333-8333-333333333333";
+      const SLUG = "home-team-slug";
+      const input = { teamId: HOME, encounterId: "enc-1" } as any;
+      const encounter = {
+        id: "enc-1",
+        // Started, so the opposing team may see this team's own line-up by now.
+        date: new Date("2026-10-24T18:00:00Z"),
+        homeTeamId: HOME,
+        awayTeamId: AWAY,
+        gameLeaderId: "game-leader",
+      } as unknown as EncounterCompetition;
+
+      const asUser = (id: string | undefined, permissions: string[] = []) =>
+        ({
+          id,
+          hasAnyPermission: jest.fn(async (required: string[]) =>
+            required.some((permission) => permissions.includes(permission))
+          ),
+        }) as unknown as Player;
+
+      const readsOtherLineUps = async (user: Player, assembly = input) => {
+        await resolver.validateAssembly(user, assembly);
+        return mockAssemblyService.validate.mock.calls[0][2];
+      };
+
+      beforeEach(() => {
+        mockAssemblyService.validate.mockResolvedValue({ valid: true });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        jest.spyOn(Team, "findAll").mockResolvedValue([
+          { id: HOME, clubId: "home-club", captainId: "home-captain" },
+          { id: AWAY, clubId: "away-club", captainId: "away-captain" },
+        ] as unknown as Team[]);
+        jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+        jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+      });
+
+      it("skips them for an anonymous caller", async () => {
+        await expect(readsOtherLineUps(asUser(undefined))).resolves.toEqual({
+          readOtherLineUps: false,
+        });
+        expect(EncounterCompetition.findByPk).not.toHaveBeenCalled();
+      });
+
+      it("skips them for the opposing team's captain, also after the start", async () => {
+        await expect(readsOtherLineUps(asUser("away-captain"))).resolves.toEqual({
+          readOtherLineUps: false,
+        });
+      });
+
+      it("reads them for the team's own captain", async () => {
+        await expect(readsOtherLineUps(asUser("home-captain"))).resolves.toEqual({
+          readOtherLineUps: true,
+        });
+      });
+
+      it("reads them for a team admin of the team's club", async () => {
+        await expect(
+          readsOtherLineUps(asUser("club-admin", ["home-club_edit:team"]))
+        ).resolves.toEqual({ readOtherLineUps: true });
+      });
+
+      it("reads them for Badminton Vlaanderen staff", async () => {
+        await expect(readsOtherLineUps(asUser("staff", ["change-any:encounter"]))).resolves.toEqual(
+          { readOtherLineUps: true }
+        );
+      });
+
+      it("skips them for a team that does not play in the encounter", async () => {
+        await expect(
+          readsOtherLineUps(asUser("staff", ["change-any:encounter"]), {
+            teamId: OTHER,
+            encounterId: "enc-1",
+          })
+        ).resolves.toEqual({ readOtherLineUps: false });
+      });
+
+      it("skips them for an encounter that does not exist", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+
+        await expect(readsOtherLineUps(asUser("home-captain"))).resolves.toEqual({
+          readOtherLineUps: false,
+        });
+      });
+
+      it("finds the team by its slug", async () => {
+        jest.spyOn(Team, "findOne").mockResolvedValue({ id: HOME } as unknown as Team);
+
+        await expect(
+          readsOtherLineUps(asUser("home-captain"), { teamId: SLUG, encounterId: "enc-1" })
+        ).resolves.toEqual({ readOtherLineUps: true });
+      });
     });
   });
 
@@ -611,6 +717,13 @@ describe("AssemblyResolver", () => {
           homeTeamId: "t-uuid",
           awayTeamId: "other-team-uuid",
         } as unknown as EncounterCompetition);
+        // The line-up visibility lookup (BAD-454).
+        jest.spyOn(Team, "findAll").mockResolvedValue([
+          { id: "t-uuid", clubId: "club-uuid", captainId: "captain-uuid" },
+          { id: "other-team-uuid", clubId: "other-club-uuid", captainId: "other-captain-uuid" },
+        ] as unknown as Team[]);
+        jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+        jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
       });
 
       afterEach(() => jest.useRealTimers());
@@ -695,7 +808,9 @@ describe("AssemblyResolver", () => {
             double1: ["p1", "p3"],
             subtitudes: [],
           }),
-          { playerId: "captain-uuid", teamId: "t-uuid", clubId: "club-uuid" }
+          { playerId: "captain-uuid", teamId: "t-uuid", clubId: "club-uuid" },
+          // The captain is on the team's own side, so other saved line-ups are read (BAD-454).
+          { readOtherLineUps: true }
         );
         expect(Assembly.findOrCreate).toHaveBeenCalled();
       });

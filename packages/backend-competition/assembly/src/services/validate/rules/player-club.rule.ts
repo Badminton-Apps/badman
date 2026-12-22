@@ -1,6 +1,7 @@
 import { Club, membershipsToPlayFor, Player } from "@badman/backend-database";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../../models";
 import { Rule } from "./_rule.base";
+import { lineUpPlayers } from "./line-up-players";
 
 export type PlayerClubRuleParams = {
   player: Partial<Player>;
@@ -34,18 +35,8 @@ export class PlayerClubRule extends Rule {
     }
 
     const players = new Map<string, Player>();
-    for (const player of [
-      assembly.single1,
-      assembly.single2,
-      assembly.single3,
-      assembly.single4,
-      ...(assembly.double1 ?? []),
-      ...(assembly.double2 ?? []),
-      ...(assembly.double3 ?? []),
-      ...(assembly.double4 ?? []),
-      ...(assembly.subtitudes ?? []),
-    ]) {
-      if (player?.id) players.set(player.id, player);
+    for (const player of lineUpPlayers(assembly)) {
+      if (player.id) players.set(player.id, player);
     }
 
     for (const player of players.values()) {

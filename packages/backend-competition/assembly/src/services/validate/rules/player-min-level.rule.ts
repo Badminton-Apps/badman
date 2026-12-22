@@ -2,6 +2,7 @@ import { Player } from "@badman/backend-database";
 import { competitionLevels, Ranking, SubEventTypeEnum } from "@badman/utils";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../../models";
 import { Rule } from "./_rule.base";
+import { lineUpPlayers } from "./line-up-players";
 
 export type PlayerMinLevelRuleParams = {
   player: Partial<Player> & { ranking: number };
@@ -21,22 +22,7 @@ export type PlayerMinLevelRuleParams = {
 export class PlayerMinLevelRule extends Rule {
   static override readonly description = "all.rules.team-assembly.player-min-level";
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
-    const {
-      system,
-      team,
-      meta,
-      single1,
-      single2,
-      single3,
-      single4,
-      double1,
-      double2,
-      double3,
-      double4,
-      subtitudes,
-      type,
-      subEvent,
-    } = assembly;
+    const { system, team, meta, type, subEvent } = assembly;
 
     const errors = [] as AssemblyValidationError<PlayerMinLevelRuleParams>[];
     let valid = true;
@@ -54,18 +40,7 @@ export class PlayerMinLevelRule extends Rule {
     }
 
     if (team?.teamNumber != 1) {
-      const uniquePlayers = new Set([
-        single1,
-        single2,
-        single3,
-        single4,
-        ...(double1 ?? []),
-        ...(double2 ?? []),
-        ...(double3 ?? []),
-        ...(double4 ?? []),
-
-        ...(subtitudes ?? []),
-      ]);
+      const uniquePlayers = new Set(lineUpPlayers(assembly));
 
       for (const player of uniquePlayers) {
         const ranking = player?.rankingPlaces?.[0];

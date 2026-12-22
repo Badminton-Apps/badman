@@ -27,6 +27,8 @@ const GAMES = [
  */
 export class TeamCompleteRule extends Rule {
   static override readonly description = "all.rules.team-assembly.team-complete";
+  // Only warns, so it can never block (BAD-452).
+  static override readonly canBlock = false;
 
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
     const games = GAMES.filter((game) => {

@@ -6,6 +6,7 @@ import {
   OtherLineUp,
 } from "../../../models";
 import { Rule } from "./_rule.base";
+import { lineUpPlayers } from "./line-up-players";
 
 /**
  * Below this gap between the start times a player cannot play both
@@ -49,18 +50,8 @@ export class PlayerOtherLineUpRule extends Rule {
     }
 
     const players = new Map<string, Player>();
-    for (const p of [
-      assembly.single1,
-      assembly.single2,
-      assembly.single3,
-      assembly.single4,
-      ...(assembly.double1 ?? []),
-      ...(assembly.double2 ?? []),
-      ...(assembly.double3 ?? []),
-      ...(assembly.double4 ?? []),
-      ...(assembly.subtitudes ?? []),
-    ]) {
-      if (p) players.set(p.id, p);
+    for (const p of lineUpPlayers(assembly)) {
+      players.set(p.id, p);
     }
 
     for (const other of assembly.otherLineUps ?? []) {

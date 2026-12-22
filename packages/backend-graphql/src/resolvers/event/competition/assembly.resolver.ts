@@ -13,6 +13,7 @@ import { RankingSystemService } from "@badman/backend-ranking";
 import {
   competitionLevels,
   hasEncounterStarted,
+  IsUUID,
   lineUpOrderRankingDate,
   sortPlayers,
 } from "@badman/utils";
@@ -25,6 +26,7 @@ import {
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
+import { ENCOUNTER_ATTRIBUTES, getOwnSideAccess } from "./lineup-visibility";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
@@ -44,7 +46,43 @@ export class AssemblyResolver {
     @User() user: Player,
     @Args("assembly") assembly: AssemblyInput
   ): Promise<AssemblyOutput> {
-    return this.assemblyService.validate(assembly, { playerId: user.id, teamId: assembly.teamId });
+    const readOtherLineUps = await this._isOwnSide(user, assembly);
+    return this.assemblyService.validate(
+      assembly,
+      { playerId: user.id, teamId: assembly.teamId },
+      { readOtherLineUps }
+    );
+  }
+
+  /**
+   * Whether the caller is on the team's own side for the encounter under the line-up visibility
+   * rule (docs/lineup-visibility-rules.md), and the encounter is the team's. Only then do the
+   * checks read other saved line-ups (BAD-454, BAD-461); otherwise the check still runs, without
+   * those findings.
+   */
+  private async _isOwnSide(user: Player, assembly: AssemblyInput): Promise<boolean> {
+    if (!user?.id || !assembly?.encounterId || !assembly.teamId) return false;
+
+    const [encounter, teamId] = await Promise.all([
+      EncounterCompetition.findByPk(assembly.encounterId, { attributes: ENCOUNTER_ATTRIBUTES }),
+      IsUUID(assembly.teamId)
+        ? assembly.teamId
+        : Team.findOne({ where: { slug: assembly.teamId }, attributes: ["id"] }).then(
+            (team) => team?.id
+          ),
+    ]);
+    if (!encounter || !teamId) return false;
+
+    // Postgres compares uuids without case, a string comparison does not.
+    const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+    const side = same(teamId, encounter.homeTeamId)
+      ? "home"
+      : same(teamId, encounter.awayTeamId)
+        ? "away"
+        : undefined;
+    if (!side) return false;
+
+    return (await getOwnSideAccess(user, encounter))[side];
   }
 
   /**
@@ -138,7 +176,7 @@ export class AssemblyResolver {
     // From the start the game leader records what was played, so nothing blocks then (S4-V2).
     // Checked outside the try below: its catch swallows errors and returns null.
     if (!started) {
-      await this._assertNoBlockingRules(user, assembly, team);
+      await this._assertNoBlockingRules(user, assembly, team, encounter);
     }
 
     this.logger.debug(
@@ -228,9 +266,19 @@ export class AssemblyResolver {
    * the line-up as it will be saved: the stored one with the input's changes. Skips the check
    * when no rule blocks for this club, which is the default.
    */
-  private async _assertNoBlockingRules(user: Player, input: AssemblyInput, team: Team) {
+  private async _assertNoBlockingRules(
+    user: Player,
+    input: AssemblyInput,
+    team: Team,
+    encounter: EncounterCompetition
+  ) {
     const runFor = { playerId: user.id, teamId: team.id, clubId: team.clubId };
     if (!(await this.assemblyService.anyRuleBlocks(runFor))) return;
+
+    // The refusal lists the findings, so the checks that read other saved line-ups follow the
+    // line-up visibility rule here too (BAD-454).
+    const access = await getOwnSideAccess(user, encounter);
+    const readOtherLineUps = team.id === encounter.homeTeamId ? access.home : access.away;
 
     const stored = await Assembly.findOne({
       where: { encounterId: input.encounterId, teamId: input.teamId },
@@ -247,7 +295,8 @@ export class AssemblyResolver {
           systemId: input.systemId,
           ...lineUp,
         },
-        runFor
+        runFor,
+        { readOtherLineUps }
       );
     } catch (error) {
       // A data problem (for example a missing season or sub-event) must not block a club that

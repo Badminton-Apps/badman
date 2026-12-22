@@ -24,6 +24,7 @@ import {
 } from "@badman/backend-database";
 import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
+import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 
 import { LevelType, RankingSystems, SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
@@ -323,14 +324,18 @@ describe("AssemblyValidationService", () => {
         return opponentB.Build();
       };
 
-      const validateRepeatedPair = () =>
-        service.validate({
-          systemId: system.id,
-          teamId: team?.id,
-          encounterId: encounter.id,
-          double1: [player666.id, player777.id],
-          double2: [player777.id, player666.id],
-        });
+      const validateRepeatedPair = (readOtherLineUps = true) =>
+        service.validate(
+          {
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            double1: [player666.id, player777.id],
+            double2: [player777.id, player666.id],
+          },
+          undefined,
+          { readOtherLineUps }
+        );
 
       it.each([
         ["home", true],
@@ -361,6 +366,20 @@ describe("AssemblyValidationService", () => {
           ]);
         }
       );
+
+      it("does not read the opponent's line-up unless asked to (BAD-454)", async () => {
+        const opponent = await opponentTeam();
+        await encounter.update({ homeTeamId: team.id, awayTeamId: opponent.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: opponent.id,
+          assembly: repeatedPair(),
+        } as Assembly);
+
+        const validation = await validateRepeatedPair(false);
+
+        expect(validation.warnings).toEqual([]);
+      });
 
       it("does not compare with the team's own saved line-up", async () => {
         const opponent = await opponentTeam();
@@ -415,14 +434,18 @@ describe("AssemblyValidationService", () => {
         return second;
       };
 
-      const validateLineUp = () =>
-        service.validate({
-          systemId: system.id,
-          teamId: team?.id,
-          encounterId: encounter.id,
-          single1: player666.id,
-          single2: player777.id,
-        });
+      const validateLineUp = (readOtherLineUps = true) =>
+        service.validate(
+          {
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player666.id,
+            single2: player777.id,
+          },
+          undefined,
+          { readOtherLineUps }
+        );
 
       it("reports a player on the line-up of another team of the club 2h later", async () => {
         const team2 = await secondTeam(team.clubId);
@@ -441,6 +464,65 @@ describe("AssemblyValidationService", () => {
             }),
           },
         ]);
+      });
+
+      it("reads no other line-ups unless asked to", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp(false);
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("reports a player on the club's other team in this same encounter", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await encounter.update({ awayTeamId: team2.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: team2.id,
+          assembly: { single1: player666.id },
+        } as Assembly);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([
+          expect.objectContaining({
+            message: "all.competition.team-assembly.errors.player-other-line-up",
+            params: expect.objectContaining({
+              player: expect.objectContaining({ id: player666.id }),
+              team: { id: team2.id, name: team2.name },
+              encounter: expect.objectContaining({ id: encounter.id, time: "14:00" }),
+            }),
+          }),
+        ]);
+      });
+
+      it("uses only the newest saved line-up of a team for an encounter", async () => {
+        const team2 = await secondTeam(team.clubId);
+        const other = await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+        const newer = await Assembly.create({
+          encounterId: other.id,
+          teamId: team2.id,
+          assembly: { single1: player999.id },
+        } as Assembly);
+        // Sequelize sets updatedAt itself on every update, so the dates are written directly.
+        const setUpdatedAt = (where: object, updatedAt: string) =>
+          Assembly.sequelize!.getQueryInterface().bulkUpdate(
+            Assembly.getTableName(),
+            { updatedAt: updatedAt },
+            where
+          );
+        await setUpdatedAt(
+          { id: { [Op.ne]: newer.id }, teamId: team2.id },
+          "2020-12-01 00:00:00.000 +00:00"
+        );
+        await setUpdatedAt({ id: newer.id }, "2020-12-10 00:00:00.000 +00:00");
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
       });
 
       it("warns for a substitute on a line-up 3h later", async () => {

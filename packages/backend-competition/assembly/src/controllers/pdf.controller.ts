@@ -84,7 +84,9 @@ export class AssemblyController {
   }
 
   private async getTeamAssemblyPdf(input: inputBody, user: Player) {
-    const data = await this.assemblyService.fetchData(input);
+    // Without the checks that read other saved line-ups: the line-up visibility rule is applied
+    // in the API's resolvers (docs/lineup-visibility-rules.md), not here (BAD-454).
+    const data = await this.assemblyService.fetchData({ ...input, readOtherLineUps: false });
     const validation = await this.assemblyService.validate(input, {
       playerId: user.id,
     });

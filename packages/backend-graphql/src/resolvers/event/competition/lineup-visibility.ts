@@ -34,7 +34,8 @@ type LineupEncounter = Pick<
   | "tempAwayCaptainId"
 >;
 
-const ENCOUNTER_ATTRIBUTES = [
+/** The encounter fields the rule reads. */
+export const ENCOUNTER_ATTRIBUTES = [
   "id",
   "date",
   "homeTeamId",
@@ -73,7 +74,8 @@ export async function resolveLineupAccess(
 async function resolveLineupAccessForAll(
   user: Viewer,
   encounters: readonly LineupEncounter[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  { ownSideOnly = false }: { ownSideOnly?: boolean } = {}
 ): Promise<LineupAccess[]> {
   if (!user?.id) return encounters.map(() => NO_ACCESS);
   const userId = user.id;
@@ -147,7 +149,7 @@ async function resolveLineupAccessForAll(
   return Promise.all(
     encounters.map(async (encounter) => {
       const revealAt = lineupRevealAt(encounter);
-      const started = !!revealAt && now >= revealAt;
+      const started = !ownSideOnly && !!revealAt && now >= revealAt;
       // The home side appoints the game leader, so the game leader sees both line-ups from the
       // planned start only, like the opposing team and like the game leader's other rights.
       if (started && userId === encounter.gameLeaderId) return FULL_ACCESS;
@@ -221,6 +223,21 @@ export function getLineupAccess(
   if (typeof encounter === "string") return loader.load(encounter);
   if (!known.has(encounter.id)) known.set(encounter.id, encounter);
   return loader.load(encounter.id);
+}
+
+/**
+ * The side `user` belongs to for an encounter: their team, a team admin of its club, or a global
+ * admin for both. The access the rule gives before the planned start, so without what the
+ * opposing team and the game leader see from the start. For checks that read the other saved
+ * line-ups of a team's own club (BAD-454), which the opposing team must not see at any time.
+ * Not batched: one call per request.
+ */
+export async function getOwnSideAccess(
+  user: Viewer,
+  encounter: LineupEncounter
+): Promise<LineupAccess> {
+  if (!user?.id) return NO_ACCESS;
+  return (await resolveLineupAccessForAll(user, [encounter], new Date(), { ownSideOnly: true }))[0];
 }
 
 /**

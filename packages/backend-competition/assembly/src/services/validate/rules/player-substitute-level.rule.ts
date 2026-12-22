@@ -19,6 +19,8 @@ type Slot = { player?: Player; discipline: keyof DisciplineLevels };
  */
 export class PlayerSubstituteLevelRule extends Rule {
   static override readonly description = "all.rules.team-assembly.player-substitute-level";
+  // Only warns, so it can never block (BAD-452).
+  static override readonly canBlock = false;
 
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
     const { type, orderLevels, system, subtitudes } = assembly;

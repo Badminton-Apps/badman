@@ -13,6 +13,7 @@ import {
   getGameLineupAccess,
   filtersOnGamePlayers,
   getLineupAccess,
+  getOwnSideAccess,
   isGamePlayed,
   resolveLineupAccess,
   restrictPlayerFilterToPlayedGames,
@@ -249,6 +250,50 @@ describe("line-up visibility", () => {
       await expect(getLineupAccess(makeUser("home-captain"), "gone")).resolves.toEqual({
         home: false,
         away: false,
+      });
+    });
+  });
+
+  describe("getOwnSideAccess (BAD-454)", () => {
+    // `encounter` started on 24 October 2026, so the opposing team and the game leader would
+    // see both line-ups under getLineupAccess.
+    it("gives an anonymous caller nothing", async () => {
+      await expect(getOwnSideAccess(makeUser(undefined), encounter)).resolves.toEqual({
+        home: false,
+        away: false,
+      });
+      expect(Team.findAll).not.toHaveBeenCalled();
+    });
+
+    it("gives a captain only the own side, also after the start", async () => {
+      await expect(getOwnSideAccess(makeUser("away-captain"), encounter)).resolves.toEqual({
+        home: false,
+        away: true,
+      });
+    });
+
+    it("gives the game leader nothing from the start", async () => {
+      await expect(getOwnSideAccess(makeUser("game-leader"), encounter)).resolves.toEqual({
+        home: false,
+        away: false,
+      });
+    });
+
+    it("gives a team admin of the club that club's side", async () => {
+      const admin = makeUser("club-admin", ["home-club_edit:team"]);
+
+      await expect(getOwnSideAccess(admin, encounter)).resolves.toEqual({
+        home: true,
+        away: false,
+      });
+    });
+
+    it("gives a global admin both sides", async () => {
+      const staff = makeUser("staff", ["change-any:encounter"]);
+
+      await expect(getOwnSideAccess(staff, encounter)).resolves.toEqual({
+        home: true,
+        away: true,
       });
     });
   });
