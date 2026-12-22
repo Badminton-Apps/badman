@@ -2250,4 +2250,109 @@ describe("AssemblyValidationService", () => {
       });
     });
   });
+
+  /**
+   * National encounters are not entered in Badman: they are played on paper
+   * and entered in toernooi.nl, under C300 instead of C320 (Badminton
+   * Vlaanderen, S4-V12, BAD-457). Badman keeps the line-up screen for
+   * national teams but applies no C320 check to them. Synced national
+   * divisions have no maximum level.
+   */
+  describe("National team (BAD-457)", () => {
+    let nationalTeam: Team;
+    let nationalEncounter: EncounterCompetition;
+    let strong: Player;
+    let weak: Player;
+    let other1: Player;
+    let other2: Player;
+
+    beforeEach(async () => {
+      const nationalDraw = DrawCompetitionBuilder.Create().WithName("National draw");
+      const nationalEncounterB = EncounterCompetitionBuilder.Create();
+      // No maximum level, as for a synced national division.
+      const nationalSubEventB = SubEventCompetitionBuilder.Create(
+        SubEventTypeEnum.NATIONAL,
+        "National division"
+      );
+
+      await EventCompetitionBuilder.Create(LevelType.NATIONAL)
+        .WithYear(2020)
+        .WithName("National event")
+        .WithSubEvent(nationalSubEventB.WithDraw(nationalDraw.WithEnouncter(nationalEncounterB)))
+        .Build();
+
+      const ranked = (name: string, gender: "M" | "F", level: number) =>
+        PlayerBuilder.Create()
+          .WithName(name, "national")
+          .WithCompetitionStatus(true)
+          .WithGender(gender)
+          .WithRanking(
+            RankingPlaceBuilder.Create()
+              .WithSystemId(system.id)
+              .WithRanking(level, level, level)
+              .WithUpdatePossible(true)
+              .WithDate(new Date("2020-05-04"))
+          );
+
+      const strongB = ranked("strong", "M", 2);
+      const weakB = ranked("weak", "M", 4);
+      const other1B = ranked("other 1", "F", 2);
+      const other2B = ranked("other 2", "F", 3);
+
+      const nationalSubEvent = await nationalSubEventB.Build();
+      const teamB = TeamBuilder.Create(SubEventTypeEnum.NATIONAL)
+        .WithTeamNumber(1)
+        .WithSeason(event.season)
+        .WithName("national team");
+
+      await ClubBuilder.Create()
+        .WithName("national club")
+        .WithTeam(
+          teamB
+            .WithPlayer(strongB, TeamMembershipType.REGULAR)
+            .WithPlayer(weakB, TeamMembershipType.REGULAR)
+            .WithPlayer(other1B, TeamMembershipType.REGULAR)
+            .WithPlayer(other2B, TeamMembershipType.REGULAR)
+            .WithEntry(
+              EventCompetitionEntryBuilder.Create("competition")
+                .WithDrawId((await nationalDraw.Build()).id)
+                .WithSubEventId(nationalSubEvent.id)
+                .WithBasePlayer(strongB, 2, 2, 2)
+                .WithBasePlayer(weakB, 4, 4, 4)
+                .WithBasePlayer(other1B, 2, 2, 2)
+                .WithBasePlayer(other2B, 3, 3, 3)
+            )
+        )
+        .Build();
+
+      strong = await strongB.Build();
+      weak = await weakB.Build();
+      other1 = await other1B.Build();
+      other2 = await other2B.Build();
+      nationalTeam = await teamB.Build();
+      nationalEncounter = await nationalEncounterB.Build();
+    });
+
+    it("applies no C320 check and does not fail without a maximum level", async () => {
+      // Under C320 this line-up is wrong in several ways: the weaker player
+      // plays the first single, one player plays three doubles, and a man and
+      // a woman are compared in the order.
+      const validation = await service.validate({
+        systemId: system.id,
+        teamId: nationalTeam.id,
+        encounterId: nationalEncounter.id,
+        single1: weak.id,
+        single2: strong.id,
+        single3: other2.id,
+        single4: other1.id,
+        double1: [weak.id, strong.id],
+        double2: [weak.id, other1.id],
+        double3: [weak.id, other2.id],
+      });
+
+      expect(validation.valid).toBe(true);
+      expect(validation.errors).toEqual([]);
+      expect(validation.warnings).toEqual([]);
+    });
+  });
 });

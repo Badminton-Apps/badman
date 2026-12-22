@@ -758,10 +758,15 @@ export class AssemblyValidationService
     // Log cache memory usage after each validation
     this.logCacheMemoryUsage();
 
+    // National encounters follow C300, not the Flemish rules (C320) these
+    // checks apply, and are not entered in Badman (Badminton Vlaanderen,
+    // S4-V12). The line-up screen stays, without C320 findings (BAD-457).
+    const national = data.type === SubEventTypeEnum.NATIONAL;
+
     return {
-      valid: data.valid,
-      errors: data.errors,
-      warnings: data.warnings,
+      valid: national ? true : data.valid,
+      errors: national ? [] : data.errors,
+      warnings: national ? [] : data.warnings,
       validators: data.validators,
       systemId: data.system?.id,
       titularsIndex: data.teamIndex,
