@@ -1,4 +1,4 @@
-import { jobRequestId } from "@badman/backend-logging";
+import { jobRequestId, RequestContext } from "@badman/backend-logging";
 import { SyncQueue } from "@badman/backend-queue";
 import { InjectQueue, OnGlobalQueueError, OnGlobalQueueFailed, Processor } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
@@ -37,6 +37,12 @@ export class GlobalConsumer implements OnModuleInit {
 
   @OnGlobalQueueFailed()
   async onError(jobId: string, err: Error | undefined) {
+    // A global event runs outside the job: log and report under the job's request id.
+    const requestId = jobRequestId({ id: jobId, queue: { name: SyncQueue } });
+    return RequestContext.run(requestId, () => this.reportFailure(jobId, err, requestId));
+  }
+
+  private async reportFailure(jobId: string, err: Error | undefined, requestId: string) {
     const errorMessage =
       err instanceof Error ? err.message : err != null ? String(err) : "unknown error";
     const errorStack = err instanceof Error ? err.stack : undefined;
@@ -68,10 +74,7 @@ export class GlobalConsumer implements OnModuleInit {
         scope.setTag("queue", SyncQueue);
         scope.setTag("job_name", jobName);
         scope.setTag("error_identifier", errorIdentifier);
-        scope.setTag(
-          "request_id",
-          jobRequestId({ id: jobId, data: job?.data, queue: { name: SyncQueue } })
-        );
+        scope.setTag("request_id", requestId);
         scope.setContext("bullJob", {
           jobId,
           jobName,
@@ -95,7 +98,7 @@ export class GlobalConsumer implements OnModuleInit {
         scope.setTag("queue", SyncQueue);
         scope.setTag("job_name", "unknown");
         scope.setTag("error_identifier", errorIdentifier);
-        scope.setTag("request_id", jobRequestId({ id: jobId, queue: { name: SyncQueue } }));
+        scope.setTag("request_id", requestId);
         scope.setContext("bullJob", { jobId, errorMessage });
         if (err) {
           Sentry.captureException(err);

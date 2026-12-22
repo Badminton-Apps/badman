@@ -5,7 +5,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { utilities as nestWinstonModuleUtilities, WinstonModule } from "nest-winston";
 import { format, transports } from "winston";
 import { ILoggingConfig } from "./interfaces/logging.config";
-import { ConfigType } from "@badman/utils";
+import { ConfigType, LogLevel } from "@badman/utils";
 import { RequestContext } from "./request-context";
 
 const { combine, timestamp, errors, ms, json } = format;
@@ -23,7 +23,7 @@ export const addRequestIdFormat: ReturnType<typeof format> = format((info) => {
  * The log level: `LOG_LEVEL` when set, otherwise `info` in production and `debug` elsewhere
  * (spec 041, FR-038).
  */
-export function resolveLogLevel(nodeEnv: string | undefined, configured?: string): string {
+export function resolveLogLevel(nodeEnv: string | undefined, configured?: LogLevel): LogLevel {
   if (configured) {
     return configured;
   }

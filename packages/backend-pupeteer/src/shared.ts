@@ -143,7 +143,7 @@ export async function getPage(headless = true, args: string[] = []): Promise<Pag
   } catch (error) {
     // CDP session may be stale (e.g. "Session with given id not found") after a previous job
     const msg = error instanceof Error ? error.message : String(error);
-    logger.warn(`browser.newPage() failed (stale session?), restarting browser: ${msg}`);
+    logger.log(`browser.newPage() failed (stale session?), restarting browser: ${msg}`);
     await forceCloseBrowser(browser);
     resetBrowserState();
     return await getPage(headless, args); // Recursive call to get fresh browser
@@ -196,7 +196,7 @@ async function createSharedBrowser(headless = true, args: string[] = []): Promis
     await fsPromises.unlink(singletonLock);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      logger.warn(`Failed to remove SingletonLock file, ignoring: ${(err as Error).message}`);
+      logger.log(`Failed to remove SingletonLock file, ignoring: ${(err as Error).message}`);
     }
     // ENOENT: file doesn't exist, nothing to remove
   }
@@ -268,7 +268,7 @@ async function gracefulRestart(): Promise<void> {
       await restartBrowser();
       logger.log("Browser restart completed successfully");
     } catch (error: unknown) {
-      logger.error(
+      logger.log(
         `Error during browser restart: ${error instanceof Error ? error.message : String(error)}`
       );
     } finally {
@@ -314,7 +314,7 @@ export function startBrowserHealthMonitoring(): () => void {
           await gracefulRestart();
         }
       } catch (error: unknown) {
-        logger.warn(
+        logger.log(
           `Error checking browser health, restarting: ${error instanceof Error ? error.message : String(error)}`
         );
         await gracefulRestart();

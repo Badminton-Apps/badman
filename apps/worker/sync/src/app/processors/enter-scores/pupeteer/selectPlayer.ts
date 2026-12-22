@@ -49,7 +49,7 @@ export async function selectPlayer(
       }
     }
     if (!selectedOption) {
-      logger.warn(`Could not find player ${memberId} in select`);
+      logger.error(`Could not find player ${memberId} in select`);
       await addUnknownPlayer({ page }, option, memberId, logger);
     }
 

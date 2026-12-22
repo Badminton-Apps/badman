@@ -146,7 +146,7 @@ describe("Encounter score (C320 art. 29)", () => {
       update: jest.fn().mockResolvedValue(undefined),
     }) as unknown as EncounterCompetition & { update: jest.Mock };
 
-  beforeEach(() => jest.spyOn(Logger.prototype, "debug").mockImplementation(() => undefined));
+  beforeEach(() => jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined));
   afterEach(() => jest.restoreAllMocks());
 
   it("counts wins, forfeits, absent players and disqualifications for the right team", async () => {

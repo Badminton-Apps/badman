@@ -9,6 +9,18 @@ function httpContext(request: unknown): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
+/** What Nest hands an interceptor for a GraphQL operation: root, args, context, info. */
+function graphqlContext(request: unknown): ExecutionContext {
+  const args = [{}, {}, { req: request }, {}];
+  return {
+    getType: () => "graphql",
+    getArgs: () => args,
+    getArgByIndex: (index: number) => args[index],
+    getClass: () => Object,
+    getHandler: () => () => undefined,
+  } as unknown as ExecutionContext;
+}
+
 const next: CallHandler = { handle: () => of("result") };
 
 describe("SentryUserInterceptor (BAD-473)", () => {
@@ -22,6 +34,16 @@ describe("SentryUserInterceptor (BAD-473)", () => {
     );
 
     expect(setUser).toHaveBeenCalledWith({ id: "player-1" });
+  });
+
+  it("reads the player from the GraphQL context", () => {
+    const setUser = jest.fn();
+    Object.assign(new SentryUserInterceptor(), { setUser }).intercept(
+      graphqlContext({ user: { id: "player-2", email: "someone@example.com" } }),
+      next
+    );
+
+    expect(setUser).toHaveBeenCalledWith({ id: "player-2" });
   });
 
   it("sets no user for an anonymous request", () => {

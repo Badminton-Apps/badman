@@ -1,8 +1,6 @@
 import "reflect-metadata";
 import { RequestContext } from "@badman/backend-logging";
 import * as Sentry from "@sentry/nestjs";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
 import { ProcessJob } from "./process-job";
 
 // The key `@Process` stores its options under (@nestjs/bull, bull.constants).
@@ -15,20 +13,20 @@ describe("ProcessJob", () => {
   afterAll(() => Sentry.close());
 
   class Processor {
+    prefix = "seen:";
+
     @ProcessJob({ name: "job-name", concurrency: 2 })
     async handle(_job: unknown) {
       await Promise.resolve();
-      return RequestContext.currentRequestId();
+      return {
+        id: this.prefix + RequestContext.currentRequestId(),
+        tags: Sentry.getIsolationScope().getScopeData().tags,
+      };
     }
 
     @ProcessJob("by-name")
-    byName(_job: unknown) {
+    byName(_job: unknown, _done?: () => void) {
       return RequestContext.currentRequestId();
-    }
-
-    @ProcessJob("tagged")
-    tags(_job: unknown) {
-      return Sentry.getIsolationScope().getScopeData().tags;
     }
   }
 
@@ -42,45 +40,21 @@ describe("ProcessJob", () => {
     });
   });
 
-  it("runs the handler in the job's request context", async () => {
-    await expect(new Processor().handle({ id: 3, queue: { name: "sync" } })).resolves.toBe(
-      "sync:3"
-    );
+  it("runs the handler in the job's request context, with its result and this", async () => {
+    const result = await new Processor().handle({ id: 3, queue: { name: "sync" } });
+    expect(result.id).toBe("seen:sync:3");
     expect(new Processor().byName({ id: 4, queue: { name: "ranking" } })).toBe("ranking:4");
   });
 
-  it("tags the job's Sentry events with its request id, without leaking to other jobs", () => {
-    expect(new Processor().tags({ id: 5, queue: { name: "sync" } })).toMatchObject({
-      request_id: "sync:5",
-    });
+  it("tags the job's Sentry events with the same id, without leaking to other jobs", async () => {
+    const { tags } = await new Processor().handle({ id: 5, queue: { name: "sync" } });
+    expect(tags).toMatchObject({ request_id: "sync:5" });
     expect(Sentry.getIsolationScope().getScopeData().tags).not.toHaveProperty("request_id");
   });
-});
 
-/** Every job handler must carry a request id, so no worker may use plain `@Process`. */
-describe("job handlers", () => {
-  const root = join(__dirname, "..", "..", "..");
-
-  function tsFiles(dir: string): string[] {
-    return readdirSync(dir).flatMap((entry) => {
-      if (entry === "node_modules" || entry === "dist") return [];
-      const path = join(dir, entry);
-      if (statSync(path).isDirectory()) return tsFiles(path);
-      return path.endsWith(".ts") && !path.endsWith(".spec.ts") ? [path] : [];
-    });
-  }
-
-  it("use @ProcessJob instead of @Process", () => {
-    const offenders = [...tsFiles(join(root, "apps")), ...tsFiles(join(root, "packages"))]
-      .filter((file) => /@Process\(/.test(readFileSync(file, "utf8")))
-      .map((file) => relative(root, file));
-    expect(offenders).toEqual([]);
-  });
-
-  it("find the worker handlers", () => {
-    const handlers = tsFiles(join(root, "apps", "worker")).filter((file) =>
-      /@ProcessJob\(/.test(readFileSync(file, "utf8"))
-    );
-    expect(handlers.length).toBeGreaterThanOrEqual(20);
+  it("keeps the handler's name and arity, which Bull reads to pass a done callback", () => {
+    expect(Processor.prototype.handle.name).toBe("handle");
+    expect(Processor.prototype.handle.length).toBe(1);
+    expect(Processor.prototype.byName.length).toBe(2);
   });
 });

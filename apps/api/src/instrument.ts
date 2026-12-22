@@ -1,6 +1,6 @@
-import * as Sentry from "@sentry/nestjs";
-import { sentryOptions } from "./sentry-options";
+// Only light imports here: Sentry has to start before the modules it instruments are loaded.
+import { initSentry } from "@badman/backend-logging/sentry-scrub";
 
-if (process.env["SENTRY_DSN"]) {
-  Sentry.init(sentryOptions(process.env));
-}
+initSentry(process.env, {
+  tracesSampleRate: Number(process.env["SENTRY_TRACES_SAMPLE_RATE"] ?? "0.1"),
+});

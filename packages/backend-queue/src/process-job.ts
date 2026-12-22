@@ -1,4 +1,4 @@
-import { JobLike, jobRequestId, RunInJobContext } from "@badman/backend-logging";
+import { JobLike, jobRequestId, RequestContext } from "@badman/backend-logging";
 import { Process, ProcessOptions } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
 
@@ -7,31 +7,35 @@ function processDecorator(nameOrOptions?: string | ProcessOptions): MethodDecora
   return nameOrOptions ? Process(nameOrOptions) : Process();
 }
 
-/** Runs the handler in its own Sentry scope, tagged with the job's request id. */
-function TagSentryScope(): MethodDecorator {
-  return (_target, _propertyKey, descriptor: PropertyDescriptor) => {
-    const original = descriptor.value as (...args: unknown[]) => unknown;
-    const wrapped = function (this: unknown, ...args: unknown[]) {
-      return Sentry.withIsolationScope((scope) => {
-        scope.setTag("request_id", jobRequestId(args[0] as JobLike | undefined));
+/**
+ * Replaces the handler with one that runs it under the job's request id: in the request context
+ * (every log line) and in its own Sentry scope tagged `request_id`. Keeps the name and arity,
+ * since Bull passes a `done` callback to a handler that declares one.
+ */
+function runInJobContext(descriptor: PropertyDescriptor) {
+  const original = descriptor.value as (...args: unknown[]) => unknown;
+  const wrapped = function (this: unknown, ...args: unknown[]) {
+    const requestId = jobRequestId(args[0] as JobLike | undefined);
+    return RequestContext.run(requestId, () =>
+      Sentry.withIsolationScope((scope) => {
+        scope.setTag("request_id", requestId);
         return original.apply(this, args);
-      });
-    };
-    Object.defineProperty(wrapped, "name", { value: original.name });
-    descriptor.value = wrapped;
-    return descriptor;
+      })
+    );
   };
+  Object.defineProperty(wrapped, "name", { value: original.name });
+  Object.defineProperty(wrapped, "length", { value: original.length });
+  descriptor.value = wrapped;
 }
 
 /**
- * `@Process` for a Bull job handler that carries a request id (BAD-473): every log line of the
- * job and every Sentry event it sends gets the same id. The wrappers replace the method, so they
- * run before `@Process` stores its metadata on the method Nest will call.
+ * `@Process` for a Bull job handler that carries a request id (spec 041, FR-036): every log line
+ * of the job and every Sentry event it sends gets `<queue>:<job id>`. The wrapper replaces the
+ * method first, so `@Process` stores its metadata on the method Nest will call.
  */
 export function ProcessJob(nameOrOptions?: string | ProcessOptions): MethodDecorator {
   return (target, propertyKey, descriptor) => {
-    RunInJobContext()(target, propertyKey, descriptor);
-    TagSentryScope()(target, propertyKey, descriptor);
+    runInJobContext(descriptor);
     return processDecorator(nameOrOptions)(target, propertyKey, descriptor);
   };
 }

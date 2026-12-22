@@ -1,6 +1,12 @@
+// Only light imports here: instrument.ts loads this before Sentry can instrument other modules.
+import * as Sentry from "@sentry/nestjs";
+import type { NodeOptions } from "@sentry/nestjs";
+
 /** The parts of a Sentry event that can carry personal data. */
 export interface ScrubbableEvent {
   user?: { id?: string | number };
+  /** A transaction's root span keeps its attributes here. */
+  contexts?: { trace?: { data?: Record<string, unknown> } };
   request?: {
     url?: string;
     query_string?: unknown;
@@ -17,6 +23,12 @@ const KEPT_HEADERS = new Set([
   "x-request-id",
   "apollo-require-preflight",
 ]);
+
+/** A url without its query string and fragment, which can carry names and emails. */
+function withoutQuery(url: string): string {
+  const end = url.search(/[?#]/);
+  return end === -1 ? url : url.slice(0, end);
+}
 
 /**
  * Removes personal data from a Sentry event before it is sent (spec 041, FR-037): only the player
@@ -41,6 +53,8 @@ export function scrubSentryEvent<E extends ScrubbableEvent>(event: E): E {
       );
     }
   }
+  const rootData = event.contexts?.trace?.data;
+  if (rootData) scrubSpanData(rootData);
   return event;
 }
 
@@ -48,11 +62,6 @@ export function scrubSentryEvent<E extends ScrubbableEvent>(event: E): E {
 export interface ScrubbableBreadcrumb {
   category?: string;
   data?: { url?: unknown; "http.query"?: unknown; "http.fragment"?: unknown };
-}
-
-function withoutQuery(url: string): string {
-  const end = url.search(/[?#]/);
-  return end === -1 ? url : url.slice(0, end);
 }
 
 /**
@@ -69,4 +78,87 @@ export function scrubSentryBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb
     }
   }
   return breadcrumb;
+}
+
+/**
+ * A SQL statement without its values: string literals and numeric literals become `?`, so the
+ * shape of the query stays readable while names, emails and ids go. Identifiers and bind
+ * parameters (`$1`) stay.
+ */
+export function scrubSql(sql: string): string {
+  return sql.replace(/'(?:[^']|'')*'/g, "?").replace(/(?<![\w$."])-?\d+(?:\.\d+)?(?![\w."])/g, "?");
+}
+
+const SQL_ATTRIBUTES = ["db.statement", "db.query.text"];
+const URL_ATTRIBUTES = ["http.target", "url.full", "http.url", "url.path"];
+const QUERY_ATTRIBUTES = ["url.query", "http.query", "http.fragment", "url.fragment"];
+
+function scrubSpanData(data: Record<string, unknown>) {
+  for (const key of SQL_ATTRIBUTES) {
+    if (typeof data[key] === "string") data[key] = scrubSql(data[key] as string);
+  }
+  for (const key of URL_ATTRIBUTES) {
+    if (typeof data[key] === "string") data[key] = withoutQuery(data[key] as string);
+  }
+  for (const key of QUERY_ATTRIBUTES) delete data[key];
+}
+
+/** The parts of a Sentry span that can carry personal data. */
+export interface ScrubbableSpan {
+  op?: string;
+  description?: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * Removes personal data from a span (spec 041, FR-037): database statements keep their shape
+ * without their values, and urls lose their query string. Use it as `beforeSendSpan`.
+ */
+export function scrubSentrySpan<S extends ScrubbableSpan>(span: S): S {
+  scrubSpanData(span.data);
+  if (span.description && span.op?.startsWith("db")) {
+    span.description = scrubSql(span.description);
+  } else if (span.description && span.op?.startsWith("http")) {
+    span.description = withoutQuery(span.description);
+  }
+  return span;
+}
+
+/** What differs between the apps that report to Sentry. */
+export interface SentryAppOptions {
+  /** Share of requests traced; no tracing without it. */
+  tracesSampleRate?: number;
+}
+
+/** Sentry for the API and the workers: ids only, never personal data (spec 041, FR-037). */
+export function sentryOptions(
+  env: NodeJS.ProcessEnv,
+  { tracesSampleRate }: SentryAppOptions = {}
+): NodeOptions {
+  return {
+    dsn: env["SENTRY_DSN"],
+    environment: env["NODE_ENV"] ?? "development",
+    sendDefaultPii: false,
+    enabled: env["NODE_ENV"] === "production",
+    ...(tracesSampleRate === undefined ? {} : { tracesSampleRate }),
+    ignoreErrors: ["ERR_STREAM_PREMATURE_CLOSE", "Premature close", "FST_ERR_REQ_ABORTED"],
+    beforeSend: (event) => scrubSentryEvent(event),
+    beforeSendTransaction: (event) => scrubSentryEvent(event),
+    beforeSendSpan: (span) => scrubSentrySpan(span),
+    beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
+  };
+}
+
+/**
+ * Starts Sentry when `SENTRY_DSN` is set. Call it from an app's `instrument.ts`, which `main.ts`
+ * imports first. Returns whether Sentry was started.
+ */
+export function initSentry(
+  env: NodeJS.ProcessEnv,
+  app: SentryAppOptions = {},
+  init: (options: NodeOptions) => unknown = Sentry.init
+): boolean {
+  if (!env["SENTRY_DSN"]) return false;
+  init(sentryOptions(env, app));
+  return true;
 }

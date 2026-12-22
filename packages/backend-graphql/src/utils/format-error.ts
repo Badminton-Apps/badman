@@ -63,10 +63,10 @@ export function refusedPolicies(exception: HttpException): string[] | undefined 
  * - A code the thrower set is kept (registry codes, Apollo's request errors).
  * - Nest HTTP exceptions get the code for their status.
  * - Anything else is `INTERNAL_ERROR`, carries the request id so a report
- *   can be found in the logs (BAD-473), and is logged and sent to Sentry
- *   here. Field resolvers have no exception filter, so this is the only place
- *   their errors reach Sentry; Sentry skips an error the API's global filter
- *   already sent.
+ *   can be found in the logs (BAD-473), and is logged here. Errors other than
+ *   `HttpException`s also go to Sentry: field resolvers have no exception
+ *   filter, so this is the only place their errors reach it, and Sentry skips
+ *   an error the API's global filter already sent.
  */
 export function createFormatError({
   hideInternalMessages,
@@ -103,7 +103,8 @@ export function createFormatError({
     } else {
       logger.error(String(original));
     }
-    captureException(original);
+    // An HttpException is an outcome the code chose (even a 5xx), not a crash: log it only.
+    if (!(original instanceof HttpException)) captureException(original);
 
     const requestId = RequestContext.currentRequestId();
     const internal = { code: ErrorCode.INTERNAL_ERROR, ...(requestId ? { requestId } : {}) };

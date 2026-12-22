@@ -214,6 +214,16 @@ describe("formatError", () => {
       expect(captureException).toHaveBeenCalledWith(thrown);
     });
 
+    it("logs a 5xx HttpException without sending it to Sentry", () => {
+      const thrown = new InternalServerErrorException("db down");
+      const { error, formatted } = resolverError(thrown);
+
+      format(formatted, error);
+
+      expect(logger.error).toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
     it("does not send a classified error to Sentry", () => {
       const { error, formatted } = resolverError(new NotFoundException("Club not found"));
 

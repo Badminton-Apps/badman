@@ -328,7 +328,7 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
 
     // Only update if scores have actually changed
     if (encounter.homeScore !== scores.home || encounter.awayScore !== scores.away) {
-      new Logger(Game.name).debug(
+      new Logger(Game.name).log(
         `Updating encounter score for encounter ${encounter.id} with scores ${scores.home} - ${scores.away}`
       );
       await encounter.update(

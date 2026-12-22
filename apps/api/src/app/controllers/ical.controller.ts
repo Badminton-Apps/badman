@@ -52,7 +52,7 @@ export class CalendarController {
       ],
     });
 
-    this.logger.debug(`found ${encounters.length} encounters`);
+    this.logger.log(`found ${encounters.length} encounters`);
 
     const events = encounters.map((enc) => ({
       title: `${enc.home.name} vs ${enc.away.name}`,

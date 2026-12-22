@@ -97,9 +97,12 @@ describe("configSchema", () => {
     const keysOf = (env: Record<string, unknown>) =>
       failingKeys(env).filter((key) => key === "LOG_LEVEL");
 
-    it.each(["error", "warn", "info", "debug", "verbose", "silly"])("accepts %s", (level) => {
-      expect(keysOf({ LOG_LEVEL: level })).toEqual([]);
-    });
+    it.each(["error", "warn", "info", "http", "verbose", "debug", "silly"])(
+      "accepts %s",
+      (level) => {
+        expect(keysOf({ LOG_LEVEL: level })).toEqual([]);
+      }
+    );
 
     it("treats a blank value as not set", () => {
       expect(keysOf({ LOG_LEVEL: "" })).toEqual([]);

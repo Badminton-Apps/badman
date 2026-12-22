@@ -199,7 +199,7 @@ Typical user phrases that mean “use `translation-manager` now”: “add trans
 
 ### Worker Pattern
 
-Workers are lean NestJS apps importing only needed modules. Bull processors use `@Processor({ name })` and `@Process(jobName)` decorators. Queues: `ranking`, `sync`, `badminton-belgium-flanders-points`, `badminton-belgium-flanders-places`.
+Workers are lean NestJS apps importing only needed modules. Bull processors use `@Processor({ name })` and `@ProcessJob(jobName)` from `@badman/backend-queue` (not `@Process`, which lint refuses): it runs the job under a request id `<queue>:<job id>`, so its log lines and Sentry events can be found together. Queues: `ranking`, `sync`, `badminton-belgium-flanders-points`, `badminton-belgium-flanders-places`.
 
 ## Branching
 

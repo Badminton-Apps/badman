@@ -69,6 +69,8 @@ All GraphQL errors pass through one `formatError`:
 
 REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message, requestId }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. Messages of 5xx `HttpException`s pass through on both sides until BAD-477.
 
+Why `requestId` sits on every REST error but only on GraphQL `INTERNAL_ERROR`: a REST response holds one error, so its body can carry the id at no cost, the same id the `x-request-id` header carries. A GraphQL response can hold several errors, and the `extensions` of each classified code are a documented payload clients pin their behaviour to; adding the id there would change every payload for no use, since a classified error is an expected outcome the client handles itself. Only an unexpected failure needs the id to be traced in the logs. Every GraphQL response still carries the id in its `x-request-id` header.
+
 ## Testing a declaration
 
 ```ts
