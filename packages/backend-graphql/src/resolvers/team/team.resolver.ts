@@ -36,7 +36,13 @@ import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "
 import { GraphQLError } from "graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
+import {
+  ErrorCode,
+  ListArgs,
+  assertUUID,
+  hasClubMembership,
+  refuseWhenHasHistory,
+} from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
 import {
@@ -385,7 +391,7 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      throw e;
+      return refuseWhenHasHistory(e, "Team", `${clubId}/${season}`);
     }
   }
 
@@ -772,7 +778,7 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      throw e;
+      return refuseWhenHasHistory(e, "Team", id);
     }
   }
 

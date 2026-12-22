@@ -108,7 +108,7 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
   declare clubId?: number;
 
   @Field(() => [Team], { nullable: true })
-  @HasMany(() => Team, "clubId")
+  @HasMany(() => Team, { foreignKey: "clubId", onDelete: "RESTRICT" })
   declare teams?: Relation<Team[]>;
 
   @Field(() => [Role], { nullable: true })

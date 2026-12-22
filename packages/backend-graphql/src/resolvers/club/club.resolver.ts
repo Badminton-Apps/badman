@@ -31,7 +31,7 @@ import {
 import { GraphQLError } from "graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, assertUUID } from "../../utils";
+import { ListArgs, assertUUID, refuseWhenHasHistory } from "../../utils";
 import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
@@ -257,7 +257,7 @@ export class ClubsResolver {
     } catch (error) {
       this.logger.error(error);
       await transaction.rollback();
-      throw error;
+      return refuseWhenHasHistory(error, "Club", id);
     }
   }
 

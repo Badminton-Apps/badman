@@ -107,7 +107,7 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   sub?: string;
 
   @Field(() => [TeamWithPlayerMembershipType], { nullable: true })
-  @HasMany(() => Team, "captainId")
+  @HasMany(() => Team, { foreignKey: "captainId", onDelete: "SET NULL" })
   myTeams?: (Team & { TeamPlayerMembership: TeamPlayerMembership })[];
 
   @HasMany(() => EventEntry, "player1Id")

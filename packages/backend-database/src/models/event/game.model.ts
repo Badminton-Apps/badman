@@ -181,7 +181,7 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
   @Column(DataType.STRING)
   linkType?: string;
 
-  @BelongsTo(() => Court, "courtId")
+  @BelongsTo(() => Court, { foreignKey: "courtId", onDelete: "SET NULL" })
   court?: Relation<Court>;
 
   @ForeignKey(() => Court)

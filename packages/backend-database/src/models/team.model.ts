@@ -145,7 +145,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   entry?: Relation<EventEntry>;
 
   @Field(() => Club, { nullable: true })
-  @BelongsTo(() => Club, "clubId")
+  @BelongsTo(() => Club, { foreignKey: "clubId", onDelete: "RESTRICT" })
   club?: Relation<Club>;
 
   @Field(() => ID, { nullable: true })
@@ -170,7 +170,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   type!: SubEventTypeEnum;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "captainId")
+  @BelongsTo(() => Player, { foreignKey: "captainId", onDelete: "SET NULL" })
   captain?: Relation<Player>;
 
   @Field(() => ID, { nullable: true })
@@ -178,7 +178,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   captainId?: string;
 
   @Field(() => Location, { nullable: true })
-  @BelongsTo(() => Location, "prefferedLocationId")
+  @BelongsTo(() => Location, { foreignKey: "prefferedLocationId", onDelete: "SET NULL" })
   prefferedLocation?: Relation<Location>;
 
   @Field(() => ID, { nullable: true })
@@ -186,7 +186,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   prefferedLocationId?: string;
 
   @Field(() => Location, { nullable: true })
-  @BelongsTo(() => Location, "prefferedLocation2Id")
+  @BelongsTo(() => Location, { foreignKey: "prefferedLocation2Id", onDelete: "SET NULL" })
   prefferedLocation2?: Relation<Location>;
 
   @Field(() => ID, { nullable: true })
@@ -206,10 +206,10 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   @Column({ type: DataType.NUMBER, defaultValue: 1 })
   teamNumber!: CreationOptional<number>;
 
-  @HasMany(() => EncounterCompetition, "homeTeamId")
+  @HasMany(() => EncounterCompetition, { foreignKey: "homeTeamId", onDelete: "RESTRICT" })
   homeEncounters?: Relation<EncounterCompetition>;
 
-  @HasMany(() => EncounterCompetition, "awayTeamId")
+  @HasMany(() => EncounterCompetition, { foreignKey: "awayTeamId", onDelete: "RESTRICT" })
   awayEncounters?: Relation<EncounterCompetition>;
 
   @Field(() => [Role], { nullable: true })

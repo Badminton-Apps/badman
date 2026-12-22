@@ -84,10 +84,10 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 8: Cascade fixes (BAD-472, slice 7, US5)
 
-- [ ] T049 [P] [US5] Read-only check on the production copy: orphan counts for every foreign key in data-model.md "Foreign key actions"
-- [ ] T050 [US5] Migration database/migrations/<date>-safe_delete_foreign_keys.js: constraint names looked up in `pg_constraint`; actions per data-model.md; `down` restores `CASCADE`
-- [ ] T051 [US5] Model associations declare the same `onDelete` actions; a test on `sync()` (SQLite) asserts the actions
-- [ ] T052 [US5] Run the migration on the dev database; delete a player, location and court there and check encounters, teams and games stay
+- [x] T049 [P] [US5] Read-only check on the production copy: orphan counts for every foreign key in data-model.md "Foreign key actions" (2026-12-22: 0 for every key; every key was ON DELETE CASCADE, all columns nullable, no unvalidated keys)
+- [x] T050 [US5] Migration database/migrations/20261222100000-safe_delete_foreign_keys.js: constraint names looked up in `pg_constraint`; actions per data-model.md; `down` restores `CASCADE`; up, up, down, down, up on the dev database; under 0.5 s on a clone of the production copy
+- [x] T051 [US5] Model associations declare the same `onDelete` actions (both sides of each association); a test on `sync()` (SQLite) asserts the actions (packages/backend-database/src/models/safe-delete-foreign-keys.spec.ts)
+- [x] T052 [US5] Run the migration on the dev database; delete a player, location and court there and check encounters, teams and games stay (integration test safe-delete-foreign-keys.integration.spec.ts, RUN_INTEGRATION_TESTS=1; also checked on a clone of the production copy). `removeClub`, `deleteTeam` and `deleteTeams` answer a refused delete with `HAS_HISTORY`
 
 ## Phase 9: Audit, request id, logging (BAD-473, slice 8, US8)
 

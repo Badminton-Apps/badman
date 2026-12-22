@@ -115,7 +115,7 @@ export class Location extends Model<InferAttributes<Location>, InferCreationAttr
   @Column(DataType.GEOMETRY("POINT", 4326))
   coordinates?: Point;
 
-  @HasMany(() => Team, "prefferedLocationId")
+  @HasMany(() => Team, { foreignKey: "prefferedLocationId", onDelete: "SET NULL" })
   teams?: Relation<Team[]>;
 
   @BelongsToMany(() => EventTournament, () => LocationEventTournamentMembership)

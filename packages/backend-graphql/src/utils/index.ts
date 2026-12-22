@@ -6,3 +6,4 @@ export * from "./error-codes";
 export * from "./format-error";
 export * from "./active-membership";
 export * from "./load-once";
+export * from "./has-history";

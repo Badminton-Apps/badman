@@ -12,6 +12,7 @@ Changes land per ticket on `feat/refactor`, so each one comes with a frontend ti
 | `UNAUTHENTICATED` | No valid login, or the login isn't linked to a player (except `claimAccount`) | — |
 | `PERMISSION_DENIED` | Logged in, but not allowed | `{ policy?: string }` (name of the first failing policy, for debugging; never claim values) |
 | `NOT_FOUND` (new) | The record doesn't exist or is soft deleted | `{ entity: string, id: string }` |
+| `HAS_HISTORY` (new, BAD-472) | A delete the database refuses: a club that still has teams, or a team that still has encounters (`removeClub`, `deleteTeam`, `deleteTeams`) | `{ entity: "Club" \| "Team", id: string }` (for `deleteTeams`: `"<clubId>/<season>"`) |
 | `BAD_USER_INPUT` | Input refused, including scope fields a caller may not change and filters on protected fields | `{ field?: string }` |
 | `INTERNAL_ERROR` | Unexpected failure | `{ requestId: string }` |
 
@@ -111,6 +112,7 @@ A locked role is a predefined system role (BAD-471).
 
 ## Soft delete and restore
 
+- **Before soft delete (BAD-472):** deleting a player, location or court keeps the encounters, teams, games, proposed dates and audit entries that refer to it; the reference is cleared. A club with teams, or a team with encounters, cannot be deleted: `HAS_HISTORY`.
 - **`remove*` mutations** (club, player, team, location, competition event, tournament event): they mark the record as deleted. They keep their names and return types. Normal queries no longer return deleted records.
 - **New, global only:** `restoreClub(id)`, `restorePlayer(id)`, `restoreTeam(id)`, `restoreLocation(id)`, `restoreEventCompetition(id)`, `restoreEventTournament(id)`, and `deletedRecords(entity, take, skip)` to list deleted records.
 - **Linked records stay:** encounters, games and results that point to a deleted record are kept.

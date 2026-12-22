@@ -82,7 +82,7 @@ export class EncounterChangeDate extends Model {
 
   @BelongsTo(() => Location, {
     foreignKey: "locationId",
-    onDelete: "CASCADE",
+    onDelete: "SET NULL",
   })
   location?: Relation<Location>;
 
