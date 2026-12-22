@@ -2079,7 +2079,9 @@
       "notFound": "Geen ploegopstelling gevonden",
       "messages": {
         "saved": "Ploegopstelling opgeslagen",
-        "downloaded": "Ploegopstelling gedownload"
+        "downloaded": "Ploegopstelling gedownload",
+        "notSaved": "De opstelling kon niet worden opgeslagen.",
+        "notSavedStarted": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de opstelling nu nog wijzigen."
       },
       "buttons": {
         "cancel": "Annuleren",
@@ -2211,7 +2213,9 @@
             "select": "Selecteren"
           },
           "messages": {
-            "saved": "Tijdelijke ploegkapitein opgeslagen"
+            "saved": "Tijdelijke ploegkapitein opgeslagen",
+            "error": "De tijdelijke kapitein kon niet worden opgeslagen.",
+            "started": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de tijdelijke kapitein nu nog wijzigen."
           }
         }
       },
@@ -3565,7 +3569,11 @@
             "invalidSet3Scores": "Ongeldige set 3 scores",
             "notEnoughGamesPlayed": "Er zijn niet genoeg games gespeeld",
             "tooManyGamesPlayed": "Er zijn te veel games gespeeld",
-            "gameValidationError": "Er zijn niet genoeg games gespeeld"
+            "gameValidationError": "Er zijn niet genoeg games gespeeld",
+            "singleSet": "Een wedstrijd telt minstens twee games.",
+            "matchUndecided": "Eén game elk: vul de derde game in.",
+            "setMissing": "Vul game {set} in voor een latere game.",
+            "winnerMismatch": "De winnaar klopt niet met de games."
           }
         }
       },
@@ -3586,7 +3594,8 @@
         "playersNotSavedNoPermission": "De spelers zijn niet gewijzigd: je mag de opstelling van {team} niet wijzigen.",
         "playersNotSavedNotStarted": "De spelers zijn niet gewijzigd: de opstelling van {team} kan pas gewijzigd worden zodra de ontmoeting begonnen is.",
         "playersNotSavedWindowClosed": "De spelers zijn niet gewijzigd: de periode om de opstelling van {team} te wijzigen is voorbij.",
-        "playersNotSavedFinished": "De spelers zijn niet gewijzigd: de ontmoeting is afgelopen, dus de opstelling van {team} kan enkel nog door de federatie gecorrigeerd worden."
+        "playersNotSavedFinished": "De spelers zijn niet gewijzigd: de ontmoeting is afgelopen, dus de opstelling van {team} kan enkel nog door de federatie gecorrigeerd worden.",
+        "playersNotSavedStarted": "De spelers zijn niet gewijzigd: de ontmoeting is begonnen, dus alleen de wedstrijdleider kan de opstelling van {team} nog wijzigen."
       }
     },
     "settings": {

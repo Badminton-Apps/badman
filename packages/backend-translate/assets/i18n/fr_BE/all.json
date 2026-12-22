@@ -2344,13 +2344,24 @@
       }
     },
     "encounterFormPage": {
+      "dialogs": {
+        "gameDialog": {
+          "errors": {
+            "singleSet": "Un match compte au moins deux jeux.",
+            "matchUndecided": "Un jeu partout : saisissez le troisième jeu.",
+            "setMissing": "Saisissez le jeu {set} avant un jeu ultérieur.",
+            "winnerMismatch": "Le gagnant ne correspond pas aux jeux."
+          }
+        }
+      },
       "errors": {
         "errorUpdatingPlayers": "Erreur lors de la mise à jour des joueurs",
         "playersNotSaved": "Les joueurs n'ont pas été modifiés : la composition de {team} n'a pas pu être enregistrée.",
         "playersNotSavedNoPermission": "Les joueurs n'ont pas été modifiés : vous n'êtes pas autorisé à modifier la composition de {team}.",
         "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
         "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
-        "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération."
+        "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération.",
+        "playersNotSavedStarted": "Les joueurs n'ont pas été modifiés : la rencontre a commencé, seul le juge-arbitre peut encore modifier la composition de {team}."
       },
       "messages": {
         "lineupNotVisible": "Composition pas encore visible"
@@ -2435,6 +2446,22 @@
         "notFound": "Cette demande n'existe plus.",
         "permissionDenied": "Vous n'êtes pas autorisé à traiter cette demande.",
         "generic": "Une erreur s'est produite. Veuillez réessayer."
+      }
+    },
+    "teamFormation": {
+      "messages": {
+        "notSaved": "La composition n'a pas pu être enregistrée.",
+        "notSavedStarted": "La rencontre a commencé : seul le juge-arbitre peut encore modifier la composition."
+      }
+    },
+    "encounter": {
+      "tempTeamCaptain": {
+        "dialog": {
+          "messages": {
+            "error": "Le capitaine temporaire n'a pas pu être enregistré.",
+            "started": "La rencontre a commencé : seul le juge-arbitre peut encore modifier le capitaine temporaire."
+          }
+        }
       }
     }
   }
