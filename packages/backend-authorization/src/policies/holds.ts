@@ -4,9 +4,7 @@ import {
   ClubScopedPermission,
   GlobalPermission,
   globalPermission,
-  PermissionClaim,
 } from "@badman/utils";
-import { Policy, PolicyUser } from "./policy";
 
 /**
  * Permission checks inside a resolver or service, for decisions a marker
@@ -28,13 +26,7 @@ export interface ClubGrant {
   readonly permission: ClubScopedPermission;
 }
 
-/** A competition claim, held through the role of one competition. */
-export interface CompetitionGrant {
-  readonly eventId: string | null | undefined;
-  readonly permission: PermissionClaim<"competition">;
-}
-
-export type Grant = GlobalPermission | ClubGrant | CompetitionGrant;
+export type Grant = GlobalPermission | ClubGrant;
 
 /** `permission` through the role of `clubId`. A missing club grants nothing. */
 export function forClub(clubId: string | null | undefined, permission: ClubScopedPermission) {
@@ -42,27 +34,14 @@ export function forClub(clubId: string | null | undefined, permission: ClubScope
   return { clubId, permission } as ClubGrant;
 }
 
-/** `permission` through the role of the competition `eventId`. */
-export function forCompetition(
-  eventId: string | null | undefined,
-  permission: PermissionClaim<"competition">
-) {
-  assertPermission(permission, ["competition"]);
-  return { eventId, permission } as CompetitionGrant;
-}
-
 /** The permission strings a grant stands for (none when its scope is missing). */
-export function permissionStrings(...grants: Grant[]): string[] {
+function permissionStrings(...grants: Grant[]): string[] {
   return grants.flatMap((grant) => {
     if (typeof grant !== "object" || grant === null) {
       assertPermission(grant, ["global"]);
     }
     if ("clubId" in grant) {
       return grant.clubId ? [clubPermission(grant.clubId, grant.permission)] : [];
-    }
-    if ("eventId" in grant) {
-      assertPermission(grant.permission, ["competition"]);
-      return grant.eventId ? [`${grant.eventId}_${grant.permission.name}`] : [];
     }
     return [globalPermission(grant)];
   });
@@ -74,22 +53,4 @@ export async function holds(user: PermissionHolder, ...grants: Grant[]): Promise
   const required = permissionStrings(...grants);
   if (required.length === 0) return false;
   return user.hasAnyPermission(required);
-}
-
-/**
- * Evaluates policies the way `PolicyGuard` does, for a decision inside a
- * resolver: passes when one of them passes. Anonymous callers fail.
- */
-export async function policyAllows<TArgs>(
-  user: PolicyUser | { id?: string; hasAnyPermission?: unknown } | null | undefined,
-  policies: Policy<TArgs>[],
-  args: TArgs,
-  loaded: Map<string, unknown> = new Map()
-): Promise<boolean> {
-  if (!user?.id || typeof user.hasAnyPermission !== "function") return false;
-  const context = { user: user as PolicyUser, args, loaded };
-  for (const policy of policies) {
-    if (await policy.can(context)) return true;
-  }
-  return false;
 }

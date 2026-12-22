@@ -75,7 +75,7 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 7: Convert every check to a policy (BAD-474, slice 6, US1)
 
-- [ ] T043 [US1] `Permission` constants in BA/permissions.ts for every claim in `security."Claims"` (after BAD-393 and BAD-370), with claim type
+- [ ] T043 [US1] `Permission` constants in BA/permissions.ts (defined in `@badman/utils` and re-exported from BA, because `@badman/backend-database` uses them for field visibility and cannot depend on BA) for every claim in `security."Claims"` (after BAD-393 and BAD-370), with claim type
 - [ ] T044 [US1] Catalog unit test BA/__tests__/permissions.spec.ts (every permission used by a policy exists with a matching scope type) and integration test BA/__tests__/permissions.integration.spec.ts (constants equal the dev database's claims)
 - [ ] T045 [US1] Per resolver file: move every inline `hasAnyPermission` to `@Authorize` with existing resolver tests kept green, plus a refused-caller test where missing; fix the permissions that can never match on the way
 - [ ] T046 [US1] Same for REST controllers

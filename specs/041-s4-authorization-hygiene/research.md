@@ -31,7 +31,7 @@ The detailed review (endpoint by endpoint) is internal and kept outside this rep
 
 ## R3. Permission constants and the catalog test
 
-**Decision**: `packages/backend-authorization/src/permissions.ts` declares every claim once: name and claim type (`global`, `club`, `team`, `competition`, `province`). Policies only accept these constants. Two tests:
+**Decision**: `packages/utils/src/lib/permissions.ts` declares every claim once: name and claim type (`global`, `club`, `team`, `competition`), re-exported from `packages/backend-authorization/src/permissions.ts`. It lives in `@badman/utils` because `@badman/backend-database` uses it for field visibility and cannot depend on the authorization package. Policies only accept these constants. Two tests:
 
 1. unit: every permission a policy helper is given exists in the list, with a matching scope (a club-type claim only in `club(...)`, and so on);
 2. integration (`RUN_INTEGRATION_TESTS=1`, dev database after migrations): the list equals `security."Claims"`, so a migration that adds or removes a claim must update the list.

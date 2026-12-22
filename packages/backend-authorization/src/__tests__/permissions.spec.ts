@@ -2,6 +2,7 @@ import {
   ALL_PERMISSIONS,
   assertPermission,
   clubPermission,
+  competitionPermission,
   globalPermission,
   isCatalogPermission,
   Permission,
@@ -30,6 +31,14 @@ describe("permission catalog", () => {
     expect(globalPermission(Permission.EditFaq)).toBe("edit:faq");
     expect(clubPermission("club-1", Permission.EditClub)).toBe("club-1_edit:club");
     expect(clubPermission("club-1", Permission.EditTeam)).toBe("club-1_edit:team");
+    expect(competitionPermission("event-1", Permission.ViewEnrollmentCompetitionForEvent)).toBe(
+      "event-1_view:enrollment-competition"
+    );
+  });
+
+  it("refuses a club claim as a competition permission", () => {
+    const club = Permission.EditClub as unknown as PermissionClaim<"competition">;
+    expect(() => competitionPermission("event-1", club)).toThrow(/expected competition/);
   });
 
   describe("assertPermission", () => {

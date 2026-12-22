@@ -1,11 +1,14 @@
 /**
  * The claim catalog: every claim in `security."Claims"`, once (BAD-474).
  *
- * A claim's type says how it reaches a permission string (`Player.getPermissions()`):
- * - `global`: held directly or through a global role, under its bare name (`edit:faq`);
- * - `club` and `team`: held through a club role, prefixed with the club id
- *   (`<clubId>_edit:club`, `<clubId>_edit:team`). Team claims sit in club roles too;
- * - `competition`: held through a competition role, prefixed with the event id.
+ * How a claim reaches a permission string (`Player.getPermissions()`):
+ * - held directly, or through a role without a link: its bare name (`edit:faq`);
+ * - through a role linked to a club, team or competition: prefixed with that
+ *   role's `linkId` (`<linkId>_edit:role`), whatever the claim's type.
+ *
+ * The type says where a claim is meant to be held: `global` directly; `club`
+ * and `team` through a club role (`<clubId>_edit:club`, `<clubId>_edit:team`);
+ * `competition` through a competition role (`<eventId>_<name>`).
  *
  * Policies and permission helpers only accept these constants, so a check can
  * never use a permission that no claim grants. A migration that adds or removes
@@ -22,6 +25,7 @@ export interface PermissionClaim<T extends ClaimType = ClaimType> {
 /** Claims that reach a permission with a club id in front (club and team claims). */
 export type ClubScopedPermission = PermissionClaim<"club" | "team">;
 export type GlobalPermission = PermissionClaim<"global">;
+export type CompetitionPermission = PermissionClaim<"competition">;
 
 function claim<T extends ClaimType>(name: string, type: T): PermissionClaim<T> {
   return Object.freeze({ name, type });
@@ -99,6 +103,12 @@ export function globalPermission(permission: GlobalPermission): string {
 export function clubPermission(clubId: string, permission: ClubScopedPermission): string {
   assertPermission(permission, ["club", "team"]);
   return `${clubId}_${permission.name}`;
+}
+
+/** The permission string for a competition claim held through the competition's role. */
+export function competitionPermission(eventId: string, permission: CompetitionPermission): string {
+  assertPermission(permission, ["competition"]);
+  return `${eventId}_${permission.name}`;
 }
 
 /**

@@ -6,6 +6,7 @@ export {
   ALL_PERMISSIONS,
   assertPermission,
   clubPermission,
+  competitionPermission,
   globalPermission,
   isCatalogPermission,
   Permission,
@@ -13,6 +14,7 @@ export {
 export type {
   ClaimType,
   ClubScopedPermission,
+  CompetitionPermission,
   GlobalPermission,
   PermissionClaim,
   PermissionKey,

@@ -87,7 +87,7 @@ export function selfPlayer<TArgs>(playerOf: ScopeOf<TArgs>): Policy<TArgs> {
 }
 
 /** Loads the team's id and club once per operation. */
-export async function loadTeam<TArgs>(
+async function loadTeam<TArgs>(
   teamId: string,
   context: PolicyContext<TArgs>
 ): Promise<{ id: string; clubId: string | undefined } | null> {
@@ -98,19 +98,18 @@ export async function loadTeam<TArgs>(
 }
 
 /**
- * Loads an entity once per operation through `load`, cached under `key`, for
- * scope loaders that need more than a team. Use the result for checks only,
- * not for writes inside the resolver's transaction.
+ * Loads an entity once per operation into the policy context's `loaded`
+ * cache, under `key`, so a second policy or the resolver can reuse it. A
+ * missing entity is cached as `null`. Use the result for checks only, not for
+ * writes inside the resolver's transaction.
  */
-export async function loadOnce<T, TArgs>(
-  context: PolicyContext<TArgs>,
+export async function loadOnce<T>(
+  context: Pick<PolicyContext<unknown>, "loaded">,
   key: string,
   load: () => Promise<T | null>
 ): Promise<T | null> {
-  if (context.loaded.has(key)) {
-    return context.loaded.get(key) as T | null;
+  if (!context.loaded.has(key)) {
+    context.loaded.set(key, await load());
   }
-  const value = await load();
-  context.loaded.set(key, value);
-  return value;
+  return context.loaded.get(key) as T | null;
 }

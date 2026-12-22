@@ -2,6 +2,7 @@ import {
   Authorize,
   clubClaim,
   globalClaim,
+  loadOnce,
   PolicyContext,
   User,
   Permission,
@@ -29,7 +30,7 @@ import {
 } from "@nestjs/graphql";
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID, loadOnce } from "../../utils";
+import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 import { IsUUID, LoggingAction } from "@badman/utils";
 import { AuditService } from "@badman/backend-database";
 
@@ -220,7 +221,7 @@ export class LocationResolver {
 async function clubOfLocation(args: { data?: { id?: string } }, context: PolicyContext<unknown>) {
   const id = args.data?.id;
   if (!id || !IsUUID(id)) return undefined;
-  const location = await loadOnce(context.loaded, `Location:${id}`, async () => {
+  const location = await loadOnce(context, `Location:${id}`, async () => {
     const found = await Location.findByPk(id, { attributes: ["id", "clubId"] });
     return found ? { clubId: found.clubId } : null;
   });
