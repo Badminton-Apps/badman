@@ -21,9 +21,8 @@ import {
   roleMembersEditor,
   ROLE_LINK_TARGETS,
 } from "./role.policies";
-import { GraphQLError } from "graphql";
 import { AuditService } from "@badman/backend-database";
-import { ErrorCode, ListArgs, assertUUID } from "../../utils";
+import { ListArgs, assertUUID, badUserInput } from "../../utils";
 
 /** What an audit entry keeps of a role (BAD-473). */
 function roleFields(role: Role) {
@@ -456,10 +455,6 @@ async function assertLockedRoleEditable(user: Player, role: Role) {
   if (role.locked && !(await holds(user, Permission.EditClaims))) {
     throw new ForbiddenException("This role is locked; only claim admins can change it");
   }
-}
-
-function badUserInput(message: string, field: string) {
-  return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
 }
 
 /**

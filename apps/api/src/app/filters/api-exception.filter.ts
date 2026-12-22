@@ -5,6 +5,7 @@ import {
   refusedPolicies,
 } from "@badman/backend-graphql";
 import { RequestContext } from "@badman/backend-logging";
+import { isDeployedEnvironment } from "@badman/utils";
 import {
   ArgumentsHost,
   Catch,
@@ -31,6 +32,8 @@ function getCode(err: unknown): string | undefined {
   return undefined;
 }
 
+const INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error";
+
 /** The request id for an error body, so a report can be found in the logs (BAD-473). */
 function requestIdField(): { requestId?: string } {
   const requestId = RequestContext.currentRequestId();
@@ -47,12 +50,16 @@ function requestIdField(): { requestId?: string } {
  *   every error twice.
  * - REST errors get the same registry codes as GraphQL, as
  *   `{ statusCode, code, message, requestId }` plus `policies` for a refusal
- *   (specs/041-s4-authorization-hygiene, contracts/authorization.md).
+ *   (specs/041-s4-authorization-hygiene, contracts/authorization.md). On a
+ *   deployed API a 5xx keeps its code but gets a generic message, like an
+ *   unclassified GraphQL error (BAD-477).
  */
 @Catch()
 export class ApiExceptionFilter extends SentryGlobalFilter {
   private readonly silenceLogger = new Logger(ApiExceptionFilter.name);
   private readonly errorLogger = new Logger("ExceptionsHandler");
+  /** Replace the message of a 5xx with a generic one; on where real users are served. */
+  hideInternalMessages = isDeployedEnvironment(process.env["NODE_ENV"]);
 
   override catch(exception: unknown, host: ArgumentsHost): void {
     const code = getCode(exception);
@@ -77,10 +84,11 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
         return super.catch(exception, host);
       }
       const policies = refusedPolicies(exception);
+      const hidden = errorCode === ErrorCode.INTERNAL_ERROR && this.hideInternalMessages;
       const body = {
         statusCode: status,
         code: errorCode,
-        message: httpExceptionMessage(exception),
+        message: hidden ? INTERNAL_SERVER_ERROR_MESSAGE : httpExceptionMessage(exception),
         ...(errorCode === ErrorCode.PERMISSION_DENIED && policies?.length ? { policies } : {}),
         ...requestIdField(),
       };
@@ -100,7 +108,7 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
     const body = {
       statusCode,
       code: errorCodeForStatus(statusCode) ?? ErrorCode.INTERNAL_ERROR,
-      message: httpError ? httpError.message : "Internal server error",
+      message: httpError ? httpError.message : INTERNAL_SERVER_ERROR_MESSAGE,
       ...requestIdField(),
     };
     const response = host.getArgByIndex(1);

@@ -19,7 +19,7 @@ import {
   ResolveField,
   Resolver,
 } from "@nestjs/graphql";
-import { ListArgs } from "../../../utils";
+import { ListArgs, badUserInput } from "../../../utils";
 import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
@@ -173,7 +173,7 @@ export class SubEventTournamentResolver {
   ): Promise<boolean> {
     // Any of the following combinations are valid
     if (!subEventId && !(eventId && subEventCode) && !(eventCode && subEventCode)) {
-      throw new Error("Invalid arguments");
+      throw badUserInput("Invalid arguments");
     }
 
     await this._syncQueue.add(

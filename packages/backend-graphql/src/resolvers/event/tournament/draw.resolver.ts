@@ -21,7 +21,7 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs } from "../../../utils";
+import { ListArgs, badUserInput } from "../../../utils";
 import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
@@ -169,7 +169,7 @@ export class DrawTournamentResolver {
       !(eventCode && drawCode) &&
       !(subEventId && drawCode)
     ) {
-      throw new Error("Invalid arguments");
+      throw badUserInput("Invalid arguments");
     }
 
     await this._syncQueue.add(

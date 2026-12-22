@@ -35,7 +35,7 @@ import {
 import { Queue } from "bull";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs } from "../../../utils";
+import { ListArgs, badUserInput } from "../../../utils";
 import { SyncSubEventOptions } from "./subevent.resolver";
 import { AuditService, softDelete } from "@badman/backend-database";
 
@@ -397,7 +397,7 @@ export class EventTournamentResolver {
     @Args("options", { nullable: true }) options: SyncEventOptions
   ): Promise<boolean> {
     if (!eventId && !eventCode) {
-      throw new Error("EventId or eventCode must be provided");
+      throw badUserInput("EventId or eventCode must be provided", "eventId");
     }
 
     await this._syncQueue.add(

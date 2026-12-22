@@ -30,7 +30,7 @@ import {
   SubEventTypeEnum,
   toCalendarDate,
 } from "@badman/utils";
-import { Logger, OnModuleDestroy } from "@nestjs/common";
+import { Logger, NotFoundException, OnModuleDestroy } from "@nestjs/common";
 import moment from "moment-timezone";
 import { Op } from "sequelize";
 import { attachRankingPlaces } from "../ranking-places";
@@ -455,10 +455,12 @@ export class AssemblyValidationService
     ]);
 
     if (!team?.season || !team.clubId || !team.type) {
-      throw new Error("Team not found or missing required fields");
+      throw new NotFoundException("Team not found or missing required fields");
     }
     if (!system) {
-      throw new Error("System not found");
+      // A system the caller named is their input; a missing primary system is our fault.
+      if (args.systemId) throw new NotFoundException(`Ranking system not found: ${args.systemId}`);
+      throw new Error("No primary ranking system");
     }
 
     const drawAndSubEvent = await this.getDrawAndSubEvent(encounter || undefined, team);
@@ -466,7 +468,8 @@ export class AssemblyValidationService
     const { draw, subEvent } = drawAndSubEvent;
 
     if (!subEvent) {
-      throw new Error("SubEvent not found");
+      // The team has no entry in a division of this encounter's season.
+      throw new NotFoundException("SubEvent not found");
     }
 
     const event = await subEvent.getEventCompetition({

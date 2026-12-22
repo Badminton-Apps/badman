@@ -2,6 +2,7 @@
 
 <!--
 Versions (newest first):
+- v1.23 — 2026-12-22 — Remove "Authorization: transition to declared policies": unclassified errors reach a deployed API's clients with a generic message (BAD-477).
 - v1.22 — 2026-12-22 — Add "Authorization: some reads stay open until the frontend handles a refusal" (BAD-486).
 - v1.21 — 2026-12-22 — Add "Rate limit and query cost: counts per API process, root lists without a page size" (BAD-487).
 - v1.20 — 2026-12-22 — "Authorization: transition to declared policies": the allow-list and inline checks are gone (BAD-474); only the error messages remain (BAD-477).
@@ -81,7 +82,6 @@ Versions (newest first):
 | [Event: `usedRankingUnit` / `usedRankingAmount` columns still in the database](#event-usedrankingunit--usedrankingamount-columns-still-in-the-database) | Backend | `event."EventCompetitions"`, `event."EventTournaments"` | ~1 hour (BAD-450) | the release after BAD-449 is in production | open |
 | [Event: per-competition moving deadlines no longer read](#event-per-competition-moving-deadlines-no-longer-read) | Backend | `EventCompetition.changeOpenDate`, `changeCloseDatePeriod1/2`, `changeCloseRequestDatePeriod1/2` | ~1 hour | the frontend no longer reads the fields | open |
 | [GraphQL: older update inputs still use OmitType](#graphql-older-update-inputs-still-use-omittype) | Backend | `packages/backend-database/src/models/**/*.model.ts` | ~1 hour per input | the next change to such an input or its update mutation | open |
-| [Authorization: transition to declared policies](#authorization-transition-to-declared-policies) | Backend | `packages/backend-graphql/src/grapqhl.module.ts` | S4 slices 2–11 | BAD-474 converted every check; BAD-477 classifies the plain errors | open |
 | [Line-up visibility: lists are filtered after paging](#line-up-visibility-lists-are-filtered-after-paging) | Backend | `packages/backend-graphql/src/resolvers/player/player.resolver.ts`, `packages/backend-graphql/src/resolvers/game/game.resolver.ts` | ~1 day | A client pages through `Player.games` or `games` and relies on full pages | open |
 | [Rate limit and query cost: counts per API process, root lists without a page size](#rate-limit-and-query-cost-counts-per-api-process-root-lists-without-a-page-size) | Backend | `apps/api/src/rate-limit.ts`, `packages/backend-graphql/src/query-limits/query-limits.ts`, `packages/backend-graphql/src/utils/list.args.ts` | ~half day each | the API runs on more than one instance, or a query without `take` shows up in slow-request traces | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
@@ -222,14 +222,6 @@ Versions (newest first):
 - **Why we shipped it**: the current frontend still reads the fields; removing them from the API would break it.
 - **Fix**: once the frontend no longer reads them, remove the fields from the model and the API, then drop the columns in a later release (migrations run before the new code is deployed).
 - **Status**: open. **Owner**: unowned.
-### Authorization: transition to declared policies
-
-- **Where**: `hideInternalMessages: false` in [grapqhl.module.ts](../packages/backend-graphql/src/grapqhl.module.ts).
-- **What**: messages of unclassified GraphQL errors still reach clients. (BAD-474 converted the inline checks: every mutation and REST route has a marker, a missing one is refused at runtime, and the allow-list is gone.)
-- **Why we shipped it**: converting every operation at once would be one unreviewable change; S4 converts them per slice (spec 041). The frontend still shows some messages of plain errors.
-- **Fix**: BAD-477 classifies the plain errors and turns on `hideInternalMessages`.
-- **Status**: open. **Owner**: S4 (BAD-361).
-
 ### GraphQL: older update inputs still use OmitType
 
 - **Where**: the `*UpdateInput` classes in `packages/backend-database/src/models/` that are built as `PartialType(OmitType(Model, [...]))`, for example `PlayerUpdateInput`, `EventCompetitionUpdateInput` and `AvailabilityUpdateInput`.

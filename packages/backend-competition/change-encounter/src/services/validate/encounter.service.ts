@@ -1,7 +1,7 @@
 import { EncounterCompetition, Location, Rule } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
 import { encounterSeason, seasonHalf } from "@badman/utils";
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Op, Transaction } from "sequelize";
 import moment from "moment-timezone";
 import {
@@ -77,7 +77,7 @@ export class EncounterValidationService extends ValidationService<
     });
 
     if (!encounter) {
-      throw new Error("Encounter not found");
+      throw new NotFoundException("Encounter not found");
     }
 
     const draw = await encounter.getDrawCompetition({

@@ -12,9 +12,9 @@ export const INTERNAL_ERROR_MESSAGE = "Something went wrong";
 
 export interface FormatErrorOptions {
   /**
-   * Replace the message of an unclassified error with a generic one. Off until
-   * the remaining plain `Error`s are classified (BAD-477): the frontend still
-   * shows some of their messages today.
+   * Replace the message of an unclassified error with a generic one. On for a
+   * deployed API (`graphqlServerSettings`); errors clients must react to carry
+   * a registry code instead (BAD-477).
    */
   hideInternalMessages: boolean;
   logger?: Pick<Logger, "error">;

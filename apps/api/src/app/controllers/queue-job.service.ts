@@ -1,6 +1,6 @@
 import { jobOptions, RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
-import { HttpException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { Queue } from "bull";
 
 export interface QueueJobRequest {
@@ -28,7 +28,7 @@ export class QueueJobService {
       case RankingQueue:
         return await this._rankingQueue.add(args.job, jobArgs, jobOptions(args.job));
       default:
-        throw new HttpException("Unknown queue", 500);
+        throw new BadRequestException("Unknown queue");
     }
   }
 }

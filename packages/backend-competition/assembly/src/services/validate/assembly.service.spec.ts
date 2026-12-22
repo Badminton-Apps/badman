@@ -1,5 +1,6 @@
 import {
   Assembly,
+  Club,
   ClubBuilder,
   ClubPlayerMembership,
   DatabaseModule,
@@ -22,6 +23,7 @@ import {
   Team,
   TeamBuilder,
 } from "@badman/backend-database";
+import { NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Op } from "sequelize";
@@ -108,6 +110,34 @@ describe("AssemblyValidationService", () => {
 
   it("should be defined", () => {
     expect(service).toBeDefined();
+  });
+
+  it("refuses an unknown team as not found (BAD-477)", async () => {
+    await expect(
+      service.fetchData({
+        teamId: "00000000-0000-4000-8000-000000000000",
+        encounterId: encounter.id,
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("refuses an unknown ranking system as not found (BAD-477)", async () => {
+    const club = await Club.create({ name: "Club" });
+    const team = await Team.create({
+      name: "Club 1G",
+      season: 2020,
+      clubId: club.id,
+      type: SubEventTypeEnum.MX,
+      teamNumber: 1,
+    });
+
+    await expect(
+      service.fetchData({
+        teamId: team.id,
+        encounterId: encounter.id,
+        systemId: "00000000-0000-4000-8000-000000000000",
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   describe("Doubles Male team checks", () => {

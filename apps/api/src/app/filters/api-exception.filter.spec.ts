@@ -86,6 +86,61 @@ describe("ApiExceptionFilter", () => {
     expect(Logger.prototype.error).toHaveBeenCalled();
   });
 
+  describe("5xx messages (BAD-477)", () => {
+    it("keeps the message of a 5xx HttpException for a local API", () => {
+      const { filter, host, response, applicationRef } = setup();
+      filter.hideInternalMessages = false;
+
+      filter.catch(new HttpException("CP export is not configured", 503), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 503, code: "INTERNAL_ERROR", message: "CP export is not configured" },
+        503
+      );
+    });
+
+    it("replaces the message of a 5xx HttpException on a deployed API", () => {
+      const { filter, host, response, applicationRef } = setup();
+      filter.hideInternalMessages = true;
+
+      filter.catch(new HttpException("CP export is not configured", 503), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 503, code: "INTERNAL_ERROR", message: "Internal server error" },
+        503
+      );
+    });
+
+    it("keeps the message of a 4xx HttpException on a deployed API", () => {
+      const { filter, host, response, applicationRef } = setup();
+      filter.hideInternalMessages = true;
+
+      filter.catch(new NotFoundException("Team not found"), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 404, code: "NOT_FOUND", message: "Team not found" },
+        404
+      );
+    });
+
+    it.each([
+      ["production", true],
+      ["staging", true],
+      ["development", false],
+    ])("hides them in %s: %s", (env, hides) => {
+      const previous = process.env["NODE_ENV"];
+      process.env["NODE_ENV"] = env;
+      try {
+        expect(setup().filter.hideInternalMessages).toBe(hides);
+      } finally {
+        process.env["NODE_ENV"] = previous;
+      }
+    });
+  });
+
   it("passes a non-error status through unchanged", () => {
     const { filter, host, response, applicationRef } = setup();
 

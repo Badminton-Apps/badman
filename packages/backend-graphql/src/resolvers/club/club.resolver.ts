@@ -37,9 +37,9 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
-import { Op } from "sequelize";
+import { Includeable, Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, assertUUID, refuseKeyOfDeleted } from "../../utils";
+import { ListArgs, assertUUID, badUserInput, refuseKeyOfDeleted } from "../../utils";
 import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
@@ -150,8 +150,7 @@ export class ClubsResolver {
 
       const anyFieldSet = Object.keys(membershipWhere).length > 0;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const existingIncludes: any[] = Array.isArray(options.include) ? options.include : [];
+      const existingIncludes: Includeable[] = Array.isArray(options.include) ? options.include : [];
       options.include = [
         ...existingIncludes,
         {
@@ -219,7 +218,7 @@ export class ClubsResolver {
     const transaction = await this._sequelize.transaction();
     try {
       if (!newClubData.name) {
-        throw new Error("Club name is required");
+        throw badUserInput("Club name is required", "name");
       }
       await refuseKeyOfDeleted("Club", "clubId", newClubData.clubId, transaction);
 
@@ -570,10 +569,6 @@ function membershipNotFound(membershipId?: string) {
   return new GraphQLError("Membership not found", {
     extensions: { code: ErrorCode.MEMBERSHIP_NOT_FOUND, membershipId },
   });
-}
-
-function badUserInput(message: string, field: string) {
-  return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
 }
 
 /** Whether the new dates make the membership start earlier or end later. */

@@ -116,7 +116,7 @@ describe("SubEventTournamentResolver", () => {
   });
 
   describe("syncSubEvent (mutation)", () => {
-    it("throws Error when no valid argument combination provided", async () => {
+    it("refuses a call without a valid argument combination as BAD_USER_INPUT (BAD-477)", async () => {
       await expect(
         resolver.syncSubEvent(
           buildUser(true),
@@ -126,7 +126,10 @@ describe("SubEventTournamentResolver", () => {
           null as any,
           null as any
         )
-      ).rejects.toThrow("Invalid arguments");
+      ).rejects.toMatchObject({
+        message: "Invalid arguments",
+        extensions: { code: "BAD_USER_INPUT" },
+      });
     });
 
     it("adds sync job and returns true when subEventId provided", async () => {

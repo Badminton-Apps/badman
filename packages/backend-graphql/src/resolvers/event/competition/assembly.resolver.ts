@@ -25,6 +25,7 @@ import {
 } from "@nestjs/common";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
+import { badUserInput } from "../../../utils/bad-user-input";
 import { ErrorCode } from "../../../utils/error-codes";
 import { ENCOUNTER_ATTRIBUTES, getLineupAccess, getOwnSideAccess } from "./lineup-visibility";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
@@ -161,10 +162,14 @@ export class AssemblyResolver {
   @LoggedIn()
   @Mutation(() => Assembly)
   async createAssembly(@User() user: Player, @Args("assembly") assembly: AssemblyInput) {
-    if (!assembly) throw new Error("Assembly is required");
-    if (!assembly.encounterId) throw new Error("Encounter is required");
-    if (!assembly.teamId) throw new Error("Team is required");
-    if (!user?.id) throw new Error("User is required");
+    if (!assembly) throw badUserInput("Assembly is required", "assembly");
+    if (!assembly.encounterId) throw badUserInput("Encounter is required", "encounterId");
+    if (!assembly.teamId) throw badUserInput("Team is required", "teamId");
+    if (!user?.id) {
+      throw new GraphQLError("You need to log in for this", {
+        extensions: { code: ErrorCode.UNAUTHENTICATED },
+      });
+    }
 
     const [encounter, team] = await Promise.all([
       EncounterCompetition.findByPk(assembly.encounterId),

@@ -24,6 +24,11 @@ export interface GraphqlServerSettings {
   sendVariableValues: { none: true };
   /** Depth and cost limits for every operation (BAD-487). */
   queryLimits: QueryLimits;
+  /**
+   * Replace the message of an unclassified error with a generic one (BAD-477). On where
+   * real users are served; developers keep seeing the real message locally.
+   */
+  hideInternalMessages: boolean;
 }
 
 const asBoolean = (value: boolean | string | undefined): boolean | undefined => {
@@ -56,5 +61,6 @@ export function graphqlServerSettings({
       maxDepth: integerSetting(maxDepth) ?? DEFAULT_QUERY_MAX_DEPTH,
       maxCost: integerSetting(maxCost) ?? DEFAULT_QUERY_MAX_COST,
     },
+    hideInternalMessages: deployed,
   };
 }

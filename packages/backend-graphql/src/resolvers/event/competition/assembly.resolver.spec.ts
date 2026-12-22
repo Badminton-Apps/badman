@@ -185,6 +185,15 @@ describe("AssemblyResolver", () => {
   describe("createAssembly (mutation)", () => {
     const input = { encounterId: "enc-uuid", teamId: "t-uuid" } as any;
 
+    it.each([
+      ["encounterId", { teamId: "t-uuid" }],
+      ["teamId", { encounterId: "enc-uuid" }],
+    ])("refuses a line-up without %s as BAD_USER_INPUT (BAD-477)", async (field, partial) => {
+      await expect(resolver.createAssembly(buildUser(), partial as any)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field },
+      });
+    });
+
     beforeEach(() => {
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
         id: "enc-uuid",
@@ -892,13 +901,13 @@ describe("AssemblyResolver", () => {
       ).rejects.toThrow("Team is required");
     });
 
-    it("throws Error when user has no id", async () => {
+    it("refuses a caller without a player as UNAUTHENTICATED (BAD-477)", async () => {
       await expect(
         resolver.createAssembly(
           { fullName: "No Id" } as unknown as Player,
           { encounterId: "enc-uuid", teamId: "t-uuid" } as any
         )
-      ).rejects.toThrow("User is required");
+      ).rejects.toMatchObject({ extensions: { code: "UNAUTHENTICATED" } });
     });
 
     it("creates and returns new assembly when not found", async () => {

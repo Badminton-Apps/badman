@@ -10,6 +10,20 @@ describe("graphqlServerSettings (BAD-470)", () => {
     expect(graphqlServerSettings({ env }).includeStacktraceInErrorResponses).toBe(true);
   });
 
+  it.each(["production", "staging"])(
+    "hides the message of an unclassified error in %s (BAD-477)",
+    (env) => {
+      expect(graphqlServerSettings({ env }).hideInternalMessages).toBe(true);
+    }
+  );
+
+  it.each(["development", "test", undefined])(
+    "shows the message of an unclassified error in %s, for developers",
+    (env) => {
+      expect(graphqlServerSettings({ env }).hideInternalMessages).toBe(false);
+    }
+  );
+
   it("does not use the debug option, which Apollo Server 5 ignores", () => {
     expect(graphqlServerSettings({ env: "staging" })).not.toHaveProperty("debug");
   });
