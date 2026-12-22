@@ -62,9 +62,11 @@ export class SearchService {
       )
       .join(" AND ");
 
+    // Raw SQL skips the paranoid filter, so deleted players are left out here (BAD-475).
     const sql = `
-      SELECT * FROM "Players" 
+      SELECT * FROM "Players"
       WHERE (${searchConditionsSQL})
+        AND "deletedAt" IS NULL
         AND "memberId" IS NOT NULL 
         AND "memberId" != ''
         AND "memberId" ${notLikeOperator} '%unknown%'

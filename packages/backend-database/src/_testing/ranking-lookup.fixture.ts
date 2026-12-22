@@ -74,10 +74,10 @@ async function removeLeftovers(): Promise<void> {
   }
   if (teamIds.length > 0) {
     await TeamPlayerMembership.destroy({ where: { teamId: teamIds }, hooks: false });
-    await Team.destroy({ where: { id: teamIds }, hooks: false });
+    await Team.destroy({ where: { id: teamIds }, hooks: false, force: true });
   }
   if (playerIds.length > 0) {
-    await Player.destroy({ where: { id: playerIds }, hooks: false });
+    await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
   }
   await RankingSystem.destroy({ where: { name: tagged }, hooks: false });
 }
@@ -173,8 +173,8 @@ export async function createRankingLookupFixture(): Promise<RankingLookupFixture
   const cleanup = async () => {
     await RankingPlace.destroy({ where: { playerId: playerIds }, hooks: false });
     await TeamPlayerMembership.destroy({ where: { teamId: team.id }, hooks: false });
-    await Team.destroy({ where: { id: team.id }, hooks: false });
-    await Player.destroy({ where: { id: playerIds }, hooks: false });
+    await Team.destroy({ where: { id: team.id }, hooks: false, force: true });
+    await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
     await RankingSystem.destroy({ where: { id: [systemA.id, systemB.id] }, hooks: false });
   };
 

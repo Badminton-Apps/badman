@@ -56,7 +56,6 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 import { PlayerWithTeamMembershipType } from "../_interception";
 import { Slugify } from "../types";
@@ -76,6 +75,8 @@ import { TeamPlayerMembership } from "./team-player-membership.model";
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted teams.
+  paranoid: true,
   schema: "public",
 })
 @ObjectType({ description: "A Team" })
@@ -99,8 +100,12 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
   @Column(DataType.STRING)
   name?: string;
 
@@ -150,11 +155,13 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
 
   @Field(() => ID, { nullable: true })
   @ForeignKey(() => Club)
-  @Unique("unique_constraint")
   @Index("club_index")
   @Column(DataType.UUIDV4)
   clubId?: string;
 
+  // Unique among teams that are not deleted (BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js.
+  @Index({ name: "teams_slug_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   slug?: string;
@@ -202,7 +209,6 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   phone?: string;
 
   @Field(() => Int)
-  @Unique("unique_constraint")
   @Column({ type: DataType.NUMBER, defaultValue: 1 })
   teamNumber!: CreationOptional<number>;
 

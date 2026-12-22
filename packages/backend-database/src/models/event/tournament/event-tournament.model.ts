@@ -8,7 +8,6 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 
 import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
@@ -42,7 +41,26 @@ import { Relation } from "../../../wrapper";
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted events.
+  paranoid: true,
   schema: "event",
+  // Unique among events that are not deleted (BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js. This list replaces
+  // @Index decorators on this model, so every index of the model is declared here.
+  indexes: [
+    {
+      name: "event_tournaments_slug_active_key",
+      unique: true,
+      fields: ["slug"],
+      where: { deletedAt: null },
+    },
+    {
+      name: "event_tournaments_natural_active_key",
+      unique: true,
+      fields: ["name", "firstDay", "visualCode"],
+      where: { deletedAt: null },
+    },
+  ],
 })
 @ObjectType({ description: "A EventTournament" })
 export class EventTournament extends Model {
@@ -63,16 +81,19 @@ export class EventTournament extends Model {
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   tournamentNumber?: string;
 
-  @Unique("EventTournaments_unique_constraint")
   @Field(() => String)
   @Column(DataType.STRING)
   declare name: string;
 
-  @Unique("EventTournaments_unique_constraint")
   @Field(() => Date, { nullable: true })
   @Column(DataType.DATE)
   firstDay?: Date;
@@ -102,7 +123,6 @@ export class EventTournament extends Model {
   })
   subEventTournaments?: Relation<SubEventTournament[]>;
 
-  @Unique("EventTournaments_unique_constraint")
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   visualCode?: string;

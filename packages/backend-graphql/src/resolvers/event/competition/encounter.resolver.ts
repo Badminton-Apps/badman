@@ -177,7 +177,8 @@ export class EncounterCompetitionResolver {
       }
 
       // Each UNION branch starts from the player and reaches their encounters
-      // through an index (S2 research C1); UNION removes duplicates. Only for
+      // through an index (S2 research C1); UNION removes duplicates. A captain of a
+      // deleted team is no longer its captain here (raw SQL skips paranoid, BAD-475). Only for
       // those candidates does the correlated count check "8 completed games",
       // instead of aggregating every competition game first.
       const queryResult = await this._sequelize.query(
@@ -194,13 +195,13 @@ export class EncounterCompetitionResolver {
           SELECT ec.id, ec."date"
           FROM "Teams" t
           JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = t.id
-          WHERE t."captainId" = :playerId
+          WHERE t."captainId" = :playerId AND t."deletedAt" IS NULL
           UNION
           -- 3. Away team captain
           SELECT ec.id, ec."date"
           FROM "Teams" t
           JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = t.id
-          WHERE t."captainId" = :playerId
+          WHERE t."captainId" = :playerId AND t."deletedAt" IS NULL
           UNION
           -- 4. Home team member (active membership)
           SELECT ec.id, ec."date"

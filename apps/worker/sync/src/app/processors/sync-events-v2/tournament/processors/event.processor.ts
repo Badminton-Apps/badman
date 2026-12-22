@@ -97,7 +97,9 @@ export class EventTournamentProcessor {
         existing.subEvents.push(existingSubEvents);
       }
 
-      await event.destroy({ transaction });
+      // force: the event is created again with the same id below; a soft delete would keep
+      // the row and block that (BAD-475).
+      await event.destroy({ transaction, force: true });
       event = undefined;
 
       existing.existed = true;

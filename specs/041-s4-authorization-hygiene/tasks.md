@@ -101,9 +101,9 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 10: Soft delete (BAD-475, slice 9, US5)
 
-- [ ] T059 [US5] Migrations: `deletedAt`, `deletedById` on the six tables; partial unique indexes (concurrent helper) per data-model.md
-- [ ] T060 [US5] `paranoid: true` on `Club`, `Player`, `Team`, `Location`, `EventCompetition`, `EventTournament`; model index declarations match
-- [ ] T061 [US5] Test listing raw SQL on paranoid tables; add `"deletedAt" IS NULL` filters (search, dashboard, standings and others)
+- [x] T059 [US5] Migrations: `deletedAt`, `deletedById` on the six tables; partial unique indexes (concurrent helper) per data-model.md: 20261223100000-soft_delete_columns.js and 20261223100100-soft_delete_unique_indexes.js; up, up, down, down, up on the dev database; about 0.65 s on a clone of the production copy. No team index on link + season: the production copy has 13 duplicate pairs
+- [x] T060 [US5] `paranoid: true` on `Club`, `Player`, `Team`, `Location`, `EventCompetition`, `EventTournament`; model index declarations match
+- [x] T061 [US5] Test listing raw SQL on paranoid tables; add `"deletedAt" IS NULL` filters (search, dashboard, standings and others): four raw queries found (search, a player's encounters, a sub-event's players, the Twizzit flag reset)
 - [ ] T062 [US5] Sync processors look up with `paranoid: false` and restore with an audit entry (tests per processor)
 - [ ] T063 [US5] Tests, then `remove*` soft deletes with audit; `restore*` and `deletedRecords` (global only)
 - [ ] T064 [US5] Quickstart US5 on the dev database; frontend ticket for the restore screens
