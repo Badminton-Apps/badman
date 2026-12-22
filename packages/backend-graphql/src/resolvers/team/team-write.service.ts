@@ -137,8 +137,7 @@ export class TeamWriteService {
       );
       alreadyExisted = false;
     } else {
-      // The model types preferredTime as a Date; the column is a TIME the client sends as "HH:mm".
-      const updateData: Partial<Omit<Team, "preferredTime">> & { preferredTime?: string } = {
+      const updateData: Partial<Team> = {
         link: resolvedLink,
         captainId: captainId ?? team.captainId,
         email: email ?? team.email,
@@ -149,7 +148,7 @@ export class TeamWriteService {
       if (preferredTime !== null && preferredTime !== undefined) {
         updateData.preferredTime = preferredTime;
       }
-      await team.update(updateData as unknown as Team, { transaction, hooks: false });
+      await team.update(updateData, { transaction, hooks: false });
       alreadyExisted = true;
     }
 

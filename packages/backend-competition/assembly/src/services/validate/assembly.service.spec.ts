@@ -140,6 +140,56 @@ describe("AssemblyValidationService", () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it("refuses a team without an entry as not found when no encounter is given (BAD-477)", async () => {
+    const club = await Club.create({ name: "Club" });
+    const team = await Team.create({
+      name: "Club 1G",
+      season: 2020,
+      clubId: club.id,
+      type: SubEventTypeEnum.MX,
+      teamNumber: 1,
+    });
+
+    await expect(service.fetchData({ teamId: team.id })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe("faults in our own data stay internal errors (BAD-477)", () => {
+    it("a stored team without a type", async () => {
+      const club = await Club.create({ name: "Club" });
+      const team = await Team.create({
+        name: "Club 1G",
+        season: 2020,
+        clubId: club.id,
+        teamNumber: 1,
+      });
+
+      const result = service.fetchData({ teamId: team.id, encounterId: encounter.id });
+
+      await expect(result).rejects.toThrow("is missing its season, club or type");
+      await expect(result).rejects.not.toBeInstanceOf(NotFoundException);
+    });
+
+    it("an encounter whose draw has no sub-event", async () => {
+      const club = await Club.create({ name: "Club" });
+      const team = await Team.create({
+        name: "Club 1G",
+        season: 2020,
+        clubId: club.id,
+        type: SubEventTypeEnum.MX,
+        teamNumber: 1,
+      });
+      const orphanDraw = await DrawCompetition.create({ name: "Orphan draw" });
+      const orphanEncounter = await EncounterCompetition.create({ drawId: orphanDraw.id });
+
+      const result = service.fetchData({ teamId: team.id, encounterId: orphanEncounter.id });
+
+      await expect(result).rejects.toThrow(
+        `SubEvent not found for encounter ${orphanEncounter.id}`
+      );
+      await expect(result).rejects.not.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe("Doubles Male team checks", () => {
     let player666: Player;
     let player555: Player;

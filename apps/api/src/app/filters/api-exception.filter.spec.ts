@@ -86,10 +86,19 @@ describe("ApiExceptionFilter", () => {
     expect(Logger.prototype.error).toHaveBeenCalled();
   });
 
-  describe("5xx messages (BAD-477)", () => {
-    it("keeps the message of a 5xx HttpException for a local API", () => {
-      const { filter, host, response, applicationRef } = setup();
-      filter.hideInternalMessages = false;
+  describe("messages on a deployed API (BAD-477)", () => {
+    const previousEnv = process.env["NODE_ENV"];
+    afterEach(() => {
+      process.env["NODE_ENV"] = previousEnv;
+    });
+
+    function deployed(env = "production") {
+      process.env["NODE_ENV"] = env;
+      return setup();
+    }
+
+    it("keeps the message of a deliberate 5xx HttpException", () => {
+      const { filter, host, response, applicationRef } = deployed();
 
       filter.catch(new HttpException("CP export is not configured", 503), host);
 
@@ -100,22 +109,8 @@ describe("ApiExceptionFilter", () => {
       );
     });
 
-    it("replaces the message of a 5xx HttpException on a deployed API", () => {
-      const { filter, host, response, applicationRef } = setup();
-      filter.hideInternalMessages = true;
-
-      filter.catch(new HttpException("CP export is not configured", 503), host);
-
-      expect(applicationRef.reply).toHaveBeenCalledWith(
-        response,
-        { statusCode: 503, code: "INTERNAL_ERROR", message: "Internal server error" },
-        503
-      );
-    });
-
-    it("keeps the message of a 4xx HttpException on a deployed API", () => {
-      const { filter, host, response, applicationRef } = setup();
-      filter.hideInternalMessages = true;
+    it("keeps the message of a 4xx HttpException", () => {
+      const { filter, host, response, applicationRef } = deployed();
 
       filter.catch(new NotFoundException("Team not found"), host);
 
@@ -126,18 +121,43 @@ describe("ApiExceptionFilter", () => {
       );
     });
 
-    it.each([
-      ["production", true],
-      ["staging", true],
-      ["development", false],
-    ])("hides them in %s: %s", (env, hides) => {
-      const previous = process.env["NODE_ENV"];
-      process.env["NODE_ENV"] = env;
-      try {
-        expect(setup().filter.hideInternalMessages).toBe(hides);
-      } finally {
-        process.env["NODE_ENV"] = previous;
+    it.each([["production"], ["staging"]])(
+      "replaces the message of an error with a 5xx statusCode in %s",
+      (env) => {
+        const { filter, host, response, applicationRef } = deployed(env);
+
+        filter.catch(Object.assign(new Error("db password=secret"), { statusCode: 502 }), host);
+
+        expect(applicationRef.reply).toHaveBeenCalledWith(
+          response,
+          { statusCode: 502, code: "INTERNAL_ERROR", message: "Internal server error" },
+          502
+        );
       }
+    );
+
+    it("keeps the message of an error with a 5xx statusCode on a local API", () => {
+      const { filter, host, response, applicationRef } = deployed("development");
+
+      filter.catch(Object.assign(new Error("upstream refused"), { statusCode: 502 }), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 502, code: "INTERNAL_ERROR", message: "upstream refused" },
+        502
+      );
+    });
+
+    it("keeps the message of an error with a 4xx statusCode", () => {
+      const { filter, host, response, applicationRef } = deployed();
+
+      filter.catch(Object.assign(new Error("Body is too large"), { statusCode: 413 }), host);
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 413, code: "BAD_USER_INPUT", message: "Body is too large" },
+        413
+      );
     });
   });
 

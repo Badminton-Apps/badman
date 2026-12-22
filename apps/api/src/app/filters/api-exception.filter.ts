@@ -50,16 +50,20 @@ function requestIdField(): { requestId?: string } {
  *   every error twice.
  * - REST errors get the same registry codes as GraphQL, as
  *   `{ statusCode, code, message, requestId }` plus `policies` for a refusal
- *   (specs/041-s4-authorization-hygiene, contracts/authorization.md). On a
- *   deployed API a 5xx keeps its code but gets a generic message, like an
- *   unclassified GraphQL error (BAD-477).
+ *   (specs/041-s4-authorization-hygiene, contracts/authorization.md). An
+ *   HttpException keeps the message the code chose, whatever its status. On a
+ *   deployed API any other error with a status of 500 or more gets a generic
+ *   message, like an unclassified GraphQL error (BAD-477).
  */
 @Catch()
 export class ApiExceptionFilter extends SentryGlobalFilter {
   private readonly silenceLogger = new Logger(ApiExceptionFilter.name);
   private readonly errorLogger = new Logger("ExceptionsHandler");
-  /** Replace the message of a 5xx with a generic one; on where real users are served. */
-  hideInternalMessages = isDeployedEnvironment(process.env["NODE_ENV"]);
+  /**
+   * Replace the message of an unexpected error with a generic one; on where
+   * real users are served, read like the GraphQL server settings.
+   */
+  private readonly hideInternalMessages = isDeployedEnvironment(process.env["NODE_ENV"]);
 
   override catch(exception: unknown, host: ArgumentsHost): void {
     const code = getCode(exception);
@@ -84,11 +88,10 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
         return super.catch(exception, host);
       }
       const policies = refusedPolicies(exception);
-      const hidden = errorCode === ErrorCode.INTERNAL_ERROR && this.hideInternalMessages;
       const body = {
         statusCode: status,
         code: errorCode,
-        message: hidden ? INTERNAL_SERVER_ERROR_MESSAGE : httpExceptionMessage(exception),
+        message: httpExceptionMessage(exception),
         ...(errorCode === ErrorCode.PERMISSION_DENIED && policies?.length ? { policies } : {}),
         ...requestIdField(),
       };
@@ -105,10 +108,13 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
   ): void {
     const httpError = this.isHttpError(exception) ? exception : undefined;
     const statusCode = httpError ? httpError.statusCode : HttpStatus.INTERNAL_SERVER_ERROR;
+    // An object with a statusCode and a message (Fastify, an SDK) is not an
+    // outcome our code chose: hide a 5xx one like any unexpected error.
+    const showMessage = httpError && (statusCode < 500 || !this.hideInternalMessages);
     const body = {
       statusCode,
       code: errorCodeForStatus(statusCode) ?? ErrorCode.INTERNAL_ERROR,
-      message: httpError ? httpError.message : INTERNAL_SERVER_ERROR_MESSAGE,
+      message: showMessage ? httpError.message : INTERNAL_SERVER_ERROR_MESSAGE,
       ...requestIdField(),
     };
     const response = host.getArgByIndex(1);

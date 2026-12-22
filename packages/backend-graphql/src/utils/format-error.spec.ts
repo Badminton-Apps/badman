@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   InternalServerErrorException,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from "@nestjs/common";
@@ -180,6 +181,75 @@ describe("formatError", () => {
     const { error, formatted } = resolverError(new NotFoundException("Club not found"));
 
     expect(hiding(formatted, error).message).toBe("Club not found");
+  });
+
+  it("passes a classified error with its payload unchanged when hiding (BAD-477)", () => {
+    const thrown = new GraphQLError("Too late", {
+      extensions: { code: ErrorCode.RESULT_EDIT_WINDOW_CLOSED, closedAt: "2026-12-01T10:00:00Z" },
+    });
+    const error = new GraphQLError("Too late", { path: ["enterResult"], originalError: thrown });
+    const formatted: GraphQLFormattedError = {
+      message: "Too late",
+      path: ["enterResult"],
+      extensions: { code: ErrorCode.RESULT_EDIT_WINDOW_CLOSED, closedAt: "2026-12-01T10:00:00Z" },
+    };
+
+    expect(hiding(formatted, error)).toBe(formatted);
+  });
+
+  it("keeps the message of a deliberate 5xx HttpException when hiding (BAD-477)", () => {
+    const { error, formatted } = resolverError(
+      new ServiceUnavailableException("CP export is not configured")
+    );
+
+    const result = RequestContext.run("req-5xx", () => hiding(formatted, error));
+
+    expect(result).toEqual({
+      message: "CP export is not configured",
+      path: ["someMutation"],
+      locations: [{ line: 1, column: 3 }],
+      extensions: { code: ErrorCode.INTERNAL_ERROR, requestId: "req-5xx" },
+    });
+  });
+
+  describe("an INTERNAL_ERROR a resolver throws itself (BAD-477)", () => {
+    const thrown = () =>
+      new GraphQLError("Internal error.", { extensions: { code: ErrorCode.INTERNAL_ERROR } });
+
+    it("adds the request id and keeps the message locally", () => {
+      const { error, formatted } = resolverError(thrown(), ErrorCode.INTERNAL_ERROR);
+
+      const result = RequestContext.run("req-own", () => format(formatted, error));
+
+      expect(result.message).toBe("Internal error.");
+      expect(result.extensions).toEqual({
+        code: ErrorCode.INTERNAL_ERROR,
+        stacktrace: ["at somewhere"],
+        requestId: "req-own",
+      });
+    });
+
+    it("gets the generic message and the request id when hiding", () => {
+      const { error, formatted } = resolverError(thrown(), ErrorCode.INTERNAL_ERROR);
+
+      const result = RequestContext.run("req-own", () => hiding(formatted, error));
+
+      expect(result).toEqual({
+        message: "Something went wrong",
+        path: ["someMutation"],
+        locations: [{ line: 1, column: 3 }],
+        extensions: { code: ErrorCode.INTERNAL_ERROR, requestId: "req-own" },
+      });
+    });
+
+    it("is not logged or sent to Sentry again", () => {
+      const { error, formatted } = resolverError(thrown(), ErrorCode.INTERNAL_ERROR);
+
+      hiding(formatted, error);
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+    });
   });
 
   describe("request id and Sentry (BAD-473)", () => {

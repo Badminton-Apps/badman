@@ -67,15 +67,16 @@ All GraphQL errors pass through one `formatError`:
 
 | Thrown | Client receives |
 | --- | --- |
-| `GraphQLError` with a registry code | Unchanged |
+| `GraphQLError` with a registry code | Unchanged, payload included; an `INTERNAL_ERROR` the resolver threw itself also gets `extensions.requestId`, and on staging and production the message "Something went wrong" (the resolver logged the cause, so it is not logged again) |
 | `UnauthorizedException` | `UNAUTHENTICATED` |
 | `ForbiddenException` | `PERMISSION_DENIED` |
 | `NotFoundException` | `NOT_FOUND` (new registry code) |
 | `BadRequestException`, other 4xx | `BAD_USER_INPUT` (validation messages joined with `; `); a 429 is `RATE_LIMITED` |
 | `GraphQLError` with any other code set by the thrower (domain codes, Apollo request errors) | Unchanged |
-| Anything else, including 5xx | `INTERNAL_ERROR`. The original is logged once and sent to Sentry, both by `formatError` (field resolver errors skip the exception filter; Sentry ignores an error the filter already sent). Nest's `originalError` and `status` extensions are dropped. On staging and production the message is replaced by "Something went wrong" (`hideInternalMessages`, BAD-477); a local API keeps the real message for developers. `extensions.requestId` carries the request id, also returned in the `x-request-id` response header, so a report can be found in the logs. |
+| A 5xx `HttpException` | `INTERNAL_ERROR` with `extensions.requestId`, logged but not sent to Sentry. It keeps its message in every environment: the code chose it (e.g. "CP export is not configured"), and no exception message carries a caught error's text (BAD-477). |
+| Anything else | `INTERNAL_ERROR`. The original is logged once and sent to Sentry, both by `formatError` (field resolver errors skip the exception filter; Sentry ignores an error the filter already sent). Nest's `originalError` and `status` extensions are dropped. On staging and production the message is replaced by "Something went wrong" (`hideInternalMessages`, BAD-477); a local API keeps the real message for developers. `extensions.requestId` carries the request id, also returned in the `x-request-id` response header, so a report can be found in the logs. |
 
-REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message, requestId }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. On staging and production a 5xx `HttpException` keeps its code but gets the generic message too ("Internal server error" on REST, "Something went wrong" on GraphQL); 4xx messages pass through (BAD-477).
+REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message, requestId }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. An `HttpException` keeps its message whatever its status. Another error that carries a `statusCode` and a `message` (from Fastify or a library) keeps its message below 500; from 500 up it gets "Internal server error" on staging and production, and a local API keeps the real message (BAD-477).
 
 Why `requestId` sits on every REST error but only on GraphQL `INTERNAL_ERROR`: a REST response holds one error, so its body can carry the id at no cost, the same id the `x-request-id` header carries. A GraphQL response can hold several errors, and the `extensions` of each classified code are a documented payload clients pin their behaviour to; adding the id there would change every payload for no use, since a classified error is an expected outcome the client handles itself. Only an unexpected failure needs the id to be traced in the logs. Every GraphQL response still carries the id in its `x-request-id` header.
 

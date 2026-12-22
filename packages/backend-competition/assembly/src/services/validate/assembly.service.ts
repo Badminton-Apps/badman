@@ -454,8 +454,12 @@ export class AssemblyValidationService
         : RankingSystem.findOne({ where: { primary: true } }),
     ]);
 
-    if (!team?.season || !team.clubId || !team.type) {
-      throw new NotFoundException("Team not found or missing required fields");
+    if (!team) {
+      throw new NotFoundException("Team not found");
+    }
+    if (!team.season || !team.clubId || !team.type) {
+      // A stored team without these is broken data, not caller input: keep it internal.
+      throw new Error(`Team ${team.id} is missing its season, club or type`);
     }
     if (!system) {
       // A system the caller named is their input; a missing primary system is our fault.
@@ -468,8 +472,10 @@ export class AssemblyValidationService
     const { draw, subEvent } = drawAndSubEvent;
 
     if (!subEvent) {
-      // The team has no entry in a division of this encounter's season.
-      throw new NotFoundException("SubEvent not found");
+      // Without an encounter, the team has no entry this season: the caller's choice.
+      if (!encounter) throw new NotFoundException("SubEvent not found");
+      // The encounter's draw without a sub-event is broken data: keep it internal.
+      throw new Error(`SubEvent not found for encounter ${encounter.id}`);
     }
 
     const event = await subEvent.getEventCompetition({
