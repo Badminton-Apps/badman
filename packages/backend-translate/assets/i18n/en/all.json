@@ -140,7 +140,7 @@
         "mixed-week": "The suggested date {date} is in week {week}, a week of the mixed competition. Players may already have a mixed encounter that week.",
         "men-women-week": "The suggested date {date} is in week {week}, a week of the men's and women's competition. Players may already have a men's or women's encounter that week.",
         "discouraged-day": "Discouraged date: {exceptionName} ({exceptionStart} to {exceptionEnd}). Competition is allowed, but not recommended.",
-        "holiday": "The suggested date {date} is a public holiday. Many sports halls are closed that day."
+        "holiday": "The suggested date {date} is a public holiday or the eve of one. Many sports halls are closed that day."
       },
       "email": {
         "action": {

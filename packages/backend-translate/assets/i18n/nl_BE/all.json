@@ -136,7 +136,7 @@
         "mixed-week": "De voorgestelde datum {date} valt in week {week}, een week van de gemengde competitie. Spelers kunnen die week al een gemengde ontmoeting hebben.",
         "men-women-week": "De voorgestelde datum {date} valt in week {week}, een week van de heren- en damescompetitie. Spelers kunnen die week al een heren- of damesontmoeting hebben.",
         "discouraged-day": "Afgeraden datum: {exceptionName} ({exceptionStart} tot {exceptionEnd}). Competitie is toegestaan, maar afgeraden.",
-        "holiday": "De voorgestelde datum {date} is een feestdag. Veel sporthallen zijn die dag gesloten."
+        "holiday": "De voorgestelde datum {date} is een feestdag of de dag ervoor. Veel sporthallen zijn die dag gesloten."
       },
       "email": {
         "action": {

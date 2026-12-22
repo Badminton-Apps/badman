@@ -136,7 +136,7 @@
         "mixed-week": "La date proposée {date} tombe dans la semaine {week}, une semaine de la compétition mixte. Des joueurs ont peut-être déjà une rencontre mixte cette semaine-là.",
         "men-women-week": "La date proposée {date} tombe dans la semaine {week}, une semaine de la compétition messieurs et dames. Des joueurs ont peut-être déjà une rencontre messieurs ou dames cette semaine-là.",
         "discouraged-day": "Date déconseillée : {exceptionName} (du {exceptionStart} au {exceptionEnd}). La compétition est autorisée, mais déconseillée.",
-        "holiday": "La date proposée {date} est un jour férié. De nombreuses salles de sport sont fermées ce jour-là."
+        "holiday": "La date proposée {date} est un jour férié ou la veille d'un jour férié. De nombreuses salles de sport sont fermées ce jour-là."
       },
       "email": {
         "action": {
