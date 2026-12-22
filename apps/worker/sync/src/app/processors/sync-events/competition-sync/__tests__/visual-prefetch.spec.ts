@@ -80,8 +80,8 @@ describe("prefetchCompetitionVisual (BAD-416, D6)", () => {
   beforeEach(() => {
     visual = makeVisual();
     findEvent = jest
-      .spyOn(EventCompetition, "findOne")
-      .mockResolvedValue({ id: "event-1", season: 2025 } as EventCompetition);
+      .spyOn(EventCompetition, "findAll")
+      .mockResolvedValue([{ id: "event-1", season: 2025 } as EventCompetition]);
     findFinished = jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([]);
   });
 
@@ -116,6 +116,20 @@ describe("prefetchCompetitionVisual (BAD-416, D6)", () => {
     expect(prefetched.size).toBe(9);
   });
 
+  it("takes the season of the active event over a deleted one (BAD-475)", async () => {
+    findEvent.mockResolvedValue([
+      { id: "old", season: 2025, deletedAt: new Date("2025-12-01") } as EventCompetition,
+      { id: "event-1", season: 2026, deletedAt: null } as EventCompetition,
+    ]);
+    visual.getSubEvents.mockResolvedValue([]);
+
+    await prefetchCompetitionVisual(asVisual(visual), xmlTournament, now);
+
+    expect(findEvent).toHaveBeenCalledWith(expect.objectContaining({ paranoid: false }));
+    // the 2026 season starts after now: sub-events may change, so not from the cache
+    expect(visual.getSubEvents).toHaveBeenCalledWith("T-1", false);
+  });
+
   it("fetches the team matches of played encounters that are not finished", async () => {
     visual.getSubEvents.mockResolvedValue([{ Code: "10" }]);
     visual.getDraws.mockResolvedValue([{ Code: "100" }]);
@@ -148,7 +162,7 @@ describe("prefetchCompetitionVisual (BAD-416, D6)", () => {
   });
 
   it("reads the season from Visual for a new event", async () => {
-    findEvent.mockResolvedValue(null);
+    findEvent.mockResolvedValue([]);
     visual.getTournament.mockResolvedValue({ StartDate: "2026-09-01T00:00:00" });
     visual.getSubEvents.mockResolvedValue([{ Code: "10" }]);
     visual.getDraws.mockResolvedValue([{ Code: "100" }]);
@@ -201,7 +215,7 @@ describe("prefetchCompetitionVisual (BAD-416, D6)", () => {
   });
 
   it("stops after getTournament when Visual does not know the event", async () => {
-    findEvent.mockResolvedValue(null);
+    findEvent.mockResolvedValue([]);
     visual.getTournament.mockResolvedValue(undefined);
 
     const prefetched = await prefetchCompetitionVisual(asVisual(visual), xmlTournament, now);

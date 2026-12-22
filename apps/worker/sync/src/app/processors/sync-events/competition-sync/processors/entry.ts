@@ -6,6 +6,7 @@ import {
   RankingSystem,
   activeFirst,
   findEnrollmentLevels,
+  logStillDeleted,
   restoreForSync,
 } from "@badman/backend-database";
 import { VisualService, XmlClub, XmlTournament } from "@badman/backend-visual";
@@ -186,7 +187,7 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
         transaction: this.transaction,
       })
     );
-    await restoreForSync("Club", [club], this.transaction);
+    logStillDeleted(this.logger, "Club", await restoreForSync("Club", [club], this.transaction));
 
     return club ?? null;
   }
@@ -429,7 +430,11 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
 
     const deletedTeam = await this._deletedTeamOfSeason(where, season, name);
     if (deletedTeam) {
-      await restoreForSync("Team", [deletedTeam], this.transaction);
+      logStillDeleted(
+        this.logger,
+        "Team",
+        await restoreForSync("Team", [deletedTeam], this.transaction)
+      );
       return deletedTeam;
     }
 
@@ -554,7 +559,11 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
           })
         );
         const firstPerMemberId = new Map(dbPlayers.map((p) => [p.memberId, p] as const).reverse());
-        await restoreForSync("Player", [...firstPerMemberId.values()], this.transaction);
+        logStillDeleted(
+          this.logger,
+          "Player",
+          await restoreForSync("Player", [...firstPerMemberId.values()], this.transaction)
+        );
 
         const primarySystem = await this._getPrimarySystem();
         if (!primarySystem) {

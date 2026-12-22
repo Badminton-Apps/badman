@@ -1,4 +1,9 @@
-import { EventTournament, activeFirst, restoreForSync } from "@badman/backend-database";
+import {
+  EventTournament,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
 import { addDays, differenceInDays } from "date-fns";
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { VisualService, XmlTournament } from "@badman/backend-visual";
@@ -41,7 +46,11 @@ export class TournamentSyncEventProcessor extends StepProcessor {
         transaction: this.transaction,
       })
     );
-    await restoreForSync("EventTournament", [event], this.transaction);
+    logStillDeleted(
+      this.logger,
+      "EventTournament",
+      await restoreForSync("EventTournament", [event], this.transaction)
+    );
     let existed = true;
 
     if (!event) {

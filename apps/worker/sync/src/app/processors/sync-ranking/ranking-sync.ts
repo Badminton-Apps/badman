@@ -4,6 +4,7 @@ import {
   RankingPlace,
   RankingSystem,
   activeFirst,
+  logStillDeleted,
   restoreForSync,
 } from "@badman/backend-database";
 import { jobOptions, Sync } from "@badman/backend-queue";
@@ -414,7 +415,11 @@ export class RankingSyncer {
           playersByMemberId.set(player.memberId, player);
         }
       }
-      await restoreForSync("Player", [...playersByMemberId.values()], transaction);
+      logStillDeleted(
+        this.logger,
+        "Player",
+        await restoreForSync("Player", [...playersByMemberId.values()], transaction)
+      );
 
       for (const points of rankingPoints ?? []) {
         const memberId = `${points.Player1.MemberID}`;

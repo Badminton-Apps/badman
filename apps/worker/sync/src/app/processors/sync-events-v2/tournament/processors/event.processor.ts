@@ -2,6 +2,7 @@ import {
   EventTournament,
   SubEventTournament,
   activeFirst,
+  logStillDeleted,
   restoreForSync,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
@@ -86,7 +87,11 @@ export class EventTournamentProcessor {
     }
 
     // Also before deleteEvent below: the event comes back under the same id either way.
-    await restoreForSync("EventTournament", [event], transaction);
+    logStillDeleted(
+      this.logger,
+      "EventTournament",
+      await restoreForSync("EventTournament", [event], transaction)
+    );
 
     // delete the data and reuse the guid
     const tournamentid = event?.id;

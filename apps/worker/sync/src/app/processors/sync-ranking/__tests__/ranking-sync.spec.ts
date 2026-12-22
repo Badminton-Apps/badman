@@ -25,9 +25,10 @@ jest.mock("@badman/backend-database", () => {
     RankingLastPlace: {},
     RankingPlace,
     RankingSystem: { findOne: jest.fn() },
-    activeFirst: <T extends { deletedAt?: Date | null }>(rows: T[]) =>
-      [...rows].sort((a, b) => Number(!!a.deletedAt) - Number(!!b.deletedAt)),
-    restoreForSync: jest.fn(),
+    // The real helpers: the sync must put active players first the way they do.
+    activeFirst: jest.requireActual("@badman/backend-database").activeFirst,
+    logStillDeleted: jest.requireActual("@badman/backend-database").logStillDeleted,
+    restoreForSync: jest.fn().mockResolvedValue([]),
   };
 });
 

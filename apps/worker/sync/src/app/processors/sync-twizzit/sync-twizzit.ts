@@ -5,7 +5,7 @@ import { TwizzitService } from "@badman/backend-twizzit";
 import { Transaction } from "sequelize";
 import { ProcessStep, Processor } from "../../processing";
 import { Sequelize } from "sequelize-typescript";
-import { Player, activeFirst, restoreForSync } from "@badman/backend-database";
+import { Player, activeFirst, logStillDeleted, restoreForSync } from "@badman/backend-database";
 
 interface OrganisationStepData {
   organisations: { id: string; name: string }[];
@@ -235,7 +235,11 @@ export class TwizzitSyncer {
               { transaction: args?.transaction }
             );
           } else {
-            await restoreForSync("Player", [player], args?.transaction);
+            logStillDeleted(
+              this._logger,
+              "Player",
+              await restoreForSync("Player", [player], args?.transaction)
+            );
             player.competitionPlayer = true;
             await player.save({ transaction: args?.transaction });
           }

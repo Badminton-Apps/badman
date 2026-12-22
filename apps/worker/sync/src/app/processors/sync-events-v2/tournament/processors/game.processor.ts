@@ -6,6 +6,7 @@ import {
   RankingSystem,
   SubEventTournament,
   activeFirst,
+  logStillDeleted,
   restoreForSync,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
@@ -271,10 +272,10 @@ export class GameTournamentProcessor {
     const gamePlayers = [];
     game.players = [];
 
-    const t1p1 = await this._getPlayer(xmlGame?.Team1?.Player1);
-    const t1p2 = await this._getPlayer(xmlGame?.Team1?.Player2);
-    const t2p1 = await this._getPlayer(xmlGame?.Team2?.Player1);
-    const t2p2 = await this._getPlayer(xmlGame?.Team2?.Player2);
+    const t1p1 = await this._getPlayer(xmlGame?.Team1?.Player1, transaction);
+    const t1p2 = await this._getPlayer(xmlGame?.Team1?.Player2, transaction);
+    const t2p1 = await this._getPlayer(xmlGame?.Team2?.Player1, transaction);
+    const t2p2 = await this._getPlayer(xmlGame?.Team2?.Player2, transaction);
 
     if (t1p1) {
       const rankingt1p1 = await t1p1.getRankingPlaces({
@@ -412,7 +413,8 @@ export class GameTournamentProcessor {
     return gamePlayers;
   }
 
-  private async _getPlayer(player?: XmlPlayer) {
+  // The job's transaction: a restore commits or rolls back with the job (BAD-475).
+  private async _getPlayer(player: XmlPlayer | undefined, transaction: Transaction) {
     let returnPlayer;
 
     if (player?.MemberID) {
@@ -424,9 +426,14 @@ export class GameTournamentProcessor {
             memberId: player.MemberID.toString(),
           },
           paranoid: false,
+          transaction,
         })
       );
-      await restoreForSync("Player", [returnPlayer]);
+      logStillDeleted(
+        this.logger,
+        "Player",
+        await restoreForSync("Player", [returnPlayer], transaction)
+      );
     }
 
     if (!returnPlayer && player?.Firstname && player?.Lastname) {
@@ -435,6 +442,7 @@ export class GameTournamentProcessor {
           firstName: player.Firstname,
           lastName: player.Lastname,
         },
+        transaction,
       });
     }
 

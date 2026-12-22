@@ -1,4 +1,12 @@
-import { Club, ClubPlayerMembership, Player, RankingPlace } from "@badman/backend-database";
+import {
+  activeFirst,
+  Club,
+  ClubPlayerMembership,
+  logStillDeleted,
+  Player,
+  RankingPlace,
+  restoreForSync,
+} from "@badman/backend-database";
 import { ClubMembershipType } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import moment, { Moment } from "moment";
@@ -108,13 +116,41 @@ export class UpdateRankingService {
         .map((d) => d.memberId)
         .filter((d) => !distinctIds.find((p) => p === d));
 
-      const players = await Player.findAll({
-        attributes: ["id", "memberId", "competitionPlayer", "gender", "firstName", "lastName"],
+      // Deleted players too: a player the federation still has is restored, not created again
+      // next to the deleted one (BAD-475). Active players come first: a member id with an
+      // active player keeps its active players; one with only deleted players gets the first
+      // of them back.
+      const found = await Player.findAll({
+        attributes: [
+          "id",
+          "memberId",
+          "competitionPlayer",
+          "gender",
+          "firstName",
+          "lastName",
+          "deletedAt",
+          "deletedById",
+        ],
         where: {
           memberId: distinctChunkIds,
         },
+        paranoid: false,
         transaction,
       });
+      const players: Player[] = [];
+      const withActive = new Set(found.filter((p) => !p.deletedAt).map((p) => p.memberId));
+      const takenMemberIds = new Set<string | undefined>();
+      for (const player of activeFirst(found)) {
+        if (
+          player.deletedAt &&
+          (withActive.has(player.memberId) || takenMemberIds.has(player.memberId))
+        ) {
+          continue;
+        }
+        takenMemberIds.add(player.memberId);
+        players.push(player);
+      }
+      logStillDeleted(this._logger, "Player", await restoreForSync("Player", players, transaction));
 
       distinctPlayers.push(...players);
       distinctIds.push(...players.map((p) => p.memberId ?? ""));

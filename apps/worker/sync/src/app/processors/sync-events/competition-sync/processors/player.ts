@@ -1,4 +1,10 @@
-import { EventCompetition, Player, activeFirst, restoreForSync } from "@badman/backend-database";
+import {
+  EventCompetition,
+  Player,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
 import { Op } from "sequelize";
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { VisualService, XmlGenderID, XmlTournament } from "@badman/backend-visual";
@@ -97,7 +103,11 @@ export class CompetitionSyncPlayerProcessor extends StepProcessor {
       // Set with memberId
       mapPlayers.set(`${memberId}`, foundPlayer);
     }
-    await restoreForSync("Player", [...mapPlayers.values()], this.transaction);
+    logStillDeleted(
+      this.logger,
+      "Player",
+      await restoreForSync("Player", [...mapPlayers.values()], this.transaction)
+    );
     return mapPlayers;
   }
 }

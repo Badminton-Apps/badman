@@ -1,4 +1,9 @@
-import { EventCompetition, activeFirst, restoreForSync } from "@badman/backend-database";
+import {
+  EventCompetition,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
 import { VisualService, XmlTournament } from "@badman/backend-visual";
 import { Logger } from "@nestjs/common";
 import { differenceInDays, getYear } from "date-fns";
@@ -41,7 +46,11 @@ export class CompetitionSyncEventProcessor extends StepProcessor {
         transaction: this.transaction,
       })
     );
-    await restoreForSync("EventCompetition", [event], this.transaction);
+    logStillDeleted(
+      this.logger,
+      "EventCompetition",
+      await restoreForSync("EventCompetition", [event], this.transaction)
+    );
     let existed = true;
 
     if (!event) {
