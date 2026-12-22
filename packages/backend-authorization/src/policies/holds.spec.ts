@@ -1,5 +1,5 @@
 import { Permission, PermissionClaim } from "../permissions";
-import { forClub, holds } from "./holds";
+import { forClub, forLink, holds } from "./holds";
 
 const user = (permissions: string[]) => ({
   id: "player-1",
@@ -30,6 +30,14 @@ describe("holds", () => {
     const caller = user(["undefined_edit:club"]);
     await expect(holds(caller, forClub(undefined, Permission.EditClub))).resolves.toBe(false);
     expect(caller.hasAnyPermission).not.toHaveBeenCalled();
+  });
+
+  it("passes on any claim through the role linked to an entity", async () => {
+    const caller = user(["event-1_edit:role", "event-1_edit:competition"]);
+    await expect(holds(caller, forLink("event-1", Permission.EditRole))).resolves.toBe(true);
+    await expect(holds(caller, forLink("event-1", Permission.EditCompetition))).resolves.toBe(true);
+    await expect(holds(caller, forLink("event-2", Permission.EditRole))).resolves.toBe(false);
+    await expect(holds(caller, forLink(null, Permission.EditRole))).resolves.toBe(false);
   });
 
   it("refuses anonymous callers", async () => {

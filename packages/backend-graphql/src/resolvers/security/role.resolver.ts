@@ -1,14 +1,4 @@
-import {
-  Claim,
-  Club,
-  EventCompetition,
-  EventTournament,
-  Player,
-  Role,
-  RoleNewInput,
-  RoleUpdateInput,
-  Team,
-} from "@badman/backend-database";
+import { Claim, Player, Role, RoleNewInput, RoleUpdateInput } from "@badman/backend-database";
 import { LoggingAction, SecurityType } from "@badman/utils";
 import { ForbiddenException, Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
@@ -28,6 +18,7 @@ import {
   roleManagerOfData,
   roleManagerOfRoleId,
   roleMembersEditor,
+  ROLE_LINK_TARGETS,
 } from "./role.policies";
 import { GraphQLError } from "graphql";
 import { AuditService } from "@badman/backend-database";
@@ -165,7 +156,7 @@ export class RoleResolver {
       throw new NotFoundException(`${Role.name}: ${roleId}`);
     }
 
-    const target = LINK_TARGETS[dbRole.linkType as SecurityType];
+    const target = ROLE_LINK_TARGETS[dbRole.linkType as SecurityType];
     if (!target) {
       throw badUserInput(`A ${dbRole.linkType ?? "unlinked"} role cannot be relinked`, "roleId");
     }
@@ -452,16 +443,6 @@ export class RoleResolver {
   }
 }
 
-/** The entity a role's `linkId` points to, per link type. Global roles have no link. */
-const LINK_TARGETS: Partial<
-  Record<SecurityType, { findByPk(id: string, options: object): Promise<unknown> }>
-> = {
-  [SecurityType.CLUB]: Club,
-  [SecurityType.TEAM]: Team,
-  [SecurityType.COMPETITION]: EventCompetition,
-  [SecurityType.TOURNAMENT]: EventTournament,
-};
-
 /**
  * A locked role is a predefined system role: only claim admins (`edit:claims`)
  * change or delete it (BAD-471). Club admins may still add and remove members.
@@ -477,8 +458,9 @@ function badUserInput(message: string, field: string) {
 }
 
 /**
- * Who reads a role's members: claim admins, the role's managers with
- * `edit:club` of its club, and for a competition role `edit:competition`.
+ * Who reads a role's members: claim admins, the role's managers, holders of
+ * `edit:<linkType>` through its link, and for a competition role
+ * `edit:competition`.
  */
 function roleMemberReaders(role: Role): Grant[] {
   return [

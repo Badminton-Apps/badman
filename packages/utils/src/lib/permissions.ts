@@ -112,6 +112,16 @@ export function competitionPermission(eventId: string, permission: CompetitionPe
 }
 
 /**
+ * The permission string for any claim held through the role linked to
+ * `linkId` (a club, team, competition or tournament), whatever the claim's
+ * type: role claims always get the role's `linkId` in front.
+ */
+export function linkPermission(linkId: string, permission: PermissionClaim): string {
+  assertPermission(permission, ["global", "club", "team", "competition"]);
+  return `${linkId}_${permission.name}`;
+}
+
+/**
  * Throws when `permission` is not a catalog constant, or its claim type is not
  * one of `types`. Types already prevent this; the check catches casts and plain
  * objects at the point a policy is built, which is module load for decorators.

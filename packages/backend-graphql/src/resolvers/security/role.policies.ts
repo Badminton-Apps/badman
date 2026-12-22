@@ -1,30 +1,48 @@
 import {
-  forClub,
+  forLink,
   Grant,
   holds,
   loadOnce,
   Permission,
+  PermissionClaim,
   Policy,
   PolicyContext,
 } from "@badman/backend-authorization";
-import { Role } from "@badman/backend-database";
+import { Club, EventCompetition, EventTournament, Role, Team } from "@badman/backend-database";
 import { IsUUID, SecurityType } from "@badman/utils";
 
 type RoleLink = { linkId?: string | null; linkType?: string | null };
 
+/** The entity a role's `linkId` points to, per link type. Global roles have no link. */
+export const ROLE_LINK_TARGETS: Partial<
+  Record<SecurityType, { findByPk(id: string, options: object): Promise<unknown> }>
+> = {
+  [SecurityType.CLUB]: Club,
+  [SecurityType.TEAM]: Team,
+  [SecurityType.COMPETITION]: EventCompetition,
+  [SecurityType.TOURNAMENT]: EventTournament,
+};
+
+/** `edit:<linkType>`, for the link types the claim catalog has an edit claim for. */
+const EDIT_LINK: Partial<Record<string, PermissionClaim>> = {
+  [SecurityType.CLUB]: Permission.EditClub,
+  [SecurityType.TEAM]: Permission.EditTeam,
+  [SecurityType.COMPETITION]: Permission.EditCompetition,
+};
+
 /**
- * The permissions that manage a role (BAD-474, behaviour of before the
- * declared policies): `edit-any:club`, or `edit:role` through the role of the
- * club the role is linked to. `alsoClubEditor` adds `edit:club` of that club,
- * which only `updateRolePlayers` accepted. Roles linked to a team, competition
- * or tournament are managed by `edit-any:club` only; their scoped checks never
- * matched a claim. BAD-395 (FR-008) decides the final rule.
+ * The permissions that manage a role: `edit-any:club`, or `edit:role` held
+ * through the role of the entity the role is linked to (club, team,
+ * competition or tournament). `alsoLinkEditor` adds `edit:<linkType>` of that
+ * entity, which only `updateRolePlayers` and reading the members accept.
+ * BAD-395 (FR-008) decides the final rule.
  */
-export function roleManagerGrants(role: RoleLink | null, alsoClubEditor = false): Grant[] {
+export function roleManagerGrants(role: RoleLink | null, alsoLinkEditor = false): Grant[] {
   const grants: Grant[] = [Permission.EditAnyClub];
-  if (role?.linkType === SecurityType.CLUB && role.linkId) {
-    grants.push(forClub(role.linkId, Permission.EditRole));
-    if (alsoClubEditor) grants.push(forClub(role.linkId, Permission.EditClub));
+  if (role?.linkId) {
+    grants.push(forLink(role.linkId, Permission.EditRole));
+    const editLink = alsoLinkEditor && role.linkType ? EDIT_LINK[role.linkType] : undefined;
+    if (editLink) grants.push(forLink(role.linkId, editLink));
   }
   return grants;
 }
@@ -41,16 +59,28 @@ async function storedRole(id: string | undefined, context: PolicyContext<unknown
 export function roleManager<TArgs>(
   name: string,
   roleOf: (args: TArgs) => string | undefined,
-  alsoClubEditor = false
+  alsoLinkEditor = false
 ): Policy<TArgs> {
   return {
     name,
     async can(context) {
       if (!context.user) return false;
       const role = await storedRole(roleOf(context.args), context as PolicyContext<unknown>);
-      return holds(context.user, ...roleManagerGrants(role, alsoClubEditor));
+      return holds(context.user, ...roleManagerGrants(role, alsoLinkEditor));
     },
   };
+}
+
+/**
+ * The link of a new role, when `linkId` names an existing entity of
+ * `linkType`. Otherwise `null`: a role linked to a club id as a team, or to
+ * an id that does not exist, is managed by `edit-any:club` only.
+ */
+async function existingLink(data: RoleLink | undefined): Promise<RoleLink | null> {
+  const target = data?.linkType ? ROLE_LINK_TARGETS[data.linkType as SecurityType] : undefined;
+  if (!target || !data?.linkId || !IsUUID(data.linkId)) return null;
+  const found = await target.findByPk(data.linkId, { attributes: ["id"] });
+  return found ? data : null;
 }
 
 /** Manages a new role for the entity it is linked to (`args.data.linkId` / `linkType`). */
@@ -58,7 +88,8 @@ export const newRoleManager: Policy<{ data?: RoleLink }> = {
   name: "newRoleManager",
   async can(context) {
     if (!context.user) return false;
-    return holds(context.user, ...roleManagerGrants(context.args.data ?? null));
+    const link = await existingLink(context.args.data);
+    return holds(context.user, ...roleManagerGrants(link));
   },
 };
 

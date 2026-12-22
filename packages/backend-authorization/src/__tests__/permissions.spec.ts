@@ -5,6 +5,7 @@ import {
   competitionPermission,
   globalPermission,
   isCatalogPermission,
+  linkPermission,
   Permission,
   PermissionClaim,
 } from "../permissions";
@@ -34,6 +35,12 @@ describe("permission catalog", () => {
     expect(competitionPermission("event-1", Permission.ViewEnrollmentCompetitionForEvent)).toBe(
       "event-1_view:enrollment-competition"
     );
+  });
+
+  it("prefixes any claim with the role link", () => {
+    expect(linkPermission("event-1", Permission.EditRole)).toBe("event-1_edit:role");
+    expect(linkPermission("event-1", Permission.EditCompetition)).toBe("event-1_edit:competition");
+    expect(() => linkPermission("event-1", "edit:role" as never)).toThrow(/claim catalog/);
   });
 
   it("refuses a club claim as a competition permission", () => {

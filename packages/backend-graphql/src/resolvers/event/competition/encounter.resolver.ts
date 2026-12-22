@@ -12,7 +12,7 @@ import {
   awayClubOfEncounter,
   gameLeaderOfEncounter,
   homeClubOfEncounter,
-} from "./encounter-change.policies";
+} from "./encounter.policies";
 import {
   EncounterValidationInput,
   EncounterValidationOutput,
