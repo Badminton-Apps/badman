@@ -1,4 +1,9 @@
-import { EventTournament, SubEventTournament } from "@badman/backend-database";
+import {
+  EventTournament,
+  SubEventTournament,
+  activeFirst,
+  restoreForSync,
+} from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
 import { InjectQueue, Processor } from "@nestjs/bull";
@@ -55,24 +60,33 @@ export class EventTournamentProcessor {
       updateStanding: job.data.options?.deleteEvent || false,
       ...job.data.options,
     };
+    // Deleted events too: an event the federation still has is restored, not created again
+    // (BAD-475).
     let event: EventTournament;
     if (job.data.eventId) {
       event = await EventTournament.findOne({
         where: {
           id: job.data.eventId,
         },
+        paranoid: false,
         transaction,
       });
     }
 
     if (!event && job.data.eventCode) {
-      event = await EventTournament.findOne({
-        where: {
-          visualCode: job.data.eventCode,
-        },
-        transaction,
-      });
+      [event] = activeFirst(
+        await EventTournament.findAll({
+          where: {
+            visualCode: job.data.eventCode,
+          },
+          paranoid: false,
+          transaction,
+        })
+      );
     }
+
+    // Also before deleteEvent below: the event comes back under the same id either way.
+    await restoreForSync("EventTournament", [event], transaction);
 
     // delete the data and reuse the guid
     const tournamentid = event?.id;

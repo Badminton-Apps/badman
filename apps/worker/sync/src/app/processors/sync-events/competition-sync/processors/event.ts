@@ -1,4 +1,4 @@
-import { EventCompetition } from "@badman/backend-database";
+import { EventCompetition, activeFirst, restoreForSync } from "@badman/backend-database";
 import { VisualService, XmlTournament } from "@badman/backend-visual";
 import { Logger } from "@nestjs/common";
 import { differenceInDays, getYear } from "date-fns";
@@ -27,15 +27,21 @@ export class CompetitionSyncEventProcessor extends StepProcessor {
 
   public async process(): Promise<EventStepData> {
     this.logger.debug(`Searching for ${this.visualTournament.Name}`);
-    let event = await EventCompetition.findOne({
-      where: {
-        [Op.or]: [
-          { name: `${this.visualTournament.Name}` },
-          { visualCode: `${this.visualTournament.Code}` },
-        ],
-      },
-      transaction: this.transaction,
-    });
+    // Deleted events too: an event the federation still has is restored, not created again
+    // (BAD-475). An active event comes first.
+    let [event] = activeFirst(
+      await EventCompetition.findAll({
+        where: {
+          [Op.or]: [
+            { name: `${this.visualTournament.Name}` },
+            { visualCode: `${this.visualTournament.Code}` },
+          ],
+        },
+        paranoid: false,
+        transaction: this.transaction,
+      })
+    );
+    await restoreForSync("EventCompetition", [event], this.transaction);
     let existed = true;
 
     if (!event) {

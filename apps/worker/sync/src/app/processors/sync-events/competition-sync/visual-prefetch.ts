@@ -129,11 +129,13 @@ async function fetchAll(
 ): Promise<void> {
   const code = xmlTournament.Code;
 
+  // A deleted event counts too: the event step restores it (BAD-475).
   const event = await EventCompetition.findOne({
     attributes: ["id", "season"],
     where: {
       [Op.or]: [{ name: `${xmlTournament.Name}` }, { visualCode: `${code}` }],
     },
+    paranoid: false,
   });
 
   let season = event?.season;

@@ -1,4 +1,11 @@
-import { Player, RankingLastPlace, RankingPlace, RankingSystem } from "@badman/backend-database";
+import {
+  Player,
+  RankingLastPlace,
+  RankingPlace,
+  RankingSystem,
+  activeFirst,
+  restoreForSync,
+} from "@badman/backend-database";
 import { jobOptions, Sync } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
 import { RankingSystems, Ranking, Gender } from "@badman/utils";
@@ -376,8 +383,11 @@ export class RankingSyncer {
         `Getting ${memberIds?.length} players for ${publication.name} ${type} ${gender}`
       );
 
+      // Deleted players too: a player the federation still ranks is restored, not created
+      // again (BAD-475). Active players come first, so they win the member id below.
       const players = await Player.findAll({
-        attributes: ["id", "memberId"],
+        attributes: ["id", "memberId", "deletedAt", "deletedById"],
+        paranoid: false,
         where: {
           memberId: {
             [Op.in]: memberIds,
@@ -399,11 +409,12 @@ export class RankingSyncer {
       // Look players up by member id instead of searching the list per row
       // (BAD-417, E4). The first player with a member id wins, as with find.
       const playersByMemberId = new Map<string, Player>();
-      for (const player of players) {
+      for (const player of activeFirst(players)) {
         if (player.memberId && !playersByMemberId.has(player.memberId)) {
           playersByMemberId.set(player.memberId, player);
         }
       }
+      await restoreForSync("Player", [...playersByMemberId.values()], transaction);
 
       for (const points of rankingPoints ?? []) {
         const memberId = `${points.Player1.MemberID}`;

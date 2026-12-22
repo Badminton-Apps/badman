@@ -5,6 +5,8 @@ import {
   Player,
   RankingSystem,
   SubEventTournament,
+  activeFirst,
+  restoreForSync,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { PointsService } from "@badman/backend-ranking";
@@ -414,11 +416,17 @@ export class GameTournamentProcessor {
     let returnPlayer;
 
     if (player?.MemberID) {
-      returnPlayer = await Player.findOne({
-        where: {
-          memberId: player.MemberID.toString(),
-        },
-      });
+      // Deleted players too: a player the federation still has is restored, not created
+      // again (BAD-475). An active player with the same member id comes first.
+      [returnPlayer] = activeFirst(
+        await Player.findAll({
+          where: {
+            memberId: player.MemberID.toString(),
+          },
+          paranoid: false,
+        })
+      );
+      await restoreForSync("Player", [returnPlayer]);
     }
 
     if (!returnPlayer && player?.Firstname && player?.Lastname) {

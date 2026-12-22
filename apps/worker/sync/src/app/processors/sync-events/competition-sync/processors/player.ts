@@ -1,4 +1,4 @@
-import { EventCompetition, Player } from "@badman/backend-database";
+import { EventCompetition, Player, activeFirst, restoreForSync } from "@badman/backend-database";
 import { Op } from "sequelize";
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { VisualService, XmlGenderID, XmlTournament } from "@badman/backend-visual";
@@ -45,14 +45,19 @@ export class CompetitionSyncPlayerProcessor extends StepProcessor {
 
     const ids = visualPlayers.map((p) => `${p?.player.memberId}`);
 
-    const players = await Player.findAll({
-      where: {
-        memberId: {
-          [Op.in]: ids,
+    // Deleted players too: a player the federation still has is restored, not created again
+    // (BAD-475). An active player with the same member id comes first.
+    const players = activeFirst(
+      await Player.findAll({
+        where: {
+          memberId: {
+            [Op.in]: ids,
+          },
         },
-      },
-      transaction: this.transaction,
-    });
+        paranoid: false,
+        transaction: this.transaction,
+      })
+    );
 
     for (const xmlPlayer of visualPlayers) {
       let foundPlayer =
@@ -92,6 +97,7 @@ export class CompetitionSyncPlayerProcessor extends StepProcessor {
       // Set with memberId
       mapPlayers.set(`${memberId}`, foundPlayer);
     }
+    await restoreForSync("Player", [...mapPlayers.values()], this.transaction);
     return mapPlayers;
   }
 }
