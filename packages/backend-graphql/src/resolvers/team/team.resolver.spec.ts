@@ -12,6 +12,7 @@ import {
   AdminSetting,
   Club,
   ClubPlayerMembership,
+  EncounterCompetition,
   EntryCompetitionPlayersInputType,
   EventEntry,
   Location,
@@ -31,7 +32,7 @@ const teamAssociationServiceStub = (): Partial<TeamAssociationService> => ({
   getPlayers: jest.fn().mockResolvedValue([]),
 });
 import { membershipCheckInstant, SubEventTypeEnum } from "@badman/utils";
-import { Op } from "sequelize";
+import { ForeignKeyConstraintError, Op } from "sequelize";
 import { ErrorCode } from "../../utils";
 import { TeamsResolver } from "./team.resolver";
 
@@ -1981,5 +1982,114 @@ describe("TeamsResolver — scope operations (BAD-469)", () => {
       await expect(resolver.addLocationFromTeam(TEAM, LOCATION)).resolves.toBe(team);
       expect(team.setPrefferedLocation).toHaveBeenCalledWith(location);
     });
+  });
+});
+
+// A team with encounters cannot be deleted: the database refuses (BAD-472), and the
+// resolver answers with HAS_HISTORY instead of an internal error.
+describe("TeamsResolver deletes a team with history (BAD-472)", () => {
+  let resolver: TeamsResolver;
+  let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
+
+  const user = {
+    id: "user-uuid",
+    hasAnyPermission: jest.fn().mockResolvedValue(true),
+  } as unknown as Player;
+
+  // What Postgres gives when a team with encounters is deleted.
+  const fkError = () =>
+    new ForeignKeyConstraintError({
+      message:
+        'update or delete on table "Teams" violates foreign key constraint "EncounterCompetitions_homeTeamId_fkey" on table "EncounterCompetitions"',
+      table: "Teams",
+      index: "EncounterCompetitions_homeTeamId_fkey",
+    });
+
+  beforeEach(async () => {
+    mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        TeamsResolver,
+        {
+          provide: Sequelize,
+          useValue: { transaction: jest.fn().mockResolvedValue(mockTransaction) },
+        },
+        { provide: IndexCalculationService, useValue: {} },
+        { provide: TeamAssociationService, useValue: teamAssociationServiceStub() },
+      ],
+    }).compile();
+    resolver = module.get<TeamsResolver>(TeamsResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const errorOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (err) {
+      return err as GraphQLError;
+    }
+    throw new Error("expected a refusal");
+  };
+
+  it("deleteTeam: HAS_HISTORY and a rollback when the team has encounters", async () => {
+    const team = {
+      id: "team-1",
+      clubId: CLUB_UUID,
+      destroy: jest.fn().mockRejectedValue(fkError()),
+    } as unknown as Team;
+    jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+
+    const err = await errorOf(resolver.deleteTeam("team-1" as unknown as number, user));
+
+    expect(err).toBeInstanceOf(GraphQLError);
+    expect(err.extensions).toEqual(
+      expect.objectContaining({ code: ErrorCode.HAS_HISTORY, entity: "Team", id: "team-1" })
+    );
+    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.commit).not.toHaveBeenCalled();
+  });
+
+  it("deleteTeams: HAS_HISTORY with the club, season and the teams that have encounters", async () => {
+    jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID } as Club);
+    jest.spyOn(Team, "destroy").mockRejectedValue(fkError());
+    const findTeams = jest
+      .spyOn(Team, "findAll")
+      .mockResolvedValue([{ id: "team-1" }, { id: "team-2" }, { id: "team-3" }] as Team[]);
+    const findEncounters = jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      { homeTeamId: "team-1", awayTeamId: "other" },
+      { homeTeamId: "other", awayTeamId: "team-3" },
+      { homeTeamId: "team-1", awayTeamId: "other-2" },
+    ] as EncounterCompetition[]);
+
+    const err = await errorOf(resolver.deleteTeams(CLUB_UUID, 2026, user));
+
+    expect(err.extensions).toEqual({
+      code: ErrorCode.HAS_HISTORY,
+      entity: "Team",
+      clubId: CLUB_UUID,
+      season: 2026,
+      teamIds: ["team-1", "team-3"],
+    });
+    expect(findTeams).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: CLUB_UUID, season: 2026 } })
+    );
+    expect(findEncounters).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.commit).not.toHaveBeenCalled();
+  });
+
+  it("deleteTeam: other errors are not reported as history", async () => {
+    const team = {
+      id: "team-1",
+      clubId: CLUB_UUID,
+      destroy: jest.fn().mockRejectedValue(new Error("connection lost")),
+    } as unknown as Team;
+    jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+
+    const err = await errorOf(resolver.deleteTeam("team-1" as unknown as number, user));
+
+    expect(err).not.toBeInstanceOf(GraphQLError);
+    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
   });
 });

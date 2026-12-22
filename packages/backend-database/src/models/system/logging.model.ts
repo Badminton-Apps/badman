@@ -30,7 +30,7 @@ export class Logging extends Model<InferAttributes<Logging>, InferCreationAttrib
   declare updatedAt?: Date;
   declare createdAt?: Date;
 
-  @BelongsTo(() => Player, "playerId")
+  @BelongsTo(() => Player, { foreignKey: "playerId", onDelete: "SET NULL" })
   player?: Relation<Player>;
 
   @ForeignKey(() => Player)

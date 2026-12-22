@@ -65,6 +65,11 @@ export const ErrorCode = {
   DUPLICATE_DATE: "DUPLICATE_DATE",
   INVALID_STATE: "INVALID_STATE",
   DATE_NOT_ENDORSED: "DATE_NOT_ENDORSED",
+
+  // A delete the database refuses because other records still refer to the row: a club with
+  // teams, or a team with encounters (BAD-472); extensions { entity, id }, for deleteTeams
+  // { entity, clubId, season, teamIds }. See specs/041-s4-authorization-hygiene/contracts.
+  HAS_HISTORY: "HAS_HISTORY",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

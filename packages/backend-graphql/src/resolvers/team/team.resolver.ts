@@ -1,6 +1,7 @@
 import { Authorize, globalClaim, teamClaim, User } from "@badman/backend-authorization";
 import {
   Club,
+  EncounterCompetition,
   EntryCompetitionPlayer,
   EntryCompetitionPlayersInputType,
   EventEntry,
@@ -36,7 +37,15 @@ import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "
 import { GraphQLError } from "graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
+import {
+  ErrorCode,
+  ListArgs,
+  assertUUID,
+  hasClubMembership,
+  hasHistoryError,
+  isHistoryRefusal,
+  refuseWhenHasHistory,
+} from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
 import {
@@ -385,8 +394,31 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
+      if (isHistoryRefusal(e)) {
+        throw hasHistoryError({
+          entity: "Team",
+          clubId,
+          season,
+          teamIds: await this.teamsWithEncounters(clubId, season),
+        });
+      }
       throw e;
     }
+  }
+
+  /** The club's teams of a season that play in an encounter (they block deleteTeams, BAD-472). */
+  private async teamsWithEncounters(clubId: string, season: number): Promise<string[]> {
+    const teams = await Team.findAll({ where: { clubId, season }, attributes: ["id"] });
+    const ids = teams.map((t) => t.id);
+    if (ids.length === 0) {
+      return [];
+    }
+    const encounters = await EncounterCompetition.findAll({
+      where: { [Op.or]: [{ homeTeamId: ids }, { awayTeamId: ids }] },
+      attributes: ["homeTeamId", "awayTeamId"],
+    });
+    const playing = new Set(encounters.flatMap((e) => [e.homeTeamId, e.awayTeamId]));
+    return ids.filter((id) => playing.has(id));
   }
 
   @Mutation(() => TeamResult, {
@@ -772,7 +804,7 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      throw e;
+      return refuseWhenHasHistory(e, { entity: "Team", id });
     }
   }
 

@@ -98,7 +98,7 @@ export class EncounterCompetition extends Model<
   drawId?: string;
 
   @Field(() => Team, { nullable: true })
-  @BelongsTo(() => Team, "homeTeamId")
+  @BelongsTo(() => Team, { foreignKey: "homeTeamId", onDelete: "RESTRICT" })
   home?: Relation<Team>;
 
   @Field(() => Int)
@@ -112,7 +112,7 @@ export class EncounterCompetition extends Model<
   homeTeamId?: string;
 
   @Field(() => Team, { nullable: true })
-  @BelongsTo(() => Team, "awayTeamId")
+  @BelongsTo(() => Team, { foreignKey: "awayTeamId", onDelete: "RESTRICT" })
   away?: Relation<Team>;
 
   @Field(() => Int)
@@ -156,7 +156,7 @@ export class EncounterCompetition extends Model<
   visualCode?: string;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "gameLeaderId")
+  @BelongsTo(() => Player, { foreignKey: "gameLeaderId", onDelete: "SET NULL" })
   gameLeader?: Relation<Player>;
 
   @ForeignKey(() => Player)
@@ -165,11 +165,11 @@ export class EncounterCompetition extends Model<
   gameLeaderId?: string;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "enteredById")
+  @BelongsTo(() => Player, { foreignKey: "enteredById", onDelete: "SET NULL" })
   enteredBy?: Relation<Player>;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "acceptedById")
+  @BelongsTo(() => Player, { foreignKey: "acceptedById", onDelete: "SET NULL" })
   acceptedBy?: Relation<Player>;
 
   @Field(() => Boolean, { nullable: false })
@@ -234,7 +234,7 @@ export class EncounterCompetition extends Model<
   @Field(() => Location, { nullable: true })
   @BelongsTo(() => Location, {
     foreignKey: "locationId",
-    onDelete: "CASCADE",
+    onDelete: "SET NULL",
   })
   location?: Relation<Location>;
 
@@ -246,7 +246,7 @@ export class EncounterCompetition extends Model<
   @Field(() => Location, { nullable: true })
   @BelongsTo(() => Location, {
     foreignKey: "originalLocationId",
-    onDelete: "CASCADE",
+    onDelete: "SET NULL",
   })
   originalLocation?: Relation<Location>;
 
