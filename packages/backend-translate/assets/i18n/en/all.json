@@ -2360,7 +2360,9 @@
       "notFound": "No team formation found",
       "messages": {
         "saved": "Team formation saved",
-        "downloaded": "Team formation downloaded"
+        "downloaded": "Team formation downloaded",
+        "notSaved": "The line-up could not be saved.",
+        "notSavedStarted": "The encounter has started: only the game leader can change the line-up now."
       },
       "buttons": {
         "cancel": "Cancel",
@@ -2492,7 +2494,9 @@
             "select": "Select"
           },
           "messages": {
-            "saved": "Temporary team captain saved"
+            "saved": "Temporary team captain saved",
+            "error": "The temporary team captain could not be saved.",
+            "started": "The encounter has started: only the game leader can change the temporary team captain now."
           }
         }
       },
@@ -3766,7 +3770,11 @@
             "invalidSet3Scores": "Invalid set 3 scores",
             "notEnoughGamesPlayed": "There were not enough games played",
             "tooManyGamesPlayed": "There were too many games played",
-            "gameValidationError": "There were not enough games played"
+            "gameValidationError": "There were not enough games played",
+            "singleSet": "A match has at least two games.",
+            "matchUndecided": "One game each: enter the third game.",
+            "setMissing": "Enter game {set} before a later game.",
+            "winnerMismatch": "The winner does not match the games."
           }
         }
       },
@@ -3807,7 +3815,8 @@
         "playersNotSavedNoPermission": "The players were not changed: you are not allowed to change the line-up of {team}.",
         "playersNotSavedNotStarted": "The players were not changed: the line-up of {team} can only be changed once the encounter has started.",
         "playersNotSavedWindowClosed": "The players were not changed: the period for changing the line-up of {team} has passed.",
-        "playersNotSavedFinished": "The players were not changed: the encounter is finished, so the line-up of {team} can only be corrected by the federation."
+        "playersNotSavedFinished": "The players were not changed: the encounter is finished, so the line-up of {team} can only be corrected by the federation.",
+        "playersNotSavedStarted": "The players were not changed: the encounter has started, so only the game leader can change the line-up of {team}."
       }
     },
     "settings": {

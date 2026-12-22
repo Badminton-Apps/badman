@@ -2379,6 +2379,8 @@ export type I18nTranslations = {
                 "messages": {
                     "saved": string;
                     "downloaded": string;
+                    "notSaved": string;
+                    "notSavedStarted": string;
                 };
                 "buttons": {
                     "cancel": string;
@@ -2511,6 +2513,8 @@ export type I18nTranslations = {
                         };
                         "messages": {
                             "saved": string;
+                            "error": string;
+                            "started": string;
                         };
                     };
                 };
@@ -3850,6 +3854,10 @@ export type I18nTranslations = {
                             "notEnoughGamesPlayed": string;
                             "tooManyGamesPlayed": string;
                             "gameValidationError": string;
+                            "singleSet": string;
+                            "matchUndecided": string;
+                            "setMissing": string;
+                            "winnerMismatch": string;
                         };
                     };
                 };
@@ -3891,6 +3899,7 @@ export type I18nTranslations = {
                     "playersNotSavedNotStarted": string;
                     "playersNotSavedWindowClosed": string;
                     "playersNotSavedFinished": string;
+                    "playersNotSavedStarted": string;
                 };
             };
             "settings": {
