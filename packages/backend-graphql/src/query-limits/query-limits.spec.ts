@@ -143,6 +143,22 @@ describe("query limits (BAD-487)", () => {
       expect(operationDepths(document, operation)).toEqual({ depth: 2, introspectionDepth: 4 });
     });
 
+    it("leaves room above the introspection query type generation sends", () => {
+      // The options graphql-codegen's URL loader passes.
+      const query = getIntrospectionQuery({
+        descriptions: true,
+        specifiedByUrl: true,
+        directiveIsRepeatable: true,
+        schemaDescription: true,
+        inputValueDeprecation: true,
+        oneOf: true,
+      });
+      const { document, operation } = operationOf(query);
+      const { introspectionDepth } = operationDepths(document, operation);
+      expect(introspectionDepth).toBeLessThanOrEqual(INTROSPECTION_MAX_DEPTH - 5);
+      expect(check(query, {}, defaults)).not.toThrow();
+    });
+
     it("keeps the standard introspection query within the introspection depth limit", () => {
       const { document, operation } = operationOf(getIntrospectionQuery());
       const { depth, introspectionDepth } = operationDepths(document, operation);
