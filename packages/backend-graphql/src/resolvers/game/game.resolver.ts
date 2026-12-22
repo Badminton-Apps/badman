@@ -1,5 +1,12 @@
 import { EncounterListLoaderService, isPlainFilter } from "../../loaders";
-import { Authorize, globalClaim, holds, Permission, User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  User,
+} from "@badman/backend-authorization";
 import {
   DrawTournament,
   EncounterCompetition,
@@ -213,6 +220,8 @@ export class GamesResolver {
     }
   }
 
+  // Logged in; encounter admins or the game leader within the window, checked inside.
+  @LoggedIn()
   @Mutation(() => Game)
   async createGame(@Args("data") newGameData: GameNewInput, @User() user: Player): Promise<Game> {
     const transaction = await this._sequelize.transaction();
@@ -314,6 +323,8 @@ export class GamesResolver {
     }
   }
 
+  // Logged in; encounter admins or the game leader within the window, checked inside.
+  @LoggedIn()
   @Mutation(() => Game)
   async updateGame(
     @Args("data") updateGameData: GameUpdateInput,

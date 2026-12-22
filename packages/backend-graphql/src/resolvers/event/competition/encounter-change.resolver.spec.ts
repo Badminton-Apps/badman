@@ -359,3 +359,18 @@ describe("EncounterChangeCompetitionResolver.encounterHallCapacity (BAD-464)", (
     expect(hallCapacity).toHaveBeenCalledWith(args);
   });
 });
+
+describe("EncounterChangeCompetitionResolver logged-in mutations (BAD-474)", () => {
+  it.each([
+    "proposeEncounterChangeDates",
+    "triageEncounterChange",
+    "finalizeEncounterChange",
+  ] as const)("%s needs a login; the permission is checked inside", async (method) => {
+    await expect(
+      authorizationOutcome(EncounterChangeCompetitionResolver, method, {})
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(EncounterChangeCompetitionResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
+  });
+});

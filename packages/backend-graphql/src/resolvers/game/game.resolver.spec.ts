@@ -852,3 +852,17 @@ describe("GamesResolver authorization (declared policies)", () => {
     }
   );
 });
+
+describe("GamesResolver logged-in mutations (BAD-474)", () => {
+  it.each(["createGame", "updateGame"] as const)(
+    "%s needs a login; the permission is checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(GamesResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(GamesResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
+    }
+  );
+});

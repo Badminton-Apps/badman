@@ -151,6 +151,16 @@ export function scanSource(path: string, source: string): Operation[] {
   return operations;
 }
 
+/** The non-test TypeScript files under `apps/` and `packages/`, relative to the root. */
+export function repositorySources(root: string): { path: string; source: string }[] {
+  return ["apps", "packages"]
+    .flatMap((dir) => sourceFiles(join(root, dir)))
+    .map((file) => ({
+      path: relative(root, file).split(sep).join("/"),
+      source: readFileSync(file, "utf8"),
+    }));
+}
+
 function sourceFiles(dir: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -170,9 +180,5 @@ function sourceFiles(dir: string): string[] {
 
 /** Scans `apps/` and `packages/` under the repository root. */
 export function scanRepository(root: string): Operation[] {
-  return ["apps", "packages"]
-    .flatMap((dir) => sourceFiles(join(root, dir)))
-    .flatMap((file) =>
-      scanSource(relative(root, file).split(sep).join("/"), readFileSync(file, "utf8"))
-    );
+  return repositorySources(root).flatMap(({ path, source }) => scanSource(path, source));
 }

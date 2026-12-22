@@ -24,8 +24,9 @@ export const POLICY_CACHE_KEY = "badmanPolicyCache";
  * which validates the token, puts its payload on the request and, when the
  * login has a player, that player as `request.user`.
  *
- * - No marker: passes, so existing operations keep their inline checks until
- *   they are converted (the declaration test lists them).
+ * - No marker: a mutation or REST handler is refused (fail closed; the
+ *   declaration tests make sure none ships without one). Queries and field
+ *   resolvers pass: they decide what a caller sees themselves.
  * - `@Public`: passes.
  * - `@Authenticated`: needs a valid login, linked to a player or not.
  * - `@LoggedIn`: needs a linked player.
@@ -44,7 +45,13 @@ export class PolicyGuard implements CanActivate {
       context.getClass(),
     ]);
 
-    if (!meta || meta.kind === "public") {
+    if (!meta) {
+      if (needsMarker(context)) {
+        throw new ForbiddenException("This operation declares no authorization");
+      }
+      return true;
+    }
+    if (meta.kind === "public") {
       return true;
     }
 
@@ -82,6 +89,15 @@ export class PolicyGuard implements CanActivate {
       policies: meta.policies.map((p) => p.name),
     });
   }
+}
+
+/** Mutations and REST handlers must declare who may call them. */
+function needsMarker(context: ExecutionContext): boolean {
+  if (context.getType<GqlContextType>() === "graphql") {
+    const info = GqlExecutionContext.create(context).getInfo<{ parentType?: { name?: string } }>();
+    return info?.parentType?.name === "Mutation";
+  }
+  return context.getType() === "http";
 }
 
 /** The request user only counts when it is a player row with a login. */

@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -289,4 +290,18 @@ describe("EnrollmentResolver.createEnrollment", () => {
       (subEvent as unknown as { _addEventEntry: jest.Mock })._addEventEntry
     ).toHaveBeenCalled();
   });
+});
+
+describe("EnrollmentResolver logged-in mutations (BAD-474)", () => {
+  it.each(["createEnrollment"] as const)(
+    "%s needs a login; the permission is checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(EnrollmentResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(EnrollmentResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
+    }
+  );
 });

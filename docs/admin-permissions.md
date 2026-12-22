@@ -46,32 +46,52 @@ FROM security."Claims"
 ORDER BY type, name;
 ```
 
-Known claim names as of 2026-12-09 (unused claims were removed in BAD-393, the club-scoped `add:player` in BAD-370):
+The claim catalog, as of 2026-12-22. Code uses the `Permission` constants from [`permissions.ts`](../packages/utils/src/lib/permissions.ts) (re-exported from `@badman/backend-authorization`), never a string; a migration that adds or removes a claim updates that file, and `permissions.integration.spec.ts` compares it with the database. Club and team claims reach a player through a club role as `<clubId>_<name>`, competition claims through a competition role as `<eventId>_<name>`.
 
-| Name                              | Type   | Purpose                                                 |
-| --------------------------------- | ------ | ------------------------------------------------------- |
-| `add:faq`                         | global | Add FAQ entries                                         |
-| `add:club`                        | global | Add a new club                                          |
-| `add:player`                      | global | Create a player by hand (`createPlayer`)                |
-| `change:enrollment`               | global | Open/close enrollment settings; enroll after the deadline (BAD-399) |
-| `change:job`                      | global | Run/edit cron jobs, inspect queues                      |
-| `change:transfer`                 | global | Accept/reject player transfers                          |
-| `edit:claims`                     | global | Assign claims to players (full admin in practice)       |
-| `edit:competition`                | global | Edit competitions; enroll after the deadline (BAD-399)  |
-| `edit:faq`                        | global | Edit FAQ content                                        |
-| `edit:ranking`                    | global | Edit ranking systems and players' rankings              |
-| `edit:system-settings`            | global | Edit system settings                                    |
-| `export-exceptions:competition`   | global | Export competition exceptions                           |
-| `export-locations:competition`    | global | Export competition locations                            |
-| `export-teams:competition`        | global | Export competition teams                                |
-| `re-sync:points`                  | global | Re-sync ranking points                                  |
-| `sync:competition`                | global | Sync competition data                                   |
-| `sync:tournament`                 | global | Sync tournament data                                    |
-| `view-any:enrollment-competition` | global | View any club's enrollment (frontend only, see BAD-396) |
-| `edit:club`                       | club   | Edit own club                                           |
-| `edit-any:club`                   | club   | Edit any club                                           |
-| `edit:location`                   | club   | Edit locations in own club                              |
-| `view:enrollment-competition`     | club   | View own club's enrollment (frontend only, see BAD-396) |
+| Name | Type | Constant | Purpose |
+| --- | --- | --- | --- |
+| `add:club` | global | `Permission.AddClub` | Add a new club |
+| `add:competition` | global | `Permission.AddCompetition` | Create or copy a competition |
+| `add:event` | global | `Permission.AddEvent` | Add sub-events to a ranking group |
+| `add:faq` | global | `Permission.AddFaq` | Add FAQ entries |
+| `add:player` | global | `Permission.AddPlayer` | Create a player by hand (`createPlayer`) |
+| `change-any:encounter` | global | `Permission.ChangeAnyEncounter` | Change any encounter (dates, results, captains); edit the moving-encounters setting |
+| `change-base:team` | global | `Permission.ChangeBaseTeam` | Change a team's base players |
+| `change:enrollment` | global | `Permission.ChangeEnrollment` | Open/close enrollment settings; enroll after the deadline (BAD-399) |
+| `change:job` | global | `Permission.ChangeJob` | Run/edit cron jobs, inspect queues, queue jobs |
+| `change:transfer` | global | `Permission.ChangeTransfer` | Accept/reject player transfers; confirm memberships |
+| `delete-any:tournament` | global | `Permission.DeleteAnyTournament` | Delete a tournament |
+| `delete:competition` | global | `Permission.DeleteCompetition` | Delete a competition |
+| `delete:player` | global | `Permission.DeletePlayer` | Delete a player |
+| `details-any:player` | global | `Permission.DetailsAnyPlayer` | See every player's contact details and birth date |
+| `details-any:team` | global | `Permission.DetailsAnyTeam` | See every team's phone and email |
+| `edit-any:club` | global | `Permission.EditAnyClub` | Edit any club, its teams, locations, memberships and roles |
+| `edit-any:player` | global | `Permission.EditAnyPlayer` | Edit any player; see login ids; decide profile claims |
+| `edit-any:tournament` | global | `Permission.EditAnyTournament` | Edit any tournament |
+| `edit:claims` | global | `Permission.EditClaims` | Assign claims to players and roles (full admin in practice) |
+| `edit:competition` | global | `Permission.EditCompetition` | Edit competitions; enroll after the deadline (BAD-399) |
+| `edit:faq` | global | `Permission.EditFaq` | Edit FAQ content |
+| `edit:ranking` | global | `Permission.EditRanking` | Edit ranking systems and players' rankings |
+| `edit:system-settings` | global | `Permission.EditSystemSettings` | Edit system settings |
+| `export-exceptions:competition` | global | `Permission.ExportExceptionsCompetition` | Export competition exceptions |
+| `export-locations:competition` | global | `Permission.ExportLocationsCompetition` | Export competition locations |
+| `export-teams:competition` | global | `Permission.ExportTeamsCompetition` | Export competition teams |
+| `remove:club` | global | `Permission.RemoveClub` | Delete a club |
+| `remove:event` | global | `Permission.RemoveEvent` | Remove sub-events from a ranking group |
+| `re-sync:points` | global | `Permission.ResyncPoints` | Re-sync ranking points |
+| `sync:competition` | global | `Permission.SyncCompetition` | Sync competition data |
+| `sync:tournament` | global | `Permission.SyncTournament` | Sync tournament data |
+| `view-any:enrollment-competition` | global | `Permission.ViewAnyEnrollmentCompetition` | View any club's enrollment (frontend only, see BAD-396) |
+| `details:player` | club | `Permission.DetailsPlayer` | Club claim, not checked yet (no rule says which club sees which player) |
+| `details:team` | club | `Permission.DetailsTeam` | See the club's teams' phone and email |
+| `edit:club` | club | `Permission.EditClub` | Edit the club, its teams and memberships; decide profile claims of its members |
+| `edit:location` | club | `Permission.EditLocation` | Edit the club's locations and their availability |
+| `edit:role` | club | `Permission.EditRole` | Manage the club's roles |
+| `view:enrollment-competition` | club | `Permission.ViewEnrollmentCompetition` | View own club's enrollment (frontend only, see BAD-396) |
+| `change:encounter` | team | `Permission.ChangeEncounter` | Move the club's encounters (encounter changes) |
+| `edit:team` | team | `Permission.EditTeam` | Edit the club's teams' players and line-ups |
+| `enter:results` | team | `Permission.EnterResults` | Enter results of the club's encounters |
+| `view:enrollment-competition` | competition | `Permission.ViewEnrollmentCompetitionForEvent` | View a competition's enrollments (competition role) |
 
 After the enrollment deadline only Badminton Vlaanderen can still create teams and enrollments: `change:enrollment`, `edit:competition` or `edit-any:club`. See [enrollment-rules.md](enrollment-rules.md).
 
@@ -300,31 +320,13 @@ Some resolvers: `if (!user || !(await user.hasAnyPermission(...)))`. Others assu
 
 Priority order — each item is independent and can be done in isolation.
 
-#### 1. Centralize claim name constants (Low effort, High value)
+#### 1. Centralize claim name constants
 
-Create `libs/backend/authorization/src/permissions.ts` (or `libs/backend/database/src/models/security/permissions.ts`) with a plain const object:
+Done in BAD-474: the `Permission` catalog in [`permissions.ts`](../packages/utils/src/lib/permissions.ts). Policies (`globalClaim`, `clubClaim`, `teamClaim`) and `holds()` only take its constants.
 
-```typescript
-export const Permission = {
-  EDIT_CLAIMS: "edit:claims",
-  CHANGE_ENROLLMENT: "change:enrollment",
-  EDIT_ANY_CLUB: "edit-any:club",
-  // ...
-} as const;
+#### 2. Wire up or delete `canExecute`
 
-export type PermissionKey = (typeof Permission)[keyof typeof Permission];
-```
-
-All resolvers import from here. Typos become compile errors.
-
-#### 2. Wire up or delete `canExecute` (Low effort)
-
-`libs/backend/graphql/src/utils/can-exexcute.ts` already exists. Either:
-
-- Adopt it in all resolvers (replace ~30 inline checks), or
-- Delete it (it's dead code creating confusion).
-
-If adopted, it becomes the single place to add future cross-cutting concerns (logging, rate limiting, audit trail).
+Done in BAD-474: deleted. Every mutation and REST route declares its permission with a marker (`@Authorize`, `@LoggedIn`, `@Public`); decisions inside a resolver use `holds()`.
 
 #### 3. Fix `null_edit:club` — skip global roles in prefix (Low effort)
 
