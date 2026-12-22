@@ -2495,8 +2495,8 @@
           },
           "messages": {
             "saved": "Temporary team captain saved",
-            "error": "The temporary captain could not be saved.",
-            "started": "The encounter has started: only the game leader can change the temporary captain now."
+            "error": "The temporary team captain could not be saved.",
+            "started": "The encounter has started: only the game leader can change the temporary team captain now."
           }
         }
       },

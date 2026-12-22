@@ -2214,8 +2214,8 @@
           },
           "messages": {
             "saved": "Tijdelijke ploegkapitein opgeslagen",
-            "error": "De tijdelijke kapitein kon niet worden opgeslagen.",
-            "started": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de tijdelijke kapitein nu nog wijzigen."
+            "error": "De tijdelijke ploegkapitein kon niet worden opgeslagen.",
+            "started": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de tijdelijke ploegkapitein nu nog wijzigen."
           }
         }
       },

@@ -2361,7 +2361,7 @@
         "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
         "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
         "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération.",
-        "playersNotSavedStarted": "Les joueurs n'ont pas été modifiés : la rencontre a commencé, seul le juge-arbitre peut encore modifier la composition de {team}."
+        "playersNotSavedStarted": "Les joueurs n'ont pas été modifiés : la rencontre a commencé, seul le chef de jeu peut encore modifier la composition de {team}."
       },
       "messages": {
         "lineupNotVisible": "Composition pas encore visible"
@@ -2451,15 +2451,15 @@
     "teamFormation": {
       "messages": {
         "notSaved": "La composition n'a pas pu être enregistrée.",
-        "notSavedStarted": "La rencontre a commencé : seul le juge-arbitre peut encore modifier la composition."
+        "notSavedStarted": "La rencontre a commencé : seul le chef de jeu peut encore modifier la composition."
       }
     },
     "encounter": {
       "tempTeamCaptain": {
         "dialog": {
           "messages": {
-            "error": "Le capitaine temporaire n'a pas pu être enregistré.",
-            "started": "La rencontre a commencé : seul le juge-arbitre peut encore modifier le capitaine temporaire."
+            "error": "Le capitaine d'équipe temporaire n'a pas pu être enregistré.",
+            "started": "La rencontre a commencé : seul le chef de jeu peut encore modifier le capitaine d'équipe temporaire."
           }
         }
       }
