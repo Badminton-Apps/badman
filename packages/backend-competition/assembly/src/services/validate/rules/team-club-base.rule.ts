@@ -1,6 +1,7 @@
 import { Player } from "@badman/backend-database";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../../models";
 import { Rule } from "./_rule.base";
+import { lineUpPlayers } from "./line-up-players";
 
 export type TeamClubBaseRuleParams = {
   player: Partial<Player>;
@@ -25,34 +26,9 @@ export const bindsBasePlayers = (
 export class TeamClubBaseRule extends Rule {
   static override readonly description = "all.rules.team-assembly.team-club-base";
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
-    const {
-      otherMeta,
-      single1,
-      single2,
-      single3,
-      single4,
-      double1,
-      double2,
-      double3,
-      double4,
-      subtitudes,
-    } = assembly;
+    const { otherMeta, subtitudes } = assembly;
 
-    const playersError = [
-      ...new Set(
-        [
-          single1,
-          single2,
-          single3,
-          single4,
-
-          ...(double1 ?? []),
-          ...(double2 ?? []),
-          ...(double3 ?? []),
-          ...(double4 ?? []),
-        ].filter((p) => p != undefined)
-      ),
-    ] as Player[];
+    const playersError = [...new Set(lineUpPlayers(assembly, { substitutes: false }))];
 
     const playersWarn = [...new Set([...(subtitudes ?? [])].filter((p) => p != undefined))];
 

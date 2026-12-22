@@ -299,6 +299,9 @@
         "team-to-strong": "Team index titulars equals <strong>{teamIndex}</strong> cannot be lower then allowed in the division <strong>{minIndex}</strong>",
         "team-to-strong-base": "Team index of the line-up is <strong>{teamIndex}</strong> and may not be lower than the team's base index <strong>{baseIndex}</strong>. The base index is stronger than the division limit (<strong>{divisionMinIndex}</strong>), so it is the limit.",
         "title": "Errors",
+        "substitutes-gender-max": "A mixed team may have at most <strong>{max}</strong> substitutes of gender {gender}, the line-up has <strong>{count}</strong>",
+        "substitutes-max": "At most <strong>{max}</strong> substitutes are allowed, the line-up has <strong>{count}</strong>",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is already lined up for {team.name} in {encounter.home.name} - {encounter.away.name} at {encounter.time}",
         "to-much": "Player may play a maximum of 2 (mixed) doubles and 1 single."
       },
       "info": "Remarks concerning the team assembly",
@@ -325,7 +328,10 @@
         "player-club": "<strong>{player.fullName}</strong> is not a member of {club.name} on the day of the encounter (club: {activeClub.name})",
         "player-club-none": "<strong>{player.fullName}</strong> has no club on the day of the encounter",
         "same-pairs": "The same pairs of both teams meet in <strong>{game1}</strong> and <strong>{game2}</strong>. The referee swaps the visitors' pairs at the start time.",
-        "subtitute-team-index": "s"
+        "subtitute-team-index": "s",
+        "incomplete": "The line-up is incomplete: <strong>{missing}</strong> match(es) not fully filled in. The team loses the lowest matches.",
+        "substitute-too-strong": "<strong>{player.fullName}</strong> is stronger than every titular and can never come in as a substitute",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is also lined up for {team.name} in {encounter.home.name} - {encounter.away.name} at {encounter.time}"
       }
     },
     "team-enrollment": {

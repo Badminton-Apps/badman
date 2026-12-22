@@ -306,6 +306,9 @@ export type I18nTranslations = {
                     "team-to-strong": string;
                     "team-to-strong-base": string;
                     "title": string;
+                    "substitutes-gender-max": string;
+                    "substitutes-max": string;
+                    "player-other-line-up": string;
                     "to-much": string;
                 };
                 "info": string;
@@ -333,6 +336,9 @@ export type I18nTranslations = {
                     "player-club-none": string;
                     "same-pairs": string;
                     "subtitute-team-index": string;
+                    "incomplete": string;
+                    "substitute-too-strong": string;
+                    "player-other-line-up": string;
                 };
             };
             "team-enrollment": {

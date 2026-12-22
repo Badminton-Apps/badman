@@ -18,8 +18,12 @@ For each line-up check Badminton Vlaanderen chose to block saving or to report t
 | h | Player in too many games (art. 52§6, 52§8) | `PlayerMaxGamesRule` | Yes |
 | i | Player of the wrong gender (art. 50§2) | `PlayerGenderRule` | Yes |
 | | Two matches between the same pairs (art. 75§5) | `SamePairsRule` | No: the referee swaps the pairs |
+| j | Every match has its players (S4-V7) | `TeamCompleteRule` | No: only warns. Each missing titular counts 24 points in the titular index, 36 in mixed |
+| k | At most 4 substitutes, of the team's gender; in a mixed team at most 2 men and 2 women (S4-V8) | `TeamSubstitutesRule` | Yes |
+| | A substitute stronger than every titular they could replace (S4-V8) | `PlayerSubstituteLevelRule` | No: only warns |
+| l | A player on two line-ups of the club on one day (art. 53§5): an error with less than 2h30 between the start times, a warning from 2h30 (S4-V8) | `PlayerOtherLineUpRule` (errors) | Yes, but it reports only until Badminton Vlaanderen chooses otherwise (S4-V27) |
 
-An incomplete line-up (j), the number and gender of the substitutes (k) and a player on two line-ups of one day (l) are BAD-454. An incomplete line-up and the two-line-ups check never block (S4-V7, S4-V27).
+`SamePairsRule` and `PlayerOtherLineUpRule` read other saved line-ups: the opponent's, and the club's other line-ups that day. Their findings name players on those line-ups, so they only run when the caller is on the team's own side under the [line-up visibility rule](lineup-visibility-rules.md). For other callers, and for the PDF, they find nothing.
 
 ## How it works
 

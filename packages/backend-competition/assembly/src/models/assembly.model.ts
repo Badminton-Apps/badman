@@ -149,4 +149,26 @@ export class AssemblyValidationData {
    * to 4 as player ids; undefined while the opponent saved none (BAD-461).
    */
   opponentDoubles?: (string[] | undefined)[];
+
+  /**
+   * The saved line-ups of the club's teams for other encounters on the same
+   * day in Brussels as this encounter, also the club's other team in this
+   * encounter (BAD-454). Empty for an encounter without a date.
+   */
+  otherLineUps?: OtherLineUp[];
+}
+
+/** Another saved line-up of the club on the same day (BAD-454). */
+export interface OtherLineUp {
+  encounterId: string;
+  /** The planned start of the other encounter. */
+  date: Date;
+  /** The start time in Brussels, `HH:mm`. */
+  time: string;
+  home?: { id: string; name?: string };
+  away?: { id: string; name?: string };
+  /** The club's team the line-up belongs to. */
+  team: { id: string; name?: string };
+  /** Titulars and substitutes on that line-up. */
+  playerIds: string[];
 }

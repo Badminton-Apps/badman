@@ -106,3 +106,22 @@ describe("getBestPlayers — selection only", () => {
     expect(best.map((p) => p?.id).sort()).toEqual(["f2", "f3", "m2", "m3"]);
   });
 });
+
+/**
+ * An incomplete line-up (C320 art. 52§1-§2, 56). The regulation does not say
+ * how the titular index is counted then; Badminton Vlaanderen (BAD-454, S4-V7)
+ * counts the maximum for a missing player: 24 in a men's or women's team (12
+ * single + 12 double), 36 in a mixed team (12 single + 12 double + 12 mixed).
+ */
+describe("getBestPlayersFromTeam — incomplete line-up (BAD-454)", () => {
+  test("a men's team with 3 titulars counts 24 for the 4th: 14 + 15 + 16 + 24 = 69", () => {
+    const titulars = [m(7, 7), m(7, 8), m(8, 8)];
+    expect(getBestPlayersFromTeam(SubEventTypeEnum.M, titulars).index).toBe(69);
+  });
+
+  test("a mixed team with 1 man and 2 women counts 36 for the missing man", () => {
+    const titulars = [m(5, 5, 5), f(6, 6, 6), f(7, 7, 7)];
+    // 15 + 18 + 21 + 36
+    expect(getBestPlayersFromTeam(SubEventTypeEnum.MX, titulars).index).toBe(90);
+  });
+});

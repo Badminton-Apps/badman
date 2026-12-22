@@ -17,6 +17,8 @@ import {
 } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
 import {
+  BRUSSELS_TIME_ZONE,
+  brusselsDayRange,
   competitionLevels,
   DisciplineLevels,
   getBestPlayers,
@@ -26,23 +28,47 @@ import {
   LevelType,
   savedLineUpOrderRankingDate,
   SubEventTypeEnum,
+  toCalendarDate,
 } from "@badman/utils";
 import { Logger, OnModuleDestroy } from "@nestjs/common";
+import moment from "moment-timezone";
+import { Op } from "sequelize";
 import { attachRankingPlaces } from "../ranking-places";
-import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../models";
+import {
+  AssemblyOutput,
+  AssemblyValidationData,
+  AssemblyValidationError,
+  OtherLineUp,
+} from "../../models";
 import {
   bindsBasePlayers,
+  lineUpPlayers,
   PlayerClubRule,
   PlayerCompStatusRule,
   PlayerGenderRule,
   PlayerMaxGamesRule,
   PlayerMinLevelRule,
   PlayerOrderRule,
+  PlayerOtherLineUpRule,
+  PlayerSubstituteLevelRule,
   SamePairsRule,
   TeamBaseIndexRule,
   TeamClubBaseRule,
+  TeamCompleteRule,
   TeamSubeventIndexRule,
+  TeamSubstitutesRule,
 } from "./rules";
+
+export interface ValidateOptions {
+  /**
+   * Whether the checks may read other saved line-ups: the opponent's for pairs that would meet
+   * twice (BAD-461) and the club's other line-ups that day (BAD-454). Their messages name players
+   * on those line-ups, so only set it for a caller who may see the team's own line-up under the
+   * line-up visibility rule (docs/lineup-visibility-rules.md). Off by default: the two checks then
+   * find nothing.
+   */
+  readOtherLineUps?: boolean;
+}
 
 export class AssemblyValidationService
   extends ValidationService<AssemblyValidationData, AssemblyValidationError<unknown>>
@@ -96,6 +122,10 @@ export class AssemblyValidationService
     await this.registerRule(PlayerGenderRule);
     await this.registerRule(PlayerClubRule);
     await this.registerRule(SamePairsRule);
+    await this.registerRule(TeamCompleteRule);
+    await this.registerRule(TeamSubstitutesRule);
+    await this.registerRule(PlayerSubstituteLevelRule);
+    await this.registerRule(PlayerOtherLineUpRule);
 
     this._logger.log("Rules initialized");
   }
@@ -374,6 +404,9 @@ export class AssemblyValidationService
     double4?: string[];
 
     subtitudes?: string[];
+
+    /** See {@link ValidateOptions.readOtherLineUps}. Part of the data cache key. */
+    readOtherLineUps?: boolean;
   }): Promise<AssemblyValidationData> {
     const idPlayers = (
       [
@@ -512,8 +545,8 @@ export class AssemblyValidationService
           ? encounter?.homeTeamId
           : undefined;
 
-    const [players, subs, orderPlaces, club, clubMemberships, opponentAssembly] = await Promise.all(
-      [
+    const [players, subs, orderPlaces, club, clubMemberships, opponentAssembly, otherLineUps] =
+      await Promise.all([
         idPlayers.length > 0
           ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
           : Promise.resolve([]),
@@ -538,7 +571,7 @@ export class AssemblyValidationService
               order: [["start", "DESC"]],
             })
           : Promise.resolve([] as ClubPlayerMembership[]),
-        encounter && opponentTeamId
+        args.readOtherLineUps && encounter && opponentTeamId
           ? Assembly.findOne({
               where: { encounterId: encounter.id, teamId: opponentTeamId },
               attributes: ["id", "assembly"],
@@ -546,8 +579,11 @@ export class AssemblyValidationService
               order: [["updatedAt", "DESC"]],
             })
           : null,
-      ]
-    );
+        // The club's line-ups on the same day, for players on two (BAD-454)
+        args.readOtherLineUps && encounter?.date && lineUpIds.length > 0
+          ? this.fetchOtherLineUps(encounter, team)
+          : Promise.resolve([] as OtherLineUp[]),
+      ]);
     const opponentLineUp = opponentAssembly?.assembly;
     const membershipsByPlayer = new Map<string, ClubPlayerMembership[]>();
     for (const m of clubMemberships) {
@@ -601,6 +637,7 @@ export class AssemblyValidationService
             opponentLineUp.double4,
           ]
         : undefined,
+      otherLineUps,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),
       single3: players.find((p) => p.id === args.single3),
@@ -627,6 +664,80 @@ export class AssemblyValidationService
       ) as [Player, Player],
       subtitudes: subs,
     };
+  }
+
+  /**
+   * The saved line-ups of the club's teams for the encounters on the same day
+   * in Brussels as `encounter`, except the team's own line-up for it
+   * (BAD-454). A player only plays competition for one club in a season, so
+   * the club's teams are where a second line-up can be. Three queries, only
+   * for an encounter with a date and a line-up with players.
+   */
+  private async fetchOtherLineUps(
+    encounter: EncounterCompetition,
+    team: Team
+  ): Promise<OtherLineUp[]> {
+    if (!encounter.date || !team.clubId) {
+      return [];
+    }
+    const day = toCalendarDate(new Date(encounter.date));
+    const { start, endExclusive } = brusselsDayRange({ from: day, to: day });
+
+    const clubTeams = await Team.findAll({
+      attributes: ["id", "name"],
+      where: { clubId: team.clubId, season: team.season },
+    });
+    const clubTeamIds = clubTeams.map((t) => t.id);
+    if (clubTeamIds.length === 0) {
+      return [];
+    }
+
+    const encounters = await EncounterCompetition.findAll({
+      attributes: ["id", "date", "homeTeamId", "awayTeamId"],
+      where: {
+        date: { [Op.gte]: start, [Op.lt]: endExclusive },
+        [Op.or]: [{ homeTeamId: clubTeamIds }, { awayTeamId: clubTeamIds }],
+      },
+      include: [
+        { model: Team, as: "home", attributes: ["id", "name"] },
+        { model: Team, as: "away", attributes: ["id", "name"] },
+      ],
+    });
+    if (encounters.length === 0) {
+      return [];
+    }
+
+    const assemblies = await Assembly.findAll({
+      attributes: ["id", "encounterId", "teamId", "assembly", "updatedAt"],
+      where: { encounterId: encounters.map((e) => e.id), teamId: clubTeamIds },
+      // Older encounters can have several rows per team: the newest wins.
+      order: [["updatedAt", "DESC"]],
+    });
+
+    const seen = new Set<string>();
+    const lineUps: OtherLineUp[] = [];
+    for (const row of assemblies) {
+      const key = `${row.encounterId}|${row.teamId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (row.encounterId === encounter.id && row.teamId === team.id) continue;
+
+      const other = encounters.find((e) => e.id === row.encounterId);
+      const clubTeam = clubTeams.find((t) => t.id === row.teamId);
+      if (!other?.date || !clubTeam) continue;
+
+      const date = new Date(other.date);
+      lineUps.push({
+        encounterId: other.id,
+        date,
+        time: moment(date).tz(BRUSSELS_TIME_ZONE).format("HH:mm"),
+        home: other.home ? { id: other.home.id, name: other.home.name } : undefined,
+        away: other.away ? { id: other.away.id, name: other.away.name } : undefined,
+        team: { id: clubTeam.id, name: clubTeam.name },
+        playerIds: lineUpPlayers(row.assembly),
+      });
+    }
+    return lineUps;
   }
 
   private async getDrawAndSubEvent(
@@ -749,12 +860,14 @@ export class AssemblyValidationService
       playerId?: string;
       teamId?: string;
       clubId?: string;
-    }
+    },
+    options: ValidateOptions = {}
   ) {
-    const data = await super.validate(args, {
-      ...runFor,
-      teamId: args.teamId,
-    });
+    // In the arguments, so a check with other line-ups is cached apart from one without.
+    const data = await super.validate(
+      { ...args, readOtherLineUps: options.readOtherLineUps === true },
+      { ...runFor, teamId: args.teamId }
+    );
 
     // Log cache memory usage after each validation
     this.logCacheMemoryUsage();

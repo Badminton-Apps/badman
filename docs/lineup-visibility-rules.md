@@ -33,5 +33,7 @@ Queries never fail because of this rule; the hidden part comes back empty.
 | `Player.games` | Games without a result are left out, except for the player themself |
 | `games` with a filter on players | Games without a result are left out |
 | `encounterCompetitions` with a filter on game players | The filter matches played games only, for every caller |
+| `validateAssembly`, and the blocking check in `createAssembly` | The checks that read other saved line-ups (pairs that meet the opponent twice, players on another line-up of the club that day) only run for a caller on the team's own side (`getOwnSideAccess`): its team, the team admins of its club and global admins, before and after the start. The opposing team and the game leader do not count here, and the encounter must be the team's. Other callers get the other checks |
+| `pdf/assembly/team` | Without those two checks |
 
 A new read path that returns the players of a game, or filters on them, must go through the same file.
