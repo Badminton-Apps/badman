@@ -291,6 +291,9 @@
         "team-to-strong": "L'indice de décalage des titulaires est <strong>{teamIndex}</strong> et ne peut pas tomber en dessous de la limite de la fourchette <strong>{minIndex}</strong> ",
         "team-to-strong-base": "L'indice d'équipe des titulaires est <strong>{teamIndex}</strong> et ne peut pas descendre en dessous de l'indice de base de l'équipe <strong>{baseIndex}</strong>. Celui-ci est plus fort que la limite de la division (<strong>{divisionMinIndex}</strong>) et constitue donc la limite.",
         "title": "Erreurs",
+        "substitutes-gender-max": "Une équipe mixte peut avoir au maximum <strong>{max}</strong> remplaçants du genre {gender}, la composition en compte <strong>{count}</strong>",
+        "substitutes-max": "Au maximum <strong>{max}</strong> remplaçants sont autorisés, la composition en compte <strong>{count}</strong>",
+        "player-other-line-up": "<strong>{player.fullName}</strong> est déjà aligné(e) pour {team.name} dans {encounter.home.name} - {encounter.away.name} à {encounter.time}",
         "to-much": "Le joueur peut jouer un maximum de 2 doubles (mixtes) et 1 simple."
       },
       "info": "Notes sur la composition",
@@ -317,7 +320,10 @@
         "player-club": "<strong>{player.fullName}</strong> n'est pas membre de {club.name} le jour de la rencontre (club : {activeClub.name})",
         "player-club-none": "<strong>{player.fullName}</strong> n'a aucun club le jour de la rencontre",
         "same-pairs": "Les mêmes paires des deux équipes se rencontrent dans <strong>{game1}</strong> et <strong>{game2}</strong>. Le juge-arbitre inverse les paires des visiteurs à l'heure de début.",
-        "subtitute-team-index": "s"
+        "subtitute-team-index": "s",
+        "incomplete": "La composition est incomplète : <strong>{missing}</strong> matchs n'ont pas de joueurs. L'équipe perd les matchs les plus faibles.",
+        "substitute-too-strong": "<strong>{player.fullName}</strong> est plus fort que chaque titulaire et ne peut jamais entrer comme remplaçant",
+        "player-other-line-up": "<strong>{player.fullName}</strong> est aussi aligné(e) pour {team.name} dans {encounter.home.name} - {encounter.away.name} à {encounter.time}"
       }
     },
     "team-enrollment": {

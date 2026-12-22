@@ -291,6 +291,9 @@
         "team-to-strong": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de grens van de afdeling <strong>{minIndex}</strong> komen.",
         "team-to-strong-base": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de basisindex van de ploeg <strong>{baseIndex}</strong> komen. Die is sterker dan de grens van de afdeling (<strong>{divisionMinIndex}</strong>) en geldt daarom als grens.",
         "title": "Fouten",
+        "substitutes-gender-max": "Een gemengde ploeg mag maximaal <strong>{max}</strong> invallers van geslacht {gender} hebben, de opstelling heeft er <strong>{count}</strong>",
+        "substitutes-max": "Er zijn maximaal <strong>{max}</strong> invallers toegestaan, de opstelling heeft er <strong>{count}</strong>",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is al opgesteld voor {team.name} in {encounter.home.name} - {encounter.away.name} om {encounter.time}",
         "to-much": "Speler mag maximaal 2 (gemengd) dubbels en 1 enkel spelen."
       },
       "info": "Opmerkingen bij opstelling",
@@ -317,7 +320,10 @@
         "player-club": "<strong>{player.fullName}</strong> is op de dag van de ontmoeting geen lid van {club.name} (club: {activeClub.name})",
         "player-club-none": "<strong>{player.fullName}</strong> heeft op de dag van de ontmoeting geen club",
         "same-pairs": "Dezelfde paren van beide ploegen spelen tegen elkaar in <strong>{game1}</strong> en <strong>{game2}</strong>. De wedstrijdleider wisselt de paren van de bezoekers om bij het startuur.",
-        "subtitute-team-index": "s"
+        "subtitute-team-index": "s",
+        "incomplete": "De opstelling is onvolledig: <strong>{missing}</strong> wedstrijden hebben geen spelers. De ploeg verliest de laagste wedstrijden.",
+        "substitute-too-strong": "<strong>{player.fullName}</strong> is sterker dan elke titularis en kan nooit invallen",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is ook opgesteld voor {team.name} in {encounter.home.name} - {encounter.away.name} om {encounter.time}"
       }
     },
     "team-enrollment": {
