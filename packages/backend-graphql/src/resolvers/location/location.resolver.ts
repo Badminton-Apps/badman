@@ -1,12 +1,5 @@
-import {
-  Authorize,
-  clubClaim,
-  globalClaim,
-  loadOnce,
-  PolicyContext,
-  User,
-  Permission,
-} from "@badman/backend-authorization";
+import { clubOfLocation, clubOfLocationId, clubOfNewLocation } from "./location.policies";
+import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
 import {
   Availability,
   Club,
@@ -15,7 +8,7 @@ import {
   LocationUpdateInput,
   Player,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -31,7 +24,7 @@ import {
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
-import { IsUUID, LoggingAction } from "@badman/utils";
+import { LoggingAction } from "@badman/utils";
 import { AuditService } from "@badman/backend-database";
 
 @ObjectType()
@@ -84,6 +77,10 @@ export class LocationResolver {
     return location.getClub();
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfNewLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Location)
   async createLocation(
     @Args("data") newLocationData: LocationNewInput,
@@ -106,10 +103,6 @@ export class LocationResolver {
 
       if (!dbClub) {
         throw new NotFoundException(`${Club.name}: ${newLocationData.clubId}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbClub.id}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to add a location`);
       }
 
       const dbLocation = await Location.create(
@@ -179,6 +172,10 @@ export class LocationResolver {
     }
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfLocationId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async removeLocation(
     @Args("id", { type: () => ID }) id: string,
@@ -190,10 +187,6 @@ export class LocationResolver {
 
       if (!dbLocation) {
         throw new NotFoundException(`${Location.name}: ${id}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete a location`);
       }
 
       await dbLocation.destroy({ transaction });
@@ -215,15 +208,4 @@ export class LocationResolver {
       throw e;
     }
   }
-}
-
-/** The stored club of the location in `args.data.id` (BAD-469). */
-async function clubOfLocation(args: { data?: { id?: string } }, context: PolicyContext<unknown>) {
-  const id = args.data?.id;
-  if (!id || !IsUUID(id)) return undefined;
-  const location = await loadOnce(context, `Location:${id}`, async () => {
-    const found = await Location.findByPk(id, { attributes: ["id", "clubId"] });
-    return found ? { clubId: found.clubId } : null;
-  });
-  return location?.clubId;
 }

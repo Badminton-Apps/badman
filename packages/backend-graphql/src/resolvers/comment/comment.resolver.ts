@@ -1,4 +1,11 @@
-import { Authorize, selfPlayer, User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  forClub,
+  holds,
+  Permission,
+  selfPlayer,
+  User,
+} from "@badman/backend-authorization";
 import {
   Comment,
   CommentNewInput,
@@ -173,7 +180,11 @@ export class CommentResolver {
 
     // Scope the permission to the side being commented on: comment.clubId comes from the client.
     if (
-      !(await user.hasAnyPermission([`${comment.clubId}_change:encounter`, "change-any:encounter"]))
+      !(await holds(
+        user,
+        forClub(comment.clubId, Permission.ChangeEncounter),
+        Permission.ChangeAnyEncounter
+      ))
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this comment`);
     }
@@ -204,10 +215,11 @@ export class CommentResolver {
 
     if (
       !(
-        (await user.hasAnyPermission([
-          `${comment.clubId}_change:encounter`,
-          "change-any:encounter",
-        ])) || encounter?.gameLeaderId === comment.playerId
+        (await holds(
+          user,
+          forClub(comment.clubId, Permission.ChangeEncounter),
+          Permission.ChangeAnyEncounter
+        )) || encounter?.gameLeaderId === comment.playerId
       )
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this comment`);

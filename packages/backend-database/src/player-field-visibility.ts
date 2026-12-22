@@ -1,3 +1,4 @@
+import { GlobalPermission, globalPermission, Permission } from "@badman/utils";
 import { FieldMiddleware, MiddlewareContext, NextFn } from "@nestjs/graphql";
 
 /**
@@ -24,11 +25,11 @@ const isLinkedPlayer = (
 const canSee = async (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined,
-  permissions: string[]
+  permission: GlobalPermission
 ): Promise<boolean> => {
   if (!playerId || !isLinkedPlayer(viewer)) return false;
   if (viewer.id === playerId) return true;
-  return viewer.hasAnyPermission(permissions);
+  return viewer.hasAnyPermission([globalPermission(permission)]);
 };
 
 /**
@@ -39,19 +40,19 @@ const canSee = async (
 export const canSeePlayerDetails = (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined
-) => canSee(viewer, playerId, ["details-any:player"]);
+) => canSee(viewer, playerId, Permission.DetailsAnyPlayer);
 
 /** Rights, roles and personal settings: the player, or whoever manages rights. */
 export const canSeePlayerAccount = (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined
-) => canSee(viewer, playerId, ["edit:claims"]);
+) => canSee(viewer, playerId, Permission.EditClaims);
 
 /** The login id: the player, or whoever may edit the player. */
 export const canSeePlayerSub = (
   viewer: PlayerFieldViewer | null | undefined,
   playerId: string | null | undefined
-) => canSee(viewer, playerId, ["edit-any:player"]);
+) => canSee(viewer, playerId, Permission.EditAnyPlayer);
 
 const viewerOf = (ctx: MiddlewareContext): PlayerFieldViewer | undefined => ctx.context?.req?.user;
 

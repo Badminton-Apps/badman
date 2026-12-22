@@ -154,3 +154,28 @@ describe("LocationResolver.updateLocation (BAD-469)", () => {
     );
   });
 });
+
+describe("LocationResolver authorization (declared policies)", () => {
+  const LOCATION = "11111111-2222-4333-8444-555555555555";
+  const CLUB = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+
+  beforeEach(() => {
+    jest
+      .spyOn(Location, "findByPk")
+      .mockResolvedValue({ id: LOCATION, clubId: CLUB } as unknown as Location);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ["createLocation", { data: { clubId: CLUB } }],
+    ["removeLocation", { id: LOCATION }],
+  ] as const)("%s needs edit:location of the club, or edit-any:club", async (method, args) => {
+    const call = (user?: unknown) => authorizationOutcome(LocationResolver, method, { user, args });
+    await expect(call()).resolves.toBe("UNAUTHENTICATED");
+    await expect(call(testPlayer(["other-club_edit:location", "edit:location"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(call(testPlayer([`${CLUB}_edit:location`]))).resolves.toBe("allowed");
+    await expect(call(testPlayer(["edit-any:club"]))).resolves.toBe("allowed");
+  });
+});

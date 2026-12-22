@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Logger } from "@nestjs/common";
 import { AdminSetting, Player } from "@badman/backend-database";
@@ -379,5 +380,16 @@ describe("SubmitEnrollmentResolver.submitEnrollment", () => {
 
     await expect(resolver.submitEnrollment(user, makeInput())).rejects.toBe(gqlErr);
     expect(rollbackSpy).toHaveBeenCalled();
+  });
+});
+
+describe("SubmitEnrollmentResolver.submitEnrollment authorization (declared policy)", () => {
+  it("needs a login; the permission is checked inside", async () => {
+    await expect(
+      authorizationOutcome(SubmitEnrollmentResolver, "submitEnrollment", {})
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(SubmitEnrollmentResolver, "submitEnrollment", { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 });

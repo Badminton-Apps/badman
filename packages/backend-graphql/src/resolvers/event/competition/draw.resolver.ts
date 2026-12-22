@@ -12,7 +12,7 @@ import {
 } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { promotionFlags, sortStanding } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { SubEventCompetitionLoaderService } from "../../../loaders";
@@ -140,6 +140,7 @@ export class DrawCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => [DrawCompetition])
   async updateDrawCompetitions(
     @User() user: Player,
@@ -147,10 +148,6 @@ export class DrawCompetitionResolver {
     updateDrawCompetitionData: DrawCompetitionUpdateInput[]
   ): Promise<DrawCompetition[]> {
     // update all draw competitions in a transaction
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to update a competition`);
-    }
-
     const results = [];
     for (const data of updateDrawCompetitionData) {
       try {

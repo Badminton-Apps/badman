@@ -1,4 +1,4 @@
-import { loadOnce, Policy, PolicyContext } from "@badman/backend-authorization";
+import { forClub, holds, loadOnce, Permission, Policy, PolicyContext } from "@badman/backend-authorization";
 import { Comment, CommentNewInput, EncounterCompetition } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
 
@@ -20,18 +20,31 @@ export const commentAuthor: Policy<CommentArgs> = {
   async can({ user, args, loaded }) {
     if (!user) return false;
     const { linkType, linkId, clubId } = args.data ?? {};
-    const forClub = (permission: string) => (clubId ? [`${clubId}_${permission}`] : []);
-
     switch (linkType) {
       case "competition":
         return (
           !!clubId &&
-          user.hasAnyPermission([...forClub("edit:club"), "edit-any:club", "edit:competition"])
+          holds(
+            user,
+            forClub(clubId, Permission.EditClub),
+            Permission.EditAnyClub,
+            Permission.EditCompetition
+          )
         );
       case "encounterChange":
-        return user.hasAnyPermission([...forClub("change:encounter"), "change-any:encounter"]);
+        return holds(
+          user,
+          forClub(clubId, Permission.ChangeEncounter),
+          Permission.ChangeAnyEncounter
+        );
       case "encounter": {
-        if (await user.hasAnyPermission([...forClub("change:encounter"), "change-any:encounter"])) {
+        if (
+          await holds(
+            user,
+            forClub(clubId, Permission.ChangeEncounter),
+            Permission.ChangeAnyEncounter
+          )
+        ) {
           return true;
         }
         if (!linkId) return false;

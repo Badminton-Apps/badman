@@ -27,7 +27,7 @@ import {
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
 import { EncounterChangeService } from "./encounter-change.service";
-import { awayClubOfEncounter, homeClubOfEncounter } from "./encounter-change.policies";
+import { awayClubOfEncounter, homeClubOfEncounter } from "./encounter.policies";
 
 @ObjectType()
 export class PagedEncounterChange {

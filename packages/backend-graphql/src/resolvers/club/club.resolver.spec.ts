@@ -400,21 +400,6 @@ describe("ClubsResolver", () => {
       );
     });
 
-    it("rejects unauthorized with PERMISSION_DENIED", async () => {
-      const user = userWithPermission(false);
-
-      try {
-        await resolver.addPlayerToClub(user, baseAddInput());
-        fail("expected throw");
-      } catch (err) {
-        const e = err as GraphQLError;
-        expect(e).toBeInstanceOf(GraphQLError);
-        expect(e.extensions["code"]).toBe("PERMISSION_DENIED");
-      }
-
-      expect(mockTransaction.commit).not.toHaveBeenCalled();
-    });
-
     it("throws CLUB_NOT_FOUND when club is missing (UUID not in DB)", async () => {
       const user = userWithPermission(true);
       const missingUUID = "00000000-0000-0000-0000-000000000000";
@@ -817,22 +802,6 @@ describe("ClubsResolver", () => {
       }
     });
 
-    it("rejects unauthorized with PERMISSION_DENIED", async () => {
-      const user = userWithPermission(false);
-      jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(fakeMembership());
-
-      try {
-        await resolver.removePlayerFromClub(user, "membership-uuid");
-        fail("expected throw");
-      } catch (err) {
-        const e = err as GraphQLError;
-        expect(e).toBeInstanceOf(GraphQLError);
-        expect(e.extensions["code"]).toBe("PERMISSION_DENIED");
-      }
-
-      expect(mockTransaction.commit).not.toHaveBeenCalled();
-    });
-
     it("successful destroy commits transaction and returns true", async () => {
       const user = userWithPermission(true);
       const membership = fakeMembership();
@@ -864,6 +833,57 @@ describe("ClubsResolver", () => {
 });
 
 describe("ClubsResolver authorization (declared policies)", () => {
+  const CLUB = "11111111-1111-4111-8111-111111111111";
+  const MEMBERSHIP = "22222222-2222-4222-8222-222222222222";
+
+  it("removeClub needs remove:club", async () => {
+    const call = (user?: unknown) =>
+      authorizationOutcome(ClubsResolver, "removeClub", { user, args: { id: CLUB } });
+    await expect(call()).resolves.toBe("UNAUTHENTICATED");
+    await expect(call(testPlayer([`${CLUB}_edit:club`, "edit-any:club"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(call(testPlayer(["remove:club"]))).resolves.toBe("allowed");
+  });
+
+  describe.each([
+    ["updateClub", { data: { id: CLUB } }],
+    ["addPlayerToClub", { data: { clubId: CLUB, playerId: "p" } }],
+    ["removePlayerFromClub", { id: MEMBERSHIP }],
+  ] as const)("%s needs edit:club of the club, or edit-any:club", (method, args) => {
+    const call = (user?: unknown) => authorizationOutcome(ClubsResolver, method, { user, args });
+
+    beforeEach(() => {
+      jest
+        .spyOn(ClubPlayerMembership, "findByPk")
+        .mockResolvedValue({ id: MEMBERSHIP, clubId: CLUB } as never);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it("refuses anonymous callers and other clubs' admins", async () => {
+      await expect(call()).resolves.toBe("UNAUTHENTICATED");
+      await expect(call(testPlayer([]))).resolves.toBe("PERMISSION_DENIED");
+      await expect(call(testPlayer(["other-club_edit:club"]))).resolves.toBe("PERMISSION_DENIED");
+      await expect(call(testPlayer(["edit:club"]))).resolves.toBe("PERMISSION_DENIED");
+    });
+
+    it("allows the club's admin and a global club admin", async () => {
+      await expect(call(testPlayer([`${CLUB}_edit:club`]))).resolves.toBe("allowed");
+      await expect(call(testPlayer(["edit-any:club"]))).resolves.toBe("allowed");
+    });
+  });
+
+  it("removePlayerFromClub uses the stored club of the membership", async () => {
+    jest.spyOn(ClubPlayerMembership, "findByPk").mockResolvedValue(null);
+    await expect(
+      authorizationOutcome(ClubsResolver, "removePlayerFromClub", {
+        user: testPlayer([`${CLUB}_edit:club`]),
+        args: { id: MEMBERSHIP },
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    jest.restoreAllMocks();
+  });
+
   it.each([
     ["createClub", ["add:club"]],
     ["confirmClubPlayerMembership", ["change:transfer"]],

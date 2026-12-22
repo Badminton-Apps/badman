@@ -1,5 +1,5 @@
 import { EncounterListLoaderService, isPlainFilter } from "../../loaders";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, holds, Permission, User } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EncounterCompetition,
@@ -185,7 +185,7 @@ export class GamesResolver {
    * Returns whether the caller is an encounter admin, who is not bound by the game leader's limits.
    */
   private async _assertCanEditGames(user: Player, encounter: EncounterCompetition) {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return true;
+    if (await holds(user, Permission.ChangeAnyEncounter)) return true;
 
     if (encounter.gameLeaderId !== user.id) {
       throw new NotFoundException("You are not the game leader");

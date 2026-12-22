@@ -1,4 +1,4 @@
-import { expectRequiresAny } from "@badman/backend-authorization";
+import { authorizationOutcome, expectRequiresAny, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   AdminSetting,
@@ -429,11 +429,6 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       hasAnyPermission: jest.fn().mockResolvedValue(true),
     } as unknown as Player;
 
-    const unauthorizedUser = {
-      id: "user-uuid",
-      hasAnyPermission: jest.fn().mockResolvedValue(false),
-    } as unknown as Player;
-
     const newDate = new Date("2025-11-15T13:00:00Z");
 
     function makeDbEncounter(overrides: Partial<EncounterCompetition> = {}) {
@@ -452,22 +447,6 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       await expect(
         resolver.adminChangeEncounterDate(adminUser, "missing-id", newDate, undefined, true, false)
       ).rejects.toThrow(NotFoundException);
-    });
-
-    it("throws UnauthorizedException when user lacks change-any:encounter", async () => {
-      const encounter = makeDbEncounter();
-      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
-
-      await expect(
-        resolver.adminChangeEncounterDate(
-          unauthorizedUser,
-          "enc-uuid",
-          newDate,
-          undefined,
-          true,
-          false
-        )
-      ).rejects.toThrow(UnauthorizedException);
     });
 
     it("updateBadman=true: updates date, resolves proposals, creates Logging entry, commits and returns encounter", async () => {
@@ -632,35 +611,45 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         .value as Promise<{ commit: jest.Mock; rollback: jest.Mock }>;
 
     describe("generateEncounterGames (BAD-416, D2)", () => {
-      const call = (user: Player) => resolver.generateEncounterGames(user, "enc-uuid");
+      const call = () => resolver.generateEncounterGames("enc-uuid");
+      const ENCOUNTER = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+      const outcome = (userId?: string, permissions: string[] = []) =>
+        authorizationOutcome(EncounterCompetitionResolver, "generateEncounterGames", {
+          args: { encounterId: ENCOUNTER },
+          user: userId ? testPlayer(permissions, userId) : undefined,
+        });
 
       it("throws NotFoundException when the encounter does not exist", async () => {
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
 
-        await expect(call(buildUser("leader-uuid"))).rejects.toThrow(NotFoundException);
+        await expect(call()).rejects.toThrow(NotFoundException);
         expect(encounterGamesService.generateGames).not.toHaveBeenCalled();
       });
 
-      it("rejects a user without result rights who is not the game leader", async () => {
+      it("refuses a user without result rights who is not the game leader", async () => {
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
-        const user = buildUser("stranger-uuid");
 
-        await expect(call(user)).rejects.toThrow(UnauthorizedException);
-        expect(user.hasAnyPermission).toHaveBeenCalledWith([
-          "change-any:encounter",
-          "home-club_enter:results",
-          "away-club_enter:results",
-        ]);
-        expect(encounterGamesService.generateGames).not.toHaveBeenCalled();
+        await expect(outcome()).resolves.toBe("UNAUTHENTICATED");
+        await expect(
+          outcome("stranger-uuid", ["other-club_enter:results", "enter:results"])
+        ).resolves.toBe("PERMISSION_DENIED");
       });
 
       it.each([
-        ["the game leader", "leader-uuid", false],
-        ["a user with result rights", "club-admin-uuid", true],
-      ])("generates the games for %s", async (_role, userId, allowed) => {
+        ["the game leader", "leader-uuid", []],
+        ["the home club's result enterer", "club-admin-uuid", ["home-club_enter:results"]],
+        ["the away club's result enterer", "club-admin-uuid", ["away-club_enter:results"]],
+        ["an encounter admin", "admin-uuid", ["change-any:encounter"]],
+      ])("lets %s generate the games", async (_role, userId, permissions) => {
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
 
-        await expect(call(buildUser(userId, allowed))).resolves.toBe(true);
+        await expect(outcome(userId, permissions)).resolves.toBe("allowed");
+      });
+
+      it("generates the games", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+
+        await expect(call()).resolves.toBe(true);
         expect(encounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
       });
     });
@@ -1933,10 +1922,24 @@ describe("EncounterCompetitionResolver — latest change tiebreak and assemblies
 });
 
 describe("EncounterCompetitionResolver authorization (declared policies)", () => {
-  it.each([["recalculateEncounterCompetitionRankingPoints", ["re-sync:points"]]] as const)(
-    "%s needs one of %j",
-    async (method, permissions) => {
-      await expectRequiresAny(EncounterCompetitionResolver, method, permissions);
+  it.each([
+    ["recalculateEncounterCompetitionRankingPoints", ["re-sync:points"]],
+    ["adminChangeEncounterDate", ["change-any:encounter"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(EncounterCompetitionResolver, method, permissions);
+  });
+});
+
+describe("EncounterCompetitionResolver logged-in mutations (BAD-474)", () => {
+  it.each(["updateGameLeader", "updateTempTeamCaptain", "updateEncounterCompetition"] as const)(
+    "%s needs a login; the side, window and game leader are checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(EncounterCompetitionResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(EncounterCompetitionResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
     }
   );
 });

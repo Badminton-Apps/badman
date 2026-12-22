@@ -1,3 +1,4 @@
+import { forClub, holds, Permission } from "@badman/backend-authorization";
 import {
   EntryCompetitionPlayer,
   EventCompetition,
@@ -56,11 +57,12 @@ export class EnrollmentEntryService {
       });
     }
 
-    const allowed = await user.hasAnyPermission([
-      "edit:competition",
-      `${team.clubId}_edit:club`,
-      "edit-any:club",
-    ]);
+    const allowed = await holds(
+      user,
+      Permission.EditCompetition,
+      forClub(team.clubId, Permission.EditClub),
+      Permission.EditAnyClub
+    );
     if (!allowed) {
       this.logger.warn({
         code: ErrorCode.PERMISSION_DENIED,

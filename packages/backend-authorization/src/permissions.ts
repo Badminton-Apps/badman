@@ -9,6 +9,7 @@ export {
   competitionPermission,
   globalPermission,
   isCatalogPermission,
+  linkPermission,
   Permission,
 } from "@badman/utils";
 export type {

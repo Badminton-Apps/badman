@@ -197,6 +197,7 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
 describe("DrawCompetitionResolver authorization (declared policies)", () => {
   it.each([
     ["updateDrawCompetition", ["edit:competition"]],
+    ["updateDrawCompetitions", ["edit:competition"]],
     ["recalculateDrawCompetitionRankingPoints", ["re-sync:points"]],
     ["recalculateStandingDraw", ["re-sync:points"]],
   ] as const)("%s needs one of %j", async (method, permissions) => {

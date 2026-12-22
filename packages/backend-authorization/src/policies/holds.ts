@@ -4,6 +4,8 @@ import {
   ClubScopedPermission,
   GlobalPermission,
   globalPermission,
+  linkPermission,
+  PermissionClaim,
 } from "@badman/utils";
 
 /**
@@ -26,12 +28,28 @@ export interface ClubGrant {
   readonly permission: ClubScopedPermission;
 }
 
-export type Grant = GlobalPermission | ClubGrant;
+/** Any claim, held through the role linked to one entity (`<linkId>_<name>`). */
+export interface LinkGrant {
+  readonly linkId: string | null | undefined;
+  readonly permission: PermissionClaim;
+}
+
+export type Grant = GlobalPermission | ClubGrant | LinkGrant;
 
 /** `permission` through the role of `clubId`. A missing club grants nothing. */
 export function forClub(clubId: string | null | undefined, permission: ClubScopedPermission) {
   assertPermission(permission, ["club", "team"]);
   return { clubId, permission } as ClubGrant;
+}
+
+/**
+ * `permission` through the role linked to `linkId`, for checks on roles
+ * themselves: a role's claims carry its `linkId` whatever their type. A
+ * missing link grants nothing.
+ */
+export function forLink(linkId: string | null | undefined, permission: PermissionClaim) {
+  assertPermission(permission, ["global", "club", "team", "competition"]);
+  return { linkId, permission } as LinkGrant;
 }
 
 /** The permission strings a grant stands for (none when its scope is missing). */
@@ -42,6 +60,9 @@ function permissionStrings(...grants: Grant[]): string[] {
     }
     if ("clubId" in grant) {
       return grant.clubId ? [clubPermission(grant.clubId, grant.permission)] : [];
+    }
+    if ("linkId" in grant) {
+      return grant.linkId ? [linkPermission(grant.linkId, grant.permission)] : [];
     }
     return [globalPermission(grant)];
   });

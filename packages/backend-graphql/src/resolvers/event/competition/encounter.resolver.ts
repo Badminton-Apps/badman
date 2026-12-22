@@ -1,4 +1,18 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  forClub,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  User,
+} from "@badman/backend-authorization";
+import {
+  awayClubOfEncounter,
+  gameLeaderOfEncounter,
+  homeClubOfEncounter,
+} from "./encounter.policies";
 import {
   EncounterValidationInput,
   EncounterValidationOutput,
@@ -508,14 +522,15 @@ export class EncounterCompetitionResolver {
       this.teamLoader.load(encounter.awayTeamId),
     ]);
 
-    const isAdmin = await user.hasAnyPermission(["change-any:encounter"]);
+    const isAdmin = await holds(user, Permission.ChangeAnyEncounter);
     const isHome =
       isAdmin ||
-      (homeTeam != null && (await user.hasAnyPermission([`${homeTeam.clubId}_change:encounter`])));
+      (homeTeam != null &&
+        (await holds(user, forClub(homeTeam.clubId, Permission.ChangeEncounter))));
     const isAway =
       !isHome &&
       awayTeam != null &&
-      (await user.hasAnyPermission([`${awayTeam.clubId}_change:encounter`]));
+      (await holds(user, forClub(awayTeam.clubId, Permission.ChangeEncounter)));
 
     if (!isHome && !isAway) return null;
 
@@ -674,38 +689,27 @@ export class EncounterCompetitionResolver {
     );
   }
 
+  @Authorize(
+    globalClaim(Permission.ChangeAnyEncounter),
+    clubClaim(Permission.EnterResults, homeClubOfEncounter),
+    clubClaim(Permission.EnterResults, awayClubOfEncounter),
+    gameLeaderOfEncounter
+  )
   @Mutation(() => Boolean)
   async generateEncounterGames(
-    @User() user: Player,
     @Args("encounterId", { type: () => ID }) encounterId: string
   ): Promise<boolean> {
-    const encounter = await EncounterCompetition.findByPk(encounterId, {
-      include: [
-        { model: Team, as: "home" },
-        { model: Team, as: "away" },
-      ],
-    });
+    const encounter = await EncounterCompetition.findByPk(encounterId, { attributes: ["id"] });
 
     if (!encounter) {
       throw new NotFoundException(`${EncounterCompetition.name}: ${encounterId}`);
     }
 
-    const hasPermission =
-      (await user.hasAnyPermission([
-        "change-any:encounter",
-        `${encounter.home?.clubId}_enter:results`,
-        `${encounter.away?.clubId}_enter:results`,
-      ])) || encounter.gameLeaderId === user.id;
-
-    if (!hasPermission) {
-      throw new UnauthorizedException(
-        `You do not have permission to generate games for this encounter`
-      );
-    }
     await this.encounterGamesService.generateGames(encounterId);
     return true;
   }
 
+  @Authorize(globalClaim(Permission.ChangeAnyEncounter))
   @Mutation(() => EncounterCompetition)
   async adminChangeEncounterDate(
     @User() user: Player,
@@ -719,10 +723,6 @@ export class EncounterCompetitionResolver {
 
     if (!encounter) {
       throw new NotFoundException(`${EncounterCompetition.name}: ${id}`);
-    }
-
-    if (!(await user.hasAnyPermission(["change-any:encounter"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this encounter`);
     }
 
     if (updateBadman) {
@@ -827,6 +827,8 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => Boolean)
   async updateGameLeader(
     @User() user: Player,
@@ -865,6 +867,8 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => Boolean)
   async updateTempTeamCaptain(
     @User() user: Player,
@@ -929,10 +933,13 @@ export class EncounterCompetitionResolver {
       return true;
     }
 
-    const clubClaim = `${team?.clubId}_enter:results`;
+    const resultEnterer = forClub(team?.clubId, Permission.EnterResults);
     if (
-      await user.hasAnyPermission(
-        started ? ["change-any:encounter"] : ["change-any:encounter", clubClaim]
+      await holds(
+        user,
+        ...(started
+          ? [Permission.ChangeAnyEncounter]
+          : [Permission.ChangeAnyEncounter, resultEnterer])
       )
     ) {
       return true;
@@ -943,7 +950,7 @@ export class EncounterCompetitionResolver {
       return true;
     }
 
-    if (started && (isCaptain || (await user.hasAnyPermission([clubClaim])))) {
+    if (started && (isCaptain || (await holds(user, resultEnterer)))) {
       this._refuseLogged(user, encounter, side, () => assertEncounterNotStarted(encounter));
     }
     return false;
@@ -997,12 +1004,13 @@ export class EncounterCompetitionResolver {
     user: Player,
     encounter: EncounterCompetition
   ): Promise<{ onlyAsGameLeader: boolean }> {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return { onlyAsGameLeader: false };
+    if (await holds(user, Permission.ChangeAnyEncounter)) return { onlyAsGameLeader: false };
 
     const isGameLeader = user?.id != null && encounter.gameLeaderId === user.id;
-    const isClubResultEnterer = await user.hasAnyPermission([
-      `${encounter.home?.clubId}_enter:results`,
-    ]);
+    const isClubResultEnterer = await holds(
+      user,
+      forClub(encounter.home?.clubId, Permission.EnterResults)
+    );
     if (!isGameLeader && !isClubResultEnterer) {
       throw new UnauthorizedException(`You do not have permission to edit this encounter`);
     }
@@ -1011,6 +1019,8 @@ export class EncounterCompetitionResolver {
     return { onlyAsGameLeader: !isClubResultEnterer };
   }
 
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => EncounterCompetition)
   async updateEncounterCompetition(
     @User() user: Player,

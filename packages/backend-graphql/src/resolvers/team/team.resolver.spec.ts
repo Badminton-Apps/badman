@@ -1,11 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
-import {
-  BadRequestException,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
 import {
@@ -1402,12 +1397,6 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
   const PLAYER_UUID = "cccccccc-cccc-cccc-cccc-cccccccccccc";
   const ENTRY_UUID = "dddddddd-dddd-dddd-dddd-dddddddddddd";
 
-  const userWithPermission = (allowed: boolean) =>
-    ({
-      id: "user-uuid",
-      hasAnyPermission: jest.fn().mockResolvedValue(allowed),
-    }) as unknown as Player;
-
   const stubTeam = (overrides: Partial<Team> = {}) =>
     ({
       id: TEAM_UUID,
@@ -1483,8 +1472,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
       resolver.updatePlayerMetaForSubEvent(
         TEAM_UUID,
         SUBEVENT_UUID,
-        {} as EntryCompetitionPlayersInputType,
-        userWithPermission(true)
+        {} as EntryCompetitionPlayersInputType
       )
     ).rejects.toThrow(BadRequestException);
 
@@ -1495,28 +1483,8 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(Team, "findByPk").mockResolvedValue(null);
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow(NotFoundException);
-
-    expect(mockTransaction.rollback).toHaveBeenCalled();
-  });
-
-  it("throws UnauthorizedException when user lacks permission", async () => {
-    jest.spyOn(Team, "findByPk").mockResolvedValue(stubTeam());
-
-    await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(false)
-      )
-    ).rejects.toThrow(UnauthorizedException);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
   });
@@ -1526,12 +1494,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(Player, "findByPk").mockResolvedValue(null);
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow(NotFoundException);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -1543,12 +1506,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(null);
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow(NotFoundException);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -1566,12 +1524,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(emptyEntry);
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow(BadRequestException);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -1586,8 +1539,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
       resolver.updatePlayerMetaForSubEvent(
         TEAM_UUID,
         SUBEVENT_UUID,
-        playerInput({ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" }),
-        userWithPermission(true)
+        playerInput({ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" })
       )
     ).rejects.toThrow(BadRequestException);
 
@@ -1600,12 +1552,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(stubEntry());
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow(BadRequestException);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -1623,8 +1570,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     const result = await resolver.updatePlayerMetaForSubEvent(
       TEAM_UUID,
       SUBEVENT_UUID,
-      playerInput({ single: 7, double: 10, mix: 10 }),
-      userWithPermission(true)
+      playerInput({ single: 7, double: 10, mix: 10 })
     );
 
     const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
@@ -1655,8 +1601,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     await resolver.updatePlayerMetaForSubEvent(
       TEAM_UUID,
       SUBEVENT_UUID,
-      playerInput({ single: 10, double: 10, mix: 10, levelException: true }),
-      userWithPermission(true)
+      playerInput({ single: 10, double: 10, mix: 10, levelException: true })
     );
 
     const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
@@ -1681,8 +1626,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     await resolver.updatePlayerMetaForSubEvent(
       TEAM_UUID,
       SUBEVENT_UUID,
-      playerInput({ single: 6, double: -1, mix: 10 }),
-      userWithPermission(true)
+      playerInput({ single: 6, double: -1, mix: 10 })
     );
 
     const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
@@ -1704,8 +1648,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     await resolver.updatePlayerMetaForSubEvent(
       TEAM_UUID,
       SUBEVENT_UUID,
-      playerInput({ single: 7, double: 10, mix: 10 }),
-      userWithPermission(true)
+      playerInput({ single: 7, double: 10, mix: 10 })
     );
 
     const updated = entry.meta!.competition!.players.find((p) => p.id === PLAYER_UUID)!;
@@ -1721,12 +1664,7 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
     jest.spyOn(EventEntry, "findOne").mockResolvedValue(entry);
 
     await expect(
-      resolver.updatePlayerMetaForSubEvent(
-        TEAM_UUID,
-        SUBEVENT_UUID,
-        playerInput(),
-        userWithPermission(true)
-      )
+      resolver.updatePlayerMetaForSubEvent(TEAM_UUID, SUBEVENT_UUID, playerInput())
     ).rejects.toThrow("DB exploded");
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -1990,7 +1928,6 @@ describe("TeamsResolver — scope operations (BAD-469)", () => {
 describe("TeamsResolver deletes a team with history (BAD-472)", () => {
   let resolver: TeamsResolver;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
-
   const user = {
     id: "user-uuid",
     hasAnyPermission: jest.fn().mockResolvedValue(true),
@@ -2091,5 +2028,74 @@ describe("TeamsResolver deletes a team with history (BAD-472)", () => {
 
     expect(err).not.toBeInstanceOf(GraphQLError);
     expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TeamsResolver authorization (declared policies, BAD-474)", () => {
+  const TEAM = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+  beforeEach(() => {
+    jest.spyOn(Team, "findByPk").mockResolvedValue({ id: TEAM, clubId: CLUB_UUID } as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const outcome = (method: keyof TeamsResolver & string, args: unknown, permissions?: string[]) =>
+    authorizationOutcome(TeamsResolver, method, {
+      args,
+      user: permissions ? testPlayer(permissions) : undefined,
+    });
+
+  it.each([
+    ["deleteTeams", { clubId: CLUB_UUID, season: 2026 }, "edit:club"],
+    ["deleteTeam", { id: TEAM }, "edit:club"],
+    ["addPlayerFromTeam", { teamId: TEAM, playerId: "p" }, "edit:team"],
+    ["removePlayerFromTeam", { teamId: TEAM, playerId: "p" }, "edit:team"],
+    ["removeLocationFromTeam", { teamId: TEAM, locationId: "l" }, "edit:team"],
+  ] as const)("%s needs %s of the team's club, or edit-any:club", async (method, args, claim) => {
+    await expect(outcome(method, args)).resolves.toBe("UNAUTHENTICATED");
+    await expect(outcome(method, args, [])).resolves.toBe("PERMISSION_DENIED");
+    await expect(outcome(method, args, [`other-club_${claim}`, claim])).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome(method, args, [`${CLUB_UUID}_${claim}`])).resolves.toBe("allowed");
+    await expect(outcome(method, args, ["edit-any:club"])).resolves.toBe("allowed");
+  });
+
+  it.each([
+    "removeBasePlayerForSubEvent",
+    "addBasePlayerForSubEvent",
+    "updatePlayerMetaForSubEvent",
+  ] as const)("%s needs change-base:team or edit-any:club", async (method) => {
+    const args = { teamId: TEAM, playerId: "p", subEventId: "s" };
+    await expect(outcome(method, args)).resolves.toBe("UNAUTHENTICATED");
+    await expect(outcome(method, args, [`${CLUB_UUID}_edit:team`])).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome(method, args, ["change-base:team"])).resolves.toBe("allowed");
+    await expect(outcome(method, args, ["edit-any:club"])).resolves.toBe("allowed");
+  });
+
+  it.each(["createTeam", "createTeams"] as const)(
+    "%s needs a login; the club permission is checked inside",
+    async (method) => {
+      await expect(outcome(method, {})).resolves.toBe("UNAUTHENTICATED");
+      await expect(outcome(method, {}, [])).resolves.toBe("allowed");
+    }
+  );
+});
+
+describe("TeamsResolver phone and email visibility", () => {
+  const resolver = Object.create(TeamsResolver.prototype) as TeamsResolver;
+  const team = { clubId: CLUB_UUID, phone: "0123", email: "team@example.org" } as Team;
+
+  it.each([
+    [[], null],
+    [["other-club_details:team", "details:team"], null],
+    [[`${CLUB_UUID}_details:team`], "visible"],
+    [["details-any:team"], "visible"],
+  ] as const)("with %j: %s", async (permissions, expected) => {
+    const user = testPlayer([...permissions]) as unknown as Player;
+    await expect(resolver.phone(user, team)).resolves.toBe(expected ? "0123" : null);
+    await expect(resolver.email(user, team)).resolves.toBe(expected ? "team@example.org" : null);
   });
 });
