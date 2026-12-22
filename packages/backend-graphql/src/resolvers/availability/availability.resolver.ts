@@ -1,4 +1,5 @@
-import { User } from "@badman/backend-authorization";
+import { clubOfAvailability, clubOfAvailabilityLocation } from "../location/location.policies";
+import { Authorize, clubClaim, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   Availability,
   AvailabilityNewInput,
@@ -6,9 +7,8 @@ import {
   AvailiblyDayType,
   ExceptionType,
   Location,
-  Player,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { IsUUID } from "@badman/utils";
@@ -54,10 +54,13 @@ export class AvailabilitysResolver {
       }));
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfAvailabilityLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Availability)
   async createAvailability(
-    @Args("data") newAvailibilityData: AvailabilityNewInput,
-    @User() user: Player
+    @Args("data") newAvailibilityData: AvailabilityNewInput
   ): Promise<Availability> {
     const transaction = await this._sequelize.transaction();
     try {
@@ -67,10 +70,6 @@ export class AvailabilitysResolver {
 
       if (!dbLocation) {
         throw new NotFoundException(`${Location.name}: ${newAvailibilityData.locationId}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to change the availiblies`);
       }
 
       const dbAvailability = await Availability.create({ ...newAvailibilityData }, { transaction });
@@ -84,10 +83,13 @@ export class AvailabilitysResolver {
     }
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfAvailability),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Availability)
   async updateAvailability(
-    @Args("data") updateAvailibilityData: AvailabilityUpdateInput,
-    @User() user: Player
+    @Args("data") updateAvailibilityData: AvailabilityUpdateInput
   ): Promise<Availability> {
     const transaction = await this._sequelize.transaction();
     try {
@@ -103,15 +105,6 @@ export class AvailabilitysResolver {
 
       if (!dbAvailability) {
         throw new NotFoundException(`${Availability.name}: ${updateAvailibilityData.id}`);
-      }
-
-      if (
-        !(await user.hasAnyPermission([
-          `${dbAvailability.location?.clubId}_edit:location`,
-          "edit-any:club",
-        ]))
-      ) {
-        throw new UnauthorizedException(`You do not have permission to change the availiblies`);
       }
 
       // An availability may move to another location of the same club only (BAD-469).

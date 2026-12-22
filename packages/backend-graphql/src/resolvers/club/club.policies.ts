@@ -11,7 +11,25 @@ export async function clubOfMembership(
   args: { data?: { id?: string } },
   context: PolicyContext<unknown>
 ) {
-  const id = args.data?.id;
+  return storedClubOfMembership(args.data?.id, context);
+}
+
+/** The club of the membership in `args.id`, as stored. */
+export async function clubOfMembershipId(args: { id?: string }, context: PolicyContext<unknown>) {
+  return storedClubOfMembership(args.id, context);
+}
+
+/** The club a player is added to: `args.data.clubId`. */
+export function clubInData(args: { data?: { clubId?: string } }) {
+  return args.data?.clubId;
+}
+
+/** The club being updated: `args.data.id`. */
+export function updatedClub(args: { data?: { id?: string } }) {
+  return args.data?.id;
+}
+
+async function storedClubOfMembership(id: string | undefined, context: PolicyContext<unknown>) {
   if (!id || !IsUUID(id)) return undefined;
   const membership = await loadOnce(context, `ClubPlayerMembership:${id}`, async () => {
     const found = await ClubPlayerMembership.findByPk(id, { attributes: ["id", "clubId"] });

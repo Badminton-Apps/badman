@@ -1,4 +1,14 @@
-import { Authorize, globalClaim, teamClaim, User, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  forClub,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  teamClaim,
+  User,
+} from "@badman/backend-authorization";
 import {
   Club,
   EncounterCompetition,
@@ -28,12 +38,7 @@ import {
   TeamMembershipType,
   LoggingAction,
 } from "@badman/utils";
-import {
-  BadRequestException,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
 import { Op, Transaction } from "sequelize";
@@ -57,6 +62,11 @@ import {
 } from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
 import { AuditService } from "@badman/backend-database";
+
+/** edit:team through the role of the team's club (`args.teamId`). */
+const TEAM_EDITOR = teamClaim(Permission.EditTeam, (args: { teamId?: string }) =>
+  uuidOrUndefined(args.teamId)
+);
 
 @Resolver(() => Team)
 export class TeamsResolver {
@@ -150,7 +160,7 @@ export class TeamsResolver {
       });
     }
 
-    if (!(await user.hasAnyPermission([`${dbClub.id}_edit:club`, "edit-any:club"]))) {
+    if (!(await holds(user, forClub(dbClub.id, Permission.EditClub), Permission.EditAnyClub))) {
       this.logger.warn({ code: ErrorCode.PERMISSION_DENIED, clubId: dbClub.id, userId });
       throw new GraphQLError("You do not have permission to create a team for this club.", {
         extensions: { code: ErrorCode.PERMISSION_DENIED, userId, clubId: dbClub.id },
@@ -175,7 +185,7 @@ export class TeamsResolver {
       link: newTeamData.link,
       clubId: dbClub.id,
       season: newTeamData.season as number,
-      allowOtherClubLink: await user.hasAnyPermission(["edit-any:club"]),
+      allowOtherClubLink: await holds(user, Permission.EditAnyClub),
       errorExtensions,
       transaction,
     });
@@ -304,8 +314,7 @@ export class TeamsResolver {
 
   @ResolveField(() => String)
   async phone(@User() user: Player, @Parent() team: Team) {
-    const perm = [`details-any:team`, `${team.clubId}_details:team`];
-    if (!(await user.hasAnyPermission(perm))) {
+    if (!(await mayViewTeamContact(user, team))) {
       return null;
     }
 
@@ -327,8 +336,7 @@ export class TeamsResolver {
 
   @ResolveField(() => String)
   async email(@User() user: Player, @Parent() team: Team) {
-    const perm = [`details-any:team`, `${team.clubId}_details:team`];
-    if (!(await user.hasAnyPermission(perm))) {
+    if (!(await mayViewTeamContact(user, team))) {
       return null;
     }
 
@@ -365,6 +373,10 @@ export class TeamsResolver {
 
   // Object
 
+  @Authorize(
+    clubClaim(Permission.EditClub, (args: { clubId?: string }) => args.clubId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async deleteTeams(
     @Args("clubId", { type: () => ID }) clubId: string,
@@ -377,10 +389,6 @@ export class TeamsResolver {
 
       if (!dbClub) {
         throw new NotFoundException(`${Club.name}: ${clubId}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbClub.id}_edit:club`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete teams`);
       }
 
       const teams = await Team.findAll({
@@ -434,6 +442,9 @@ export class TeamsResolver {
     return ids.filter((id) => playing.has(id));
   }
 
+  // Logged in; the club permission is checked per team after the club is
+  // found, so the CLUB_NOT_FOUND / PERMISSION_DENIED contract stays.
+  @LoggedIn()
   @Mutation(() => TeamResult, {
     description:
       "Create a team for a club. Idempotent on (link, season): when the club already has a team for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, BAD_USER_INPUT, INTERNAL_ERROR). BAD_USER_INPUT names the field: a captain without a confirmed membership of the club (captainId), a preferred location of another club (prefferedLocationId, prefferedLocation2Id), or a link of another club's team (link; only edit-any:club may continue another club's link from an earlier season). Only Badminton Vlaanderen can create teams outside the enrollment period.",
@@ -493,6 +504,7 @@ export class TeamsResolver {
     }
   }
 
+  @LoggedIn()
   @Mutation(() => [TeamResult], {
     description:
       "Create several teams in one transaction, with the same rules as createTeam. Only Badminton Vlaanderen can create teams outside the enrollment period (ENROLLMENT_CLOSED).",
@@ -749,7 +761,7 @@ export class TeamsResolver {
       if (!input.clubId || !IsUUID(input.clubId)) {
         throw badUserInput("clubId must be a club id", "clubId");
       }
-      if (!(await user.hasAnyPermission(["edit-any:club"]))) {
+      if (!(await holds(user, Permission.EditAnyClub))) {
         throw badUserInput("Moving a team to another club needs edit-any:club", "clubId");
       }
       await assertClubExists(input.clubId, transaction);
@@ -793,6 +805,10 @@ export class TeamsResolver {
     return changes as Partial<Team>;
   }
 
+  @Authorize(
+    teamClaim(Permission.EditClub, (args: { id?: string }) => uuidOrUndefined(args.id)),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async deleteTeam(
     @Args("id", { type: () => ID }) id: number,
@@ -804,10 +820,6 @@ export class TeamsResolver {
 
       if (!dbTeam) {
         throw new NotFoundException(`${Team.name}: ${id}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbTeam.clubId}_edit:club`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete a team`);
       }
 
       await dbTeam.destroy({ transaction });
@@ -832,21 +844,16 @@ export class TeamsResolver {
   }
 
   // Adding / removing links
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async addPlayerFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
-    @Args("playerId", { type: () => ID }) playerId: string,
-    @User() user: Player
+    @Args("playerId", { type: () => ID }) playerId: string
   ) {
     const team = await Team.findByPk(teamId);
 
     if (!team) {
       throw new NotFoundException(`Team ${teamId}`);
-    }
-
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
     }
 
     const player = await Player.findByPk(playerId);
@@ -863,6 +870,7 @@ export class TeamsResolver {
     return team;
   }
 
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async removePlayerFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
@@ -874,11 +882,6 @@ export class TeamsResolver {
     if (!team) {
       throw new NotFoundException(`${Team.name}: ${teamId}`);
     }
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
-
     const player = await Player.findByPk(playerId);
     if (!player) {
       throw new NotFoundException(`${Player.name}: ${playerId}`);
@@ -905,24 +908,19 @@ export class TeamsResolver {
     return team;
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async removeBasePlayerForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,
-    @Args("subEventId", { type: () => ID }) subEventId: string,
-    @User() user: Player
+    @Args("subEventId", { type: () => ID }) subEventId: string
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       const player = await Player.findByPk(playerId);
@@ -967,24 +965,19 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async addBasePlayerForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,
-    @Args("subEventId", { type: () => ID }) subEventId: string,
-    @User() user: Player
+    @Args("subEventId", { type: () => ID }) subEventId: string
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       const player = await Player.findByPk(playerId);
@@ -1034,25 +1027,20 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async updatePlayerMetaForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("subEventId", { type: () => ID }) subEventId: string,
     @Args("player", { type: () => EntryCompetitionPlayersInputType })
-    playerCompetition: EntryCompetitionPlayersInputType,
-    @User() user: Player
+    playerCompetition: EntryCompetitionPlayersInputType
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       if (!playerCompetition.id) {
@@ -1154,6 +1142,7 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async removeLocationFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
@@ -1165,11 +1154,6 @@ export class TeamsResolver {
     if (!team) {
       throw new NotFoundException(`${Team.name}: ${teamId}`);
     }
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
-
     const location = await Location.findByPk(locationId);
     if (!location) {
       throw new NotFoundException(`${Location.name}: ${locationId}`);
@@ -1269,6 +1253,11 @@ export class TeamsResolver {
 }
 
 const PREFERRED_LOCATION_FIELDS = ["prefferedLocationId", "prefferedLocation2Id"] as const;
+
+/** Whether the caller may see a team's phone and email. */
+function mayViewTeamContact(user: Player, team: Team) {
+  return holds(user, Permission.DetailsAnyTeam, forClub(team.clubId, Permission.DetailsTeam));
+}
 
 function uuidOrUndefined(id?: string) {
   return id && IsUUID(id) ? id : undefined;

@@ -1,4 +1,11 @@
-import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  holds,
+  Permission,
+  User,
+} from "@badman/backend-authorization";
 import {
   Club,
   ClubNewInput,
@@ -15,7 +22,7 @@ import {
   Team,
 } from "@badman/backend-database";
 import { IsUUID, LoggingAction } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -36,7 +43,7 @@ import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
 import { ClubMembershipService } from "./club-membership.service";
-import { clubOfMembership } from "./club.policies";
+import { clubInData, clubOfMembership, clubOfMembershipId, updatedClub } from "./club.policies";
 import { AuditService } from "@badman/backend-database";
 
 @ObjectType()
@@ -223,6 +230,7 @@ export class ClubsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.RemoveClub))
   @Mutation(() => Club)
   async removeClub(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const userId = user?.id ?? null;
@@ -231,10 +239,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "id", value: id, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission(["remove:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to add a club`);
     }
 
     // Do transaction
@@ -274,6 +278,7 @@ export class ClubsResolver {
     }
   }
 
+  @Authorize(clubClaim(Permission.EditClub, updatedClub), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Club)
   async updateClub(@User() user: Player, @Args("data") updateClubData: ClubUpdateInput) {
     const userId = user?.id ?? null;
@@ -283,10 +288,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "id", value: clubIdArg, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission([`${updateClubData.id}_edit:club`, "edit-any:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Do transaction
@@ -324,6 +325,7 @@ export class ClubsResolver {
     }
   }
 
+  @Authorize(clubClaim(Permission.EditClub, clubInData), globalClaim(Permission.EditAnyClub))
   @Mutation(() => AddPlayerToClubResult)
   async addPlayerToClub(
     @User() user: Player,
@@ -336,14 +338,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
-    }
-
-    if (
-      !(await user.hasAnyPermission([`${addPlayerToClubData.clubId}_edit:club`, "edit-any:club"]))
-    ) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
-      });
     }
 
     const transaction = await this._sequelize.transaction();
@@ -362,7 +356,7 @@ export class ClubsResolver {
         });
       }
 
-      const confirmed = await user.hasAnyPermission(["change:transfer"]);
+      const confirmed = await holds(user, Permission.ChangeTransfer);
 
       const result = await this.clubMembershipService.upsertMembership({
         clubId: addPlayerToClubData.clubId as string,
@@ -466,13 +460,13 @@ export class ClubsResolver {
     if (data.end !== undefined) changes.end = data.end;
     if (data.membershipType != null) changes.membershipType = data.membershipType;
 
-    const mayConfirm = await user.hasAnyPermission(["change:transfer"]);
+    const mayConfirm = await holds(user, Permission.ChangeTransfer);
 
     if (data.clubId !== undefined && data.clubId !== membership.clubId) {
       if (!data.clubId || !IsUUID(data.clubId)) {
         throw badUserInput("clubId must be a club id", "clubId");
       }
-      if (!(await user.hasAnyPermission(["edit-any:club"]))) {
+      if (!(await holds(user, Permission.EditAnyClub))) {
         throw badUserInput("Moving a membership to another club needs edit-any:club", "clubId");
       }
       if (!(await Club.findByPk(data.clubId, { attributes: ["id"] }))) {
@@ -498,6 +492,10 @@ export class ClubsResolver {
     return changes;
   }
 
+  @Authorize(
+    clubClaim(Permission.EditClub, clubOfMembershipId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async removePlayerFromClub(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const membership = await ClubPlayerMembership.findByPk(id);
@@ -505,12 +503,6 @@ export class ClubsResolver {
     if (!membership) {
       throw new GraphQLError("Membership not found", {
         extensions: { code: ErrorCode.MEMBERSHIP_NOT_FOUND, membershipId: id },
-      });
-    }
-
-    if (!(await user.hasAnyPermission([`${membership.clubId}_edit:club`, "edit-any:club"]))) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
       });
     }
 
