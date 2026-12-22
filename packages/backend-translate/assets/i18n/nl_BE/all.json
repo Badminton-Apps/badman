@@ -3728,6 +3728,10 @@
         "buttons": {
           "close": "Sluiten"
         },
+        "weeks": {
+          "mixed": "Gemengd",
+          "menWomen": "Heren/dames"
+        },
         "dayContent": {
           "otherEncounters": "Andere ontmoetings",
           "originalDate": "Oorspronkelijke datum",
@@ -3738,6 +3742,17 @@
             "alreadyProposedTooltip": "Deze datum is al voorgesteld"
           },
           "eventWarning": "Competitie is niet toegestaan",
+          "discouragedWarning": "Afgeraden datum: ontmoetingen mogen, maar het wordt afgeraden",
+          "holidayWarning": "Feestdag of de dag ervoor: veel sporthallen zijn gesloten",
+          "holidays": {
+            "armistice": "Wapenstilstand",
+            "christmas-eve": "Kerstavond",
+            "christmas": "Kerstmis",
+            "new-years-eve": "Oudejaarsavond",
+            "new-year": "Nieuwjaar",
+            "easter": "Pasen",
+            "easter-monday": "Paasmaandag"
+          },
           "drawer": {
             "courts": "veld(en)",
             "proposal": "Voorstel",
@@ -3756,6 +3771,13 @@
               "validationFailed": "Deze datum kon niet worden gevalideerd",
               "permissionDenied": "U hebt geen toestemming om deze actie uit te voeren",
               "invalidState": "Deze actie kan niet worden uitgevoerd in de huidige staat"
+            },
+            "otherCompetitionWeek": {
+              "title": "Week van de andere competitie",
+              "mixed": "Deze datum valt in een week van de gemengde competitie. Spelers kunnen die week al een gemengde ontmoeting hebben. Bent u zeker dat u deze datum wilt voorstellen?",
+              "menWomen": "Deze datum valt in een week van de heren- en damescompetitie. Spelers kunnen die week al een heren- of damesontmoeting hebben. Bent u zeker dat u deze datum wilt voorstellen?",
+              "confirm": "Toch voorstellen",
+              "cancel": "Annuleren"
             }
           }
         }
