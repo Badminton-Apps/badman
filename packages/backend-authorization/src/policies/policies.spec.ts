@@ -1,4 +1,5 @@
 import { Team } from "@badman/backend-database";
+import { Permission } from "../permissions";
 import { clubClaim, globalClaim, selfPlayer, teamClaim } from "./helpers";
 import { PolicyContext, PolicyUser } from "./policy";
 
@@ -20,30 +21,30 @@ describe("policy helpers", () => {
 
   describe("globalClaim", () => {
     it("grants a user who holds the claim", async () => {
-      await expect(globalClaim("edit:faq").can(context({}, user(["edit:faq"])))).resolves.toBe(
-        true
-      );
+      await expect(
+        globalClaim(Permission.EditFaq).can(context({}, user(["edit:faq"])))
+      ).resolves.toBe(true);
     });
 
     it("refuses a user without the claim", async () => {
-      await expect(globalClaim("edit:faq").can(context({}, user(["add:faq"])))).resolves.toBe(
-        false
-      );
+      await expect(
+        globalClaim(Permission.EditFaq).can(context({}, user(["add:faq"])))
+      ).resolves.toBe(false);
     });
 
     it("refuses a scoped claim with the same name", async () => {
       await expect(
-        globalClaim("edit:faq").can(context({}, user(["club-1_edit:faq"])))
+        globalClaim(Permission.EditFaq).can(context({}, user(["club-1_edit:faq"])))
       ).resolves.toBe(false);
     });
 
     it("refuses an anonymous caller", async () => {
-      await expect(globalClaim("edit:faq").can(context({}))).resolves.toBe(false);
+      await expect(globalClaim(Permission.EditFaq).can(context({}))).resolves.toBe(false);
     });
   });
 
   describe("clubClaim", () => {
-    const policy = clubClaim("edit:club", (args: { clubId?: string }) => args.clubId);
+    const policy = clubClaim(Permission.EditClub, (args: { clubId?: string }) => args.clubId);
 
     it("grants a role claim for that club", async () => {
       await expect(
@@ -68,7 +69,10 @@ describe("policy helpers", () => {
     });
 
     it("accepts an async scope loader", async () => {
-      const asyncPolicy = clubClaim("edit:club", async (args: { clubId: string }) => args.clubId);
+      const asyncPolicy = clubClaim(
+        Permission.EditClub,
+        async (args: { clubId: string }) => args.clubId
+      );
       await expect(
         asyncPolicy.can(context({ clubId: "club-1" }, user(["club-1_edit:club"])))
       ).resolves.toBe(true);
@@ -76,7 +80,7 @@ describe("policy helpers", () => {
   });
 
   describe("teamClaim", () => {
-    const policy = teamClaim("edit:team", (args: { teamId: string }) => args.teamId);
+    const policy = teamClaim(Permission.EditTeam, (args: { teamId: string }) => args.teamId);
 
     it("grants the claim of the team's club and caches the team", async () => {
       const findByPk = jest
@@ -127,9 +131,9 @@ describe("policy helpers", () => {
   });
 
   it("names every policy for error reporting", () => {
-    expect(globalClaim("edit:faq").name).toBe("globalClaim(edit:faq)");
-    expect(clubClaim("edit:club", () => "x").name).toBe("clubClaim(edit:club)");
-    expect(teamClaim("edit:team", () => "x").name).toBe("teamClaim(edit:team)");
+    expect(globalClaim(Permission.EditFaq).name).toBe("globalClaim(edit:faq)");
+    expect(clubClaim(Permission.EditClub, () => "x").name).toBe("clubClaim(edit:club)");
+    expect(teamClaim(Permission.EditTeam, () => "x").name).toBe("teamClaim(edit:team)");
     expect(selfPlayer(() => "x").name).toBe("selfPlayer");
   });
 });

@@ -1,6 +1,7 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { Authenticated, Authorize, LoggedIn, Public } from "../decorators/authorize.decorator";
+import { Permission } from "../permissions";
 import { clubClaim, globalClaim, Policy, PolicyContext } from "../policies";
 import { PolicyGuard, POLICY_CACHE_KEY } from "./policy.guard";
 
@@ -58,8 +59,8 @@ class Resolver {
   }
 
   @Authorize(
-    globalClaim("edit-any:club"),
-    clubClaim("edit:club", (args: { clubId: string }) => args.clubId)
+    globalClaim(Permission.EditAnyClub),
+    clubClaim(Permission.EditClub, (args: { clubId: string }) => args.clubId)
   )
   updateClub() {
     return true;
@@ -173,7 +174,7 @@ describe("PolicyGuard", () => {
         return true;
       }
 
-      @Authorize(globalClaim("edit-any:club"))
+      @Authorize(globalClaim(Permission.EditAnyClub))
       closed() {
         return true;
       }
@@ -189,7 +190,7 @@ describe("PolicyGuard", () => {
 
   it("refuses an anonymous caller on a REST handler", async () => {
     class Controller {
-      @Authorize(globalClaim("export-teams:competition"))
+      @Authorize(globalClaim(Permission.ExportTeamsCompetition))
       teams() {
         return true;
       }

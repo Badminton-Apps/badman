@@ -1,7 +1,6 @@
-import { PolicyContext } from "@badman/backend-authorization";
+import { loadOnce, PolicyContext } from "@badman/backend-authorization";
 import { EncounterCompetition } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
-import { loadOnce } from "../../../utils";
 
 type EncounterArgs = { encounterId?: string };
 
@@ -9,7 +8,7 @@ type EncounterArgs = { encounterId?: string };
 async function clubsOfEncounter(args: EncounterArgs, context: PolicyContext<unknown>) {
   const id = args.encounterId;
   if (!id || !IsUUID(id)) return null;
-  return loadOnce(context.loaded, `EncounterClubs:${id}`, async () => {
+  return loadOnce(context, `EncounterClubs:${id}`, async () => {
     const found = await EncounterCompetition.findByPk(id, {
       attributes: ["id"],
       include: [

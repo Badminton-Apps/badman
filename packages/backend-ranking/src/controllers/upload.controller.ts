@@ -1,4 +1,4 @@
-import { Authorize, globalClaim } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { File, MultipartFile, UploadGuard } from "@badman/backend-utils";
 import { MultipartValue } from "@fastify/multipart";
 import { Controller, Logger, Post, Res, UseGuards } from "@nestjs/common";
@@ -11,7 +11,7 @@ import workerThreadFilePath from "../worker/config";
 import { ConfigService } from "@nestjs/config";
 
 // Uploading rankings changes every player's ranking (BAD-468).
-@Authorize(globalClaim("edit:ranking"))
+@Authorize(globalClaim(Permission.EditRanking))
 @Controller("ranking/upload")
 export class UploadRankingController {
   private readonly _logger = new Logger(UploadRankingController.name);

@@ -1,4 +1,4 @@
-import { Authorize, clubClaim, globalClaim, User } from "@badman/backend-authorization";
+import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
 import {
   Club,
   ClubNewInput,
@@ -385,7 +385,7 @@ export class ClubsResolver {
       throw error;
     }
   }
-  @Authorize(clubClaim("edit:club", clubOfMembership), globalClaim("edit-any:club"))
+  @Authorize(clubClaim(Permission.EditClub, clubOfMembership), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Boolean)
   async updateClubPlayerMembership(
     @User() user: Player,
@@ -426,7 +426,7 @@ export class ClubsResolver {
    * Confirms a membership, for example after a transfer (BAD-469). A club
    * admin cannot confirm through `updateClubPlayerMembership`.
    */
-  @Authorize(globalClaim("change:transfer"))
+  @Authorize(globalClaim(Permission.ChangeTransfer))
   @Mutation(() => Boolean)
   async confirmClubPlayerMembership(@Args("id", { type: () => ID }) id: string) {
     const membership = IsUUID(id) ? await ClubPlayerMembership.findByPk(id) : null;

@@ -14,7 +14,7 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { Authorize, clubClaim, globalClaim, User } from "@badman/backend-authorization";
+import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
 import { HallCapacity } from "@badman/backend-change-encounter";
 import {
   FinalizeEncounterChangeInput,
@@ -72,9 +72,9 @@ export class EncounterChangeCompetitionResolver {
    * for Badminton Vlaanderen.
    */
   @Authorize(
-    clubClaim("change:encounter", homeClubOfEncounter),
-    clubClaim("change:encounter", awayClubOfEncounter),
-    globalClaim("change-any:encounter")
+    clubClaim(Permission.ChangeEncounter, homeClubOfEncounter),
+    clubClaim(Permission.ChangeEncounter, awayClubOfEncounter),
+    globalClaim(Permission.ChangeAnyEncounter)
   )
   @Query(() => [HallCapacity])
   async encounterHallCapacity(

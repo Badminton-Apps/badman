@@ -1,6 +1,7 @@
 import {
   Authorize,
   LoggedIn,
+  loadOnce,
   PolicyContext,
   selfPlayer,
   User,
@@ -19,7 +20,7 @@ import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, loadOnce } from "../../utils";
+import { ListArgs } from "../../utils";
 
 @Resolver(() => Notification)
 export class NotificationResolver {
@@ -150,7 +151,7 @@ async function recipientOfNotification(
 ) {
   const id = args.data?.id;
   if (!id || !IsUUID(id)) return undefined;
-  const notification = await loadOnce(context.loaded, `Notification:${id}`, async () => {
+  const notification = await loadOnce(context, `Notification:${id}`, async () => {
     const found = await Notification.findByPk(id, { attributes: ["id", "sendToId"] });
     return found ? { sendToId: found.sendToId } : null;
   });

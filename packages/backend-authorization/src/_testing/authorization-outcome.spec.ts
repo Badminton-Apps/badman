@@ -1,9 +1,10 @@
 import { Authenticated, Authorize, Public } from "../decorators/authorize.decorator";
+import { Permission } from "../permissions";
 import { globalClaim } from "../policies";
 import { authorizationOutcome, testPlayer } from "./authorization-outcome";
 
 class FaqLikeResolver {
-  @Authorize(globalClaim("add:faq"))
+  @Authorize(globalClaim(Permission.AddFaq))
   create() {
     return true;
   }
@@ -24,7 +25,7 @@ class FaqLikeResolver {
 }
 
 class ExportLikeController {
-  @Authorize(globalClaim("export-teams:competition"))
+  @Authorize(globalClaim(Permission.ExportTeamsCompetition))
   teams() {
     return true;
   }

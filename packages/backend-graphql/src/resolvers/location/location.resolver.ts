@@ -2,8 +2,10 @@ import {
   Authorize,
   clubClaim,
   globalClaim,
+  loadOnce,
   PolicyContext,
   User,
+  Permission,
 } from "@badman/backend-authorization";
 import {
   Availability,
@@ -28,7 +30,7 @@ import {
 } from "@nestjs/graphql";
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID, loadOnce } from "../../utils";
+import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 import { IsUUID, LoggingAction } from "@badman/utils";
 import { AuditService } from "@badman/backend-database";
 
@@ -136,7 +138,10 @@ export class LocationResolver {
   }
 
   /** The club a location belongs to stays (BAD-469). */
-  @Authorize(clubClaim("edit:location", clubOfLocation), globalClaim("edit-any:club"))
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Location)
   async updateLocation(@Args("data") updateLocationData: LocationUpdateInput): Promise<Location> {
     const transaction = await this._sequelize.transaction();
@@ -216,7 +221,7 @@ export class LocationResolver {
 async function clubOfLocation(args: { data?: { id?: string } }, context: PolicyContext<unknown>) {
   const id = args.data?.id;
   if (!id || !IsUUID(id)) return undefined;
-  const location = await loadOnce(context.loaded, `Location:${id}`, async () => {
+  const location = await loadOnce(context, `Location:${id}`, async () => {
     const found = await Location.findByPk(id, { attributes: ["id", "clubId"] });
     return found ? { clubId: found.clubId } : null;
   });

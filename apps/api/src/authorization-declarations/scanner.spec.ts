@@ -3,7 +3,7 @@ import { scanSource } from "./scanner";
 const NEST = `
 import { Controller, Get, Head, Post, Sse } from "@nestjs/common";
 import { Mutation, Query, ResolveField, Resolver } from "@nestjs/graphql";
-import { AllowAnonymous, Authenticated, Authorize, LoggedIn, Public, globalClaim } from "@badman/backend-authorization";
+import { AllowAnonymous, Authenticated, Authorize, LoggedIn, Public, globalClaim, Permission } from "@badman/backend-authorization";
 `;
 
 describe("declaration scanner", () => {
@@ -19,7 +19,7 @@ describe("declaration scanner", () => {
         @Mutation(() => Club)
         updateClub() {}
 
-        @Authorize(globalClaim("edit-any:club"))
+        @Authorize(globalClaim(Permission.EditAnyClub))
         @Mutation(() => Club)
         removeClub() {}
 

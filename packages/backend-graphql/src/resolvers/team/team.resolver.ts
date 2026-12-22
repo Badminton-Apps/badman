@@ -1,4 +1,4 @@
-import { Authorize, globalClaim, teamClaim, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, teamClaim, User, Permission } from "@badman/backend-authorization";
 import {
   Club,
   EncounterCompetition,
@@ -584,7 +584,7 @@ export class TeamsResolver {
     }
   }
 
-  @Authorize(teamClaim("edit:club", teamOfData), globalClaim("edit-any:club"))
+  @Authorize(teamClaim(Permission.EditClub, teamOfData), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async updateTeam(
     @Args("data") updateTeamData: TeamUpdateInput,
@@ -646,7 +646,7 @@ export class TeamsResolver {
   }
 
   /** Moves a team to another club (BAD-469). Global club admins only. */
-  @Authorize(globalClaim("edit-any:club"))
+  @Authorize(globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async moveTeamToClub(
     @Args("teamId", { type: () => ID }) teamId: string,
@@ -695,8 +695,8 @@ export class TeamsResolver {
    * membership of the team's club that has not ended.
    */
   @Authorize(
-    teamClaim("edit:club", (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
-    globalClaim("edit-any:club")
+    teamClaim(Permission.EditClub, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
+    globalClaim(Permission.EditAnyClub)
   )
   @Mutation(() => Team)
   async setTeamCaptain(
@@ -1199,8 +1199,8 @@ export class TeamsResolver {
   }
 
   @Authorize(
-    teamClaim("edit:team", (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
-    globalClaim("edit-any:club")
+    teamClaim(Permission.EditTeam, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
+    globalClaim(Permission.EditAnyClub)
   )
   @Mutation(() => Team)
   async addLocationFromTeam(
@@ -1227,8 +1227,8 @@ export class TeamsResolver {
   }
 
   @Authorize(
-    teamClaim("edit:team", (args: { teamId: string }) => args.teamId),
-    globalClaim("edit-any:club")
+    teamClaim(Permission.EditTeam, (args: { teamId: string }) => args.teamId),
+    globalClaim(Permission.EditAnyClub)
   )
   @Mutation(() => PlayerWithTeamMembershipType)
   async updateTeamPlayerMembership(

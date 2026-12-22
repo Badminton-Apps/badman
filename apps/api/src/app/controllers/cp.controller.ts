@@ -4,6 +4,7 @@ import {
   globalClaim,
   Public,
   User,
+  Permission,
 } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { CpDataCollector } from "@badman/backend-generator";
@@ -319,7 +320,7 @@ export class CpController implements OnModuleInit {
   }
 
   // Same right as generating the file (BAD-468).
-  @Authorize(globalClaim("edit:competition"))
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("download/:runId")
   async download(@Param("runId") runId: string, @Res() res: FastifyReply) {
     const record = this.generations.get(runId);
