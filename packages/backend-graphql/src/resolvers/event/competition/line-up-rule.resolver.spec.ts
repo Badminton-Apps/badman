@@ -1,8 +1,10 @@
 import { AssemblyValidationService } from "@badman/backend-assembly";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
-import { Player, Rule } from "@badman/backend-database";
+import { Club, Logging, Player, Rule } from "@badman/backend-database";
+import { LoggingAction } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
+import { Sequelize } from "sequelize-typescript";
 import { ErrorCode } from "../../../utils/error-codes";
 import { LineUpRuleResolver } from "./line-up-rule.resolver";
 
@@ -12,6 +14,7 @@ const CLUB_B = "1c8f2a9d-7e6b-4d5c-8a3b-2e1f0d9c8b7a";
 describe("LineUpRuleResolver", () => {
   let resolver: LineUpRuleResolver;
   let assemblyService: { group: string; registeredRules: jest.Mock; clearCache: jest.Mock };
+  let transaction: { commit: jest.Mock; rollback: jest.Mock; LOCK: { UPDATE: string } };
 
   const admin = { id: "admin-uuid", fullName: "Admin" } as unknown as Player;
 
@@ -31,6 +34,8 @@ describe("LineUpRuleResolver", () => {
       },
     } as unknown as Rule & { update: jest.Mock };
     r.update = jest.fn(async (values: Partial<Rule>) => Object.assign(r, values));
+    // Keep the stored meta separate from the update's, like a database row.
+    r.meta = JSON.parse(JSON.stringify(r.meta));
     return r;
   };
 
@@ -51,11 +56,24 @@ describe("LineUpRuleResolver", () => {
       ]),
       clearCache: jest.fn().mockResolvedValue(undefined),
     };
+    transaction = {
+      commit: jest.fn().mockResolvedValue(undefined),
+      rollback: jest.fn().mockResolvedValue(undefined),
+      LOCK: { UPDATE: "UPDATE" },
+    };
+    jest.spyOn(Logging, "create").mockResolvedValue({} as Logging);
+    jest
+      .spyOn(Club, "findAll")
+      .mockImplementation(
+        async (options) =>
+          ((options?.where as { id: string[] })?.id ?? []).map((id) => ({ id })) as Club[]
+      );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LineUpRuleResolver,
         { provide: AssemblyValidationService, useValue: assemblyService },
+        { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(transaction) } },
       ],
     }).compile();
 
@@ -143,16 +161,40 @@ describe("LineUpRuleResolver", () => {
 
       expect(Rule.findOne).toHaveBeenCalledWith({
         where: { group: "team-assembly", name: "PlayerGenderRule" },
+        transaction,
+        lock: "UPDATE",
       });
-      expect(stored.update).toHaveBeenCalledWith({
-        activated: true,
-        meta: expect.objectContaining({
-          activatedForTeams: ["team-1"],
-          blocking: true,
-          notBlockingForClubs: [CLUB_A],
-          deactivatedForClubs: [],
-        }),
-      });
+      expect(stored.update).toHaveBeenCalledWith(
+        {
+          activated: true,
+          meta: expect.objectContaining({
+            activatedForTeams: ["team-1"],
+            blocking: true,
+            notBlockingForClubs: [CLUB_A],
+            deactivatedForClubs: [],
+          }),
+        },
+        { transaction }
+      );
+      expect(Logging.create).toHaveBeenCalledWith(
+        {
+          action: LoggingAction.LineUpRuleChanged,
+          playerId: "admin-uuid",
+          meta: {
+            rule: "PlayerGenderRule",
+            before: expect.objectContaining({
+              activated: true,
+              meta: expect.objectContaining({ blocking: false, notBlockingForClubs: [] }),
+            }),
+            after: expect.objectContaining({
+              activated: true,
+              meta: expect.objectContaining({ blocking: true, notBlockingForClubs: [CLUB_A] }),
+            }),
+          },
+        },
+        { transaction }
+      );
+      expect(transaction.commit).toHaveBeenCalled();
       expect(assemblyService.clearCache).toHaveBeenCalled();
       expect(result).toMatchObject({
         name: "PlayerGenderRule",
@@ -171,10 +213,10 @@ describe("LineUpRuleResolver", () => {
         deactivatedForClubs: [CLUB_B],
       });
 
-      expect(stored.update).toHaveBeenCalledWith({
-        activated: false,
-        meta: expect.objectContaining({ deactivatedForClubs: [CLUB_B] }),
-      });
+      expect(stored.update).toHaveBeenCalledWith(
+        { activated: false, meta: expect.objectContaining({ deactivatedForClubs: [CLUB_B] }) },
+        { transaction }
+      );
     });
 
     it("refuses an unknown rule with NOT_FOUND", async () => {
@@ -225,11 +267,60 @@ describe("LineUpRuleResolver", () => {
           name: "PlayerGenderRule",
           description: "all.rules.team-assembly.player-gender",
           activated: true,
-        })
+        }),
+        { transaction }
       );
       expect(created.update).toHaveBeenCalledWith(
-        expect.objectContaining({ meta: expect.objectContaining({ blocking: true }) })
+        expect.objectContaining({ meta: expect.objectContaining({ blocking: true }) }),
+        { transaction }
       );
+    });
+    it("removes duplicate clubs", async () => {
+      const stored = row("PlayerGenderRule", true);
+      jest.spyOn(Rule, "findOne").mockResolvedValue(stored);
+
+      await resolver.updateLineUpRule(admin, {
+        name: "PlayerGenderRule",
+        notBlockingForClubs: [CLUB_A, CLUB_A],
+      });
+
+      expect(stored.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          meta: expect.objectContaining({ notBlockingForClubs: [CLUB_A] }),
+        }),
+        { transaction }
+      );
+    });
+
+    it("refuses clubs that do not exist with CLUB_NOT_FOUND, before writing", async () => {
+      jest.spyOn(Club, "findAll").mockResolvedValue([{ id: CLUB_A }] as Club[]);
+      const findOne = jest.spyOn(Rule, "findOne");
+
+      const error = await errorOf(
+        resolver.updateLineUpRule(admin, {
+          name: "PlayerGenderRule",
+          deactivatedForClubs: [CLUB_A, CLUB_B],
+        })
+      );
+
+      expect(error.extensions["code"]).toBe(ErrorCode.CLUB_NOT_FOUND);
+      expect(error.extensions["field"]).toBe("deactivatedForClubs");
+      expect(error.extensions["clubIds"]).toEqual([CLUB_B]);
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it("rolls back and keeps the cache when saving fails", async () => {
+      const stored = row("PlayerGenderRule", true);
+      jest.spyOn(Rule, "findOne").mockResolvedValue(stored);
+      jest.spyOn(Logging, "create").mockRejectedValue(new Error("db down"));
+
+      await expect(
+        resolver.updateLineUpRule(admin, { name: "PlayerGenderRule", blocking: true })
+      ).rejects.toThrow("db down");
+
+      expect(transaction.rollback).toHaveBeenCalled();
+      expect(transaction.commit).not.toHaveBeenCalled();
+      expect(assemblyService.clearCache).not.toHaveBeenCalled();
     });
   });
 });

@@ -14,6 +14,7 @@ import {
   PlayerBuilder,
   RankingPlaceBuilder,
   RankingSystem,
+  Rule,
   SubEventCompetition,
   SubEventCompetitionBuilder,
   SystemBuilder,
@@ -645,6 +646,49 @@ describe("AssemblyValidationService", () => {
 
           expect(error).toBeDefined();
           expect(error?.params?.["player"]?.["id"]).toBe(player555.id);
+        });
+
+        it("marks the errors blocking when the rule is set to blocking (BAD-452)", async () => {
+          await service.clearRules();
+          await Rule.destroy({ where: { group: service.group, name: PlayerCompStatusRule.name } });
+          await service.registerRule(PlayerCompStatusRule, {
+            activated: true,
+            meta: { blocking: true },
+          });
+
+          const validation = await service.validate({
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player555.id,
+            single2: player777.id,
+            single3: player888.id,
+            single4: player999.id,
+          });
+
+          expect(validation.blocked).toBe(true);
+          expect(validation.errors).toEqual([
+            expect.objectContaining({
+              message: "all.competition.team-assembly.errors.comp-status-html",
+              blocking: true,
+            }),
+          ]);
+        });
+
+        it("does not block by default (BAD-452)", async () => {
+          const validation = await service.validate({
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player555.id,
+            single2: player777.id,
+            single3: player888.id,
+            single4: player999.id,
+          });
+
+          expect(validation.valid).toBe(false);
+          expect(validation.blocked).toBe(false);
+          expect(validation.errors?.some((e) => e.blocking)).toBe(false);
         });
 
         it("should be invalid if the players doesn't have competition status on true ", async () => {
@@ -2352,6 +2396,19 @@ describe("AssemblyValidationService", () => {
       expect(validation.warnings).toEqual([]);
       // The screen keeps its data.
       expect(validation.titularsIndex).toEqual(expect.any(Number));
+    });
+
+    it("never blocks a national line-up, also when a rule is set to blocking (BAD-452)", async () => {
+      await service.clearRules();
+      await Rule.destroy({ where: { group: service.group, name: PlayerOrderRule.name } });
+      await service.registerRule(PlayerOrderRule, { activated: true, meta: { blocking: true } });
+
+      const national = await setup(LevelType.NATIONAL, SubEventTypeEnum.NATIONAL);
+      expect(national.blocked).toBe(false);
+      expect(national.errors).toEqual([]);
+
+      const provincial = await setup(LevelType.PROV, SubEventTypeEnum.M);
+      expect(provincial.blocked).toBe(true);
     });
 
     it("still checks a team the sync typed NATIONAL in an event that is not national", async () => {

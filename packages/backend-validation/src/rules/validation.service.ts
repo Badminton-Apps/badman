@@ -45,6 +45,9 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
   private readonly logger = new Logger(ValidationService.name);
   private rules: Map<string, ruleType<T, V>> = new Map();
   private ruleCache: Map<string, Rule[]> = new Map();
+  // Bumped by clearRules and clearCache, so a read that started before a clear does not put
+  // the old settings back in the cache (BAD-452).
+  private ruleCacheGeneration = 0;
   private cacheTimeout = 300000; // 5 minutes cache (increased from 30 seconds)
   private lastCacheTime = 0;
   private lastCleanupTime = 0;
@@ -103,16 +106,7 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
         description: rule.prototype.constructor.description,
         activated: args?.activated ?? true,
         meta: {
-          activatedForUsers: [],
-          activatedForTeams: [],
-          activatedForClubs: [],
-
-          deactivatedForUsers: [],
-          deactivatedForTeams: [],
-          deactivatedForClubs: [],
-
-          blocking: false,
-          notBlockingForClubs: [],
+          ...defaultRuleMeta(),
           ...(args?.meta ?? {}),
         },
       },
@@ -124,11 +118,13 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
   async clearRules(): Promise<void> {
     this.rules.clear();
     this.ruleCache.clear();
+    this.ruleCacheGeneration++;
     this.lastCacheTime = 0;
   }
 
   async clearCache(): Promise<void> {
     this.ruleCache.clear();
+    this.ruleCacheGeneration++;
     this.dataCache.clear();
     this.validationCache.clear();
     this.lastCacheTime = 0;
@@ -202,15 +198,18 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
     }
 
     // Fetch fresh rules from database
+    const generation = this.ruleCacheGeneration;
     const configuredRules = await Rule.findAll({
       where: {
         group: this.group,
       },
     });
 
-    // Update cache
-    this.ruleCache.set(cacheKey, configuredRules);
-    this.lastCacheTime = now;
+    // Update cache, unless the cache was cleared while reading
+    if (generation === this.ruleCacheGeneration) {
+      this.ruleCache.set(cacheKey, configuredRules);
+      this.lastCacheTime = now;
+    }
 
     return configuredRules;
   }
@@ -355,15 +354,20 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
   }
 }
 
-const ruleMeta = (rule: Rule): RuleMeta => {
-  const meta = (rule.meta ?? {}) as Partial<RuleMeta>;
-  return {
-    ...meta,
-    activatedForUsers: meta.activatedForUsers ?? [],
-    activatedForTeams: meta.activatedForTeams ?? [],
-    activatedForClubs: meta.activatedForClubs ?? [],
-    deactivatedForUsers: meta.deactivatedForUsers ?? [],
-    deactivatedForTeams: meta.deactivatedForTeams ?? [],
-    deactivatedForClubs: meta.deactivatedForClubs ?? [],
-  };
-};
+/** The settings of a rule nobody changed: runs for everyone it is activated for, never blocks. */
+export const defaultRuleMeta = (): Required<RuleMeta> => ({
+  activatedForUsers: [],
+  activatedForTeams: [],
+  activatedForClubs: [],
+  deactivatedForUsers: [],
+  deactivatedForTeams: [],
+  deactivatedForClubs: [],
+  blocking: false,
+  notBlockingForClubs: [],
+});
+
+/** The settings stored on a rule's row, with the defaults for what is missing. */
+export const ruleMeta = (rule: Pick<Rule, "meta"> | undefined): Required<RuleMeta> => ({
+  ...defaultRuleMeta(),
+  ...((rule?.meta ?? {}) as Partial<RuleMeta>),
+});

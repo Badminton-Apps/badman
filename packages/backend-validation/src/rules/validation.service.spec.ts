@@ -1,6 +1,6 @@
 import { Rule, Team } from "@badman/backend-database";
 import { ValidationRule } from "./_rule.base";
-import { RuleMeta, ValidationService } from "./validation.service";
+import { defaultRuleMeta, RuleMeta, ruleMeta, ValidationService } from "./validation.service";
 
 type Data = { value: number };
 type Err = { message: string; blocking?: boolean };
@@ -208,5 +208,40 @@ describe("ValidationService", () => {
 
     expect(result.blocked).toBe(false);
     await expect(service.anyRuleBlocks({ clubId: "club-a" })).resolves.toBe(false);
+  });
+
+  it("does not cache settings read before the cache was cleared", async () => {
+    let finishOldRead: (rows: Rule[]) => void = () => undefined;
+    const findAll = jest
+      .spyOn(Rule, "findAll")
+      .mockImplementationOnce(
+        () => new Promise<Rule[]>((resolve) => (finishOldRead = resolve)) as never
+      )
+      .mockResolvedValue([ruleRow("FailingRule", true, { blocking: true })]);
+
+    const oldRead = service.anyRuleBlocks({ clubId: "club-a" });
+    await service.clearCache();
+    finishOldRead([ruleRow("FailingRule", true)]);
+    await expect(oldRead).resolves.toBe(false);
+
+    await expect(service.anyRuleBlocks({ clubId: "club-a" })).resolves.toBe(true);
+    expect(findAll).toHaveBeenCalledTimes(2);
+  });
+
+  describe("ruleMeta", () => {
+    it("fills in the defaults for a row without settings", () => {
+      expect(ruleMeta({ meta: undefined })).toEqual(defaultRuleMeta());
+      expect(defaultRuleMeta()).toMatchObject({ blocking: false, notBlockingForClubs: [] });
+    });
+
+    it("keeps what the row stores", () => {
+      expect(ruleMeta({ meta: { blocking: true, deactivatedForClubs: ["club-a"] } })).toMatchObject(
+        {
+          blocking: true,
+          deactivatedForClubs: ["club-a"],
+          activatedForClubs: [],
+        }
+      );
+    });
   });
 });

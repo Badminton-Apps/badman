@@ -1,10 +1,12 @@
 import { AssemblyValidationService } from "@badman/backend-assembly";
 import { Authorize, globalClaim, User } from "@badman/backend-authorization";
-import { Player, Rule } from "@badman/backend-database";
-import { RuleMeta } from "@badman/backend-validation";
+import { Club, Logging, Player, Rule } from "@badman/backend-database";
+import { defaultRuleMeta, ruleMeta } from "@badman/backend-validation";
+import { LoggingAction } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 import { Args, Field, ID, InputType, Mutation, ObjectType, Query, Resolver } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
+import { Sequelize } from "sequelize-typescript";
 import { assertUUID } from "../../../utils/assert-uuid";
 import { ErrorCode } from "../../../utils/error-codes";
 
@@ -62,7 +64,10 @@ export class UpdateLineUpRuleInput {
 export class LineUpRuleResolver {
   private readonly logger = new Logger(LineUpRuleResolver.name);
 
-  constructor(private readonly assemblyService: AssemblyValidationService) {}
+  constructor(
+    private readonly assemblyService: AssemblyValidationService,
+    private readonly sequelize: Sequelize
+  ) {}
 
   @Authorize(globalClaim("edit:competition"))
   @Query(() => [LineUpRuleObject])
@@ -92,70 +97,110 @@ export class LineUpRuleResolver {
         extensions: { code: ErrorCode.BAD_USER_INPUT, field: "blocking", value: data.blocking },
       });
     }
-    for (const field of ["notBlockingForClubs", "deactivatedForClubs"] as const) {
-      for (const clubId of data[field] ?? []) {
-        assertUUID(clubId, field);
-      }
-    }
+    const notBlockingForClubs = await this.existingClubs(
+      "notBlockingForClubs",
+      data.notBlockingForClubs
+    );
+    const deactivatedForClubs = await this.existingClubs(
+      "deactivatedForClubs",
+      data.deactivatedForClubs
+    );
 
     const group = this.assemblyService.group;
-    const row =
-      (await Rule.findOne({ where: { group, name: data.name } })) ??
-      (await Rule.create({
-        group,
-        name: data.name,
-        description: registered.description,
-        activated: true,
-        meta: emptyMeta(),
-      }));
+    const transaction = await this.sequelize.transaction();
+    let updated: Rule;
+    try {
+      // Locked, so two admins changing the same rule do not overwrite each other's lists.
+      const row =
+        (await Rule.findOne({
+          where: { group, name: data.name },
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        })) ??
+        (await Rule.create(
+          {
+            group,
+            name: data.name,
+            description: registered.description,
+            activated: true,
+            meta: defaultRuleMeta(),
+          },
+          { transaction }
+        ));
 
-    const meta = { ...emptyMeta(), ...((row.meta ?? {}) as Partial<RuleMeta>) };
-    const updated = await row.update({
-      activated: data.activated ?? row.activated,
-      meta: {
-        ...meta,
-        blocking: data.blocking ?? meta.blocking ?? false,
-        notBlockingForClubs: data.notBlockingForClubs ?? meta.notBlockingForClubs ?? [],
-        deactivatedForClubs: data.deactivatedForClubs ?? meta.deactivatedForClubs,
-      },
-    });
+      const before = { activated: row.activated, meta: ruleMeta(row) };
+      const meta = {
+        ...before.meta,
+        blocking: data.blocking ?? before.meta.blocking,
+        notBlockingForClubs: notBlockingForClubs ?? before.meta.notBlockingForClubs,
+        deactivatedForClubs: deactivatedForClubs ?? before.meta.deactivatedForClubs,
+      };
+      updated = await row.update(
+        { activated: data.activated ?? row.activated, meta },
+        { transaction }
+      );
+
+      await Logging.create(
+        {
+          action: LoggingAction.LineUpRuleChanged,
+          playerId: user.id,
+          meta: { rule: data.name, before, after: { activated: updated.activated, meta } },
+        },
+        { transaction }
+      );
+
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
 
     // The rule settings are cached for a few minutes; this instance picks up the change now.
     await this.assemblyService.clearCache();
-    this.logger.log(
-      `User ${user.id} changed line-up rule ${data.name}: ${JSON.stringify({
-        activated: updated.activated,
-        meta: updated.meta,
-      })}`
-    );
+    this.logger.log(`User ${user.id} changed line-up rule ${data.name}`);
 
     return toObject(registered, updated);
   }
-}
 
-const emptyMeta = (): RuleMeta => ({
-  activatedForUsers: [],
-  activatedForTeams: [],
-  activatedForClubs: [],
-  deactivatedForUsers: [],
-  deactivatedForTeams: [],
-  deactivatedForClubs: [],
-  blocking: false,
-  notBlockingForClubs: [],
-});
+  /**
+   * The club ids of a list without duplicates, refused with `BAD_USER_INPUT` when one is not a
+   * UUID and with `CLUB_NOT_FOUND` (listing them in `clubIds`) when a club does not exist.
+   */
+  private async existingClubs(
+    field: "notBlockingForClubs" | "deactivatedForClubs",
+    clubIds: string[] | undefined
+  ): Promise<string[] | undefined> {
+    if (!clubIds) return undefined;
+    const unique = [...new Set(clubIds)];
+    for (const clubId of unique) {
+      assertUUID(clubId, field);
+    }
+    if (unique.length === 0) return unique;
+
+    const found = await Club.findAll({ where: { id: unique }, attributes: ["id"] });
+    const foundIds = new Set(found.map((club) => club.id.toLowerCase()));
+    const missing = unique.filter((id) => !foundIds.has(id.toLowerCase()));
+    if (missing.length > 0) {
+      throw new GraphQLError(`Clubs not found: ${missing.join(", ")}`, {
+        extensions: { code: ErrorCode.CLUB_NOT_FOUND, field, clubIds: missing },
+      });
+    }
+    return unique;
+  }
+}
 
 function toObject(
   rule: { name: string; description: string; canBlock: boolean },
   row: Rule | undefined
 ): LineUpRuleObject {
-  const meta = { ...emptyMeta(), ...((row?.meta ?? {}) as Partial<RuleMeta>) };
+  const meta = ruleMeta(row);
   return {
     name: rule.name,
     description: rule.description,
     activated: row?.activated ?? true,
     blocking: rule.canBlock && meta.blocking === true,
     canBlock: rule.canBlock,
-    notBlockingForClubs: meta.notBlockingForClubs ?? [],
-    deactivatedForClubs: meta.deactivatedForClubs ?? [],
+    notBlockingForClubs: meta.notBlockingForClubs,
+    deactivatedForClubs: meta.deactivatedForClubs,
   };
 }

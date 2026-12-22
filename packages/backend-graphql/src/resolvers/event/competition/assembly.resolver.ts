@@ -22,6 +22,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
@@ -165,17 +166,7 @@ export class AssemblyResolver {
           rankingDate,
           // Saved for the first time after the start: there is no line-up from the start to keep.
           changedAfterStartAt: started ? now : undefined,
-          assembly: {
-            single1: assembly?.single1 || undefined,
-            single2: assembly?.single2 || undefined,
-            single3: assembly?.single3 || undefined,
-            single4: assembly?.single4 || undefined,
-            double1: (assembly?.double1 || []).filter((id) => id != null),
-            double2: (assembly?.double2 || []).filter((id) => id != null),
-            double3: (assembly?.double3 || []).filter((id) => id != null),
-            double4: (assembly?.double4 || []).filter((id) => id != null),
-            subtitudes: assembly?.subtitudes || [],
-          },
+          assembly: mergeLineUp(undefined, assembly),
         } as Assembly,
       });
 
@@ -247,20 +238,34 @@ export class AssemblyResolver {
     });
     const lineUp = mergeLineUp(stored?.assembly, input);
 
-    const result = await this.assemblyService.validate(
-      {
-        encounterId: input.encounterId,
-        teamId: input.teamId,
-        systemId: input.systemId,
-        ...lineUp,
-      },
-      runFor
-    );
-    if (!result.blocked) return;
+    let result: AssemblyOutput;
+    try {
+      result = await this.assemblyService.validate(
+        {
+          encounterId: input.encounterId,
+          teamId: input.teamId,
+          systemId: input.systemId,
+          ...lineUp,
+        },
+        runFor
+      );
+    } catch (error) {
+      // A data problem (for example a missing season or sub-event) must not block a club that
+      // may well be in order: save, and let us know (BAD-452).
+      this.logger.error(
+        `Could not check the blocking line-up rules for team ${team.id} in encounter ${input.encounterId}; saving anyway`,
+        error
+      );
+      Sentry.captureException(error);
+      return;
+    }
 
+    // Decided from the errors themselves, not from a summary flag.
     const errors = (result.errors ?? [])
-      .filter((error) => error.blocking)
+      .filter((error) => error.blocking === true)
       .map(({ message, params }) => ({ message, params }));
+    if (errors.length === 0) return;
+
     this.logger.warn(
       `User ${user.id} refused to save the assembly of team ${team.id} in encounter ${input.encounterId}: ${ErrorCode.VALIDATION_FAILED} (${errors.map((e) => e.message).join(", ")})`
     );

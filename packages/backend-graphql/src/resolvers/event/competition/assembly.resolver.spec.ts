@@ -4,9 +4,12 @@ import { Assembly, EncounterCompetition, Player, Team } from "@badman/backend-da
 import { AssemblyValidationService } from "@badman/backend-assembly";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { AssemblyResolver } from "./assembly.resolver";
+import * as Sentry from "@sentry/nestjs";
+import { AssemblyResolver, mergeLineUp } from "./assembly.resolver";
 import { ErrorCode } from "../../../utils/error-codes";
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
+
+jest.mock("@sentry/nestjs", () => ({ captureException: jest.fn() }));
 
 describe("AssemblyResolver", () => {
   let resolver: AssemblyResolver;
@@ -637,6 +640,34 @@ describe("AssemblyResolver", () => {
         expect(mockEncounterGamesService.generateGames).not.toHaveBeenCalled();
       });
 
+      it("decides from the errors, also when the result carries no blocked flag", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({ valid: false, errors: [blockingError] });
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(resolver.createAssembly(captain(), input)).rejects.toMatchObject({
+          extensions: { code: ErrorCode.VALIDATION_FAILED, issue: "line-up-rules" },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+      });
+
+      it("saves when the check itself fails, and reports it", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        const failure = new Error("No sub event found");
+        mockAssemblyService.validate.mockRejectedValue(failure);
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const logged = jest.spyOn(resolver["logger"], "error").mockImplementation();
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(captain(), input)).resolves.toBe(saved);
+        expect(Sentry.captureException).toHaveBeenCalledWith(failure);
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining("saving anyway"), failure);
+      });
+
       it("checks the line-up as it will be saved, with the club of the team", async () => {
         jest.useFakeTimers({ now: at("19:30") });
         mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
@@ -874,6 +905,58 @@ describe("AssemblyResolver", () => {
       expect(result).toEqual([
         expect.objectContaining({ id: "p1", fullName: "A", single: 5, double: 7, mix: 7 }),
       ]);
+    });
+  });
+});
+
+describe("mergeLineUp", () => {
+  const stored = {
+    single1: "p1",
+    single2: "p2",
+    double1: ["p1", "p3"],
+    double2: ["p2", "p4"],
+    subtitudes: ["p5"],
+  };
+
+  it("keeps the stored fields the input leaves out", () => {
+    expect(mergeLineUp(stored, { encounterId: "e", teamId: "t", single2: "p6" })).toEqual({
+      single1: "p1",
+      single2: "p6",
+      single3: undefined,
+      single4: undefined,
+      double1: ["p1", "p3"],
+      double2: ["p2", "p4"],
+      double3: [],
+      double4: [],
+      subtitudes: ["p5"],
+    });
+  });
+
+  it("replaces a field the input clears, and drops empty places in the doubles", () => {
+    const merged = mergeLineUp(stored, {
+      encounterId: "e",
+      teamId: "t",
+      single1: null as unknown as string,
+      double1: ["p7", null as unknown as string],
+      subtitudes: [],
+    });
+
+    expect(merged.single1).toBeNull();
+    expect(merged.double1).toEqual(["p7"]);
+    expect(merged.subtitudes).toEqual([]);
+  });
+
+  it("builds a full line-up from the input alone for a new line-up", () => {
+    expect(mergeLineUp(undefined, { encounterId: "e", teamId: "t", single1: "p1" })).toEqual({
+      single1: "p1",
+      single2: undefined,
+      single3: undefined,
+      single4: undefined,
+      double1: [],
+      double2: [],
+      double3: [],
+      double4: [],
+      subtitudes: [],
     });
   });
 });
