@@ -3196,7 +3196,6 @@
         "setRisersFallers": "Stel stijgers/dalers in",
         "openCloseDate": "Openen/sluiten datum",
         "makeOfficial": "Officieel maken",
-        "openCloseEncounterChangeDate": "Openen/sluiten verplaatsen ontmoetingen",
         "makeUnofficial": "Unofficieel maken",
         "sync": "Synchroniseren",
         "messages": {
@@ -3237,24 +3236,6 @@
         },
         "successMessage": "Competitie succesvol verwijderd van platform",
         "errorMessage": "Fout bij het verwijderen van de competitie"
-      },
-      "openCloseEncounterChangeDateDialog": {
-        "title": "Open/sluit verplaatsen ontmoetingen",
-        "form": {
-          "changeOpenDate": "Open aanvragen",
-          "changeCloseRequestDatePeriod1": "Sluit nieuwe aanvragen (periode 1)",
-          "changeCloseDatePeriod1": "Sluit aanvaarde aanvragen (periode 1)",
-          "changeCloseRequestDatePeriod2": "Sluit nieuwe aanvragen (periode 2)",
-          "changeCloseDatePeriod2": "Sluit aanvaarde aanvragen (periode 2)"
-        },
-        "buttons": {
-          "cancel": "Annuleren",
-          "save": "Opslaan"
-        },
-        "messages": {
-          "success": "Datum succesvol bijgewerkt",
-          "error": "Fout bij het bijwerken van de datum. Probeer het opnieuw."
-        }
       },
       "competitionStatusDialog": {
         "title": "Competitie {status} maken?",
@@ -3665,6 +3646,10 @@
         "title": "Verplaatsingen gesloten",
         "message": "Het verplaatsen van ontmoetingen is momenteel gesloten. Probeer later opnieuw."
       },
+      "closedWindow": {
+        "opensOn": "Het verplaatsen van ontmoetingen kan vanaf {date}.",
+        "closedOn": "Het verplaatsen van ontmoetingen kon tot en met {date}."
+      },
       "encounterNotFound": "Ontmoeting niet gevonden",
       "proposals": {
         "title": "Voorstellen",
@@ -3756,7 +3741,6 @@
               "success": "Aanvraag verstuurd",
               "error": "Fout bij het versturen van de aanvraag",
               "duplicateDate": "Deze datum is al voorgesteld",
-              "deadlinePassed": "De deadline voor het aanvragen van datumwijzigingen is verstreken",
               "outsideCompetitionSeason": "Datum valt buiten het competitieseizoen",
               "dateNotEndorsed": "Deze datum is niet door de uitploeg goedgekeurd",
               "validationFailed": "Deze datum kon niet worden gevalideerd",

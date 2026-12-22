@@ -657,7 +657,6 @@
       "export": "Exporter",
       "setRisersFallers": "Définir les montées/descentes",
       "openCloseDate": "Ouvrir/Fermer la date",
-      "openCloseEncounterChangeDate": "Ouvrir/Fermer la modification de la date de rencontre",
       "makeOfficial": "Rendre officiel",
       "makeUnofficial": "Rendre non officiel",
       "sync": "Synchroniser",
@@ -2132,6 +2131,10 @@
         "title": "Déplacements fermés",
         "message": "Le déplacement des rencontres est actuellement fermé. Veuillez réessayer plus tard."
       },
+      "closedWindow": {
+        "opensOn": "Le déplacement des rencontres ouvre le {date}.",
+        "closedOn": "Le déplacement des rencontres était possible jusqu'au {date} inclus."
+      },
       "encounterNotFound": "Rencontre non trouvée",
       "proposals": {
         "title": "Propositions",
@@ -2223,7 +2226,6 @@
               "success": "Demande envoyée avec succès",
               "error": "Erreur lors de l'envoi de la demande",
               "duplicateDate": "Cette date a déjà été proposée",
-              "deadlinePassed": "La date limite pour demander une modification de date est dépassée",
               "outsideCompetitionSeason": "La date est en dehors de la saison compétitive",
               "dateNotEndorsed": "Cette date n'a pas été approuvée par l'équipe adverse",
               "validationFailed": "Cette date n'a pas pu être validée",

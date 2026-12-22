@@ -3416,7 +3416,6 @@
         "export": "Export",
         "setRisersFallers": "Set risers/fallers",
         "openCloseDate": "Open/Close date",
-        "openCloseEncounterChangeDate": "Open / close move encounters",
         "makeOfficial": "Make official",
         "makeUnofficial": "Make unofficial",
         "sync": "Sync",
@@ -3484,24 +3483,6 @@
         "messages": {
           "success": "Open/Close date successfully updated",
           "error": "Error updating open/close date"
-        }
-      },
-      "openCloseEncounterChangeDateDialog": {
-        "title": "Open / close move encounters",
-        "form": {
-          "changeOpenDate": "Open Requests",
-          "changeCloseRequestDatePeriod1": "Close New Requests (Period 1)",
-          "changeCloseDatePeriod1": "Close Accept Requests (Period 1)",
-          "changeCloseRequestDatePeriod2": "Close New Requests (Period 2)",
-          "changeCloseDatePeriod2": "Close Accept Requests (Period 2)"
-        },
-        "buttons": {
-          "cancel": "Cancel",
-          "save": "Save"
-        },
-        "messages": {
-          "success": "Dates updated successfully.",
-          "error": "Failed to update dates. Please try again."
         }
       },
       "risersFallersDialog": {
@@ -3886,6 +3867,10 @@
         "title": "Rescheduling closed",
         "message": "Encounter rescheduling is currently closed. Please check back later."
       },
+      "closedWindow": {
+        "opensOn": "Encounter rescheduling opens on {date}.",
+        "closedOn": "Encounter rescheduling was possible up to and including {date}."
+      },
       "encounterNotFound": "Encounter not found",
       "proposals": {
         "title": "Proposal",
@@ -3977,7 +3962,6 @@
               "success": "Request sent successfully",
               "error": "Error sending request",
               "duplicateDate": "This date has already been proposed",
-              "deadlinePassed": "The deadline for requesting date changes has passed",
               "outsideCompetitionSeason": "Date is outside the competition season",
               "dateNotEndorsed": "This date has not been endorsed by the away team",
               "validationFailed": "This date could not be validated",
