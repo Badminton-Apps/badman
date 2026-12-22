@@ -1,4 +1,9 @@
-import { ExecutionContext, ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import {
+  ExecutionContext,
+  ForbiddenException,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { Authenticated, Authorize, LoggedIn, Public } from "../decorators/authorize.decorator";
 import { Permission } from "../permissions";
@@ -15,8 +20,15 @@ function player(permissions: string[]) {
   };
 }
 
-function graphqlContext(handler: object, cls: object, args: unknown, req: Request, field = "op") {
-  const info = { path: { key: field, prev: undefined } };
+function graphqlContext(
+  handler: object,
+  cls: object,
+  args: unknown,
+  req: Request,
+  field = "op",
+  parentType = "Query"
+) {
+  const info = { path: { key: field, prev: undefined }, parentType: { name: parentType } };
   return {
     getType: () => "graphql",
     getHandler: () => handler,
@@ -83,8 +95,34 @@ describe("PolicyGuard", () => {
       graphqlContext(Resolver.prototype[handler], Resolver, {}, { authPayload: { sub } })
     );
 
-  it("lets operations without a marker through (until every operation is converted)", async () => {
+  it("lets queries and field resolvers without a marker through", async () => {
     await expect(run("unmarked", undefined)).resolves.toBe(true);
+  });
+
+  it("refuses a mutation without a marker, also for a player", async () => {
+    const req = { user: player(["edit-any:club"]), authPayload: { sub: "auth0|1" } };
+    await expect(
+      guard.canActivate(
+        graphqlContext(Resolver.prototype.unmarked, Resolver, {}, req, "op", "Mutation")
+      )
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("refuses a REST handler without a marker", async () => {
+    await expect(
+      guard.canActivate(httpContext(Resolver.prototype.unmarked, Resolver, {}))
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("logs the class and handler of an unmarked operation before refusing it", async () => {
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    await expect(
+      guard.canActivate(httpContext(Resolver.prototype.unmarked, Resolver, {}))
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(error).toHaveBeenCalledWith(
+      "Resolver.unmarked declares no authorization marker; refused"
+    );
+    error.mockRestore();
   });
 
   it("lets anyone call a public operation", async () => {

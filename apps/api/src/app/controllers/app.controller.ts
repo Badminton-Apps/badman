@@ -41,6 +41,8 @@ export class AppController {
     return { version: versionPackage.version };
   }
 
+  // Public as before: clubs, halls, availability and teams of a season, no personal data.
+  @Public()
   @Get("planner")
   async getPlanner(@Res() res: FastifyReply, @Query() query: { season: string }) {
     this.logger.debug("Generating planner");

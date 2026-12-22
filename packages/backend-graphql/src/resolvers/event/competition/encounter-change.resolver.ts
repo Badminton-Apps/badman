@@ -14,7 +14,14 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  LoggedIn,
+  Permission,
+  User,
+} from "@badman/backend-authorization";
 import { HallCapacity } from "@badman/backend-change-encounter";
 import {
   FinalizeEncounterChangeInput,
@@ -85,6 +92,8 @@ export class EncounterChangeCompetitionResolver {
     return this.encounterChangeService.hallCapacity({ encounterId, from, to });
   }
 
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => ProposeEncounterChangeDatesResult)
   async proposeEncounterChangeDates(
     @User() user: Player,
@@ -93,6 +102,8 @@ export class EncounterChangeCompetitionResolver {
     return this.encounterChangeService.propose(user, input);
   }
 
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => TriageEncounterChangeResult)
   async triageEncounterChange(
     @User() user: Player,
@@ -101,6 +112,8 @@ export class EncounterChangeCompetitionResolver {
     return this.encounterChangeService.triage(user, input);
   }
 
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => FinalizeEncounterChangeResult)
   async finalizeEncounterChange(
     @User() user: Player,

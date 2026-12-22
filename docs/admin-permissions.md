@@ -46,32 +46,52 @@ FROM security."Claims"
 ORDER BY type, name;
 ```
 
-Known claim names as of 2026-12-09 (unused claims were removed in BAD-393, the club-scoped `add:player` in BAD-370):
+The claim catalog, as of 2026-12-22. Code uses the `Permission` constants from [`permissions.ts`](../packages/utils/src/lib/permissions.ts) (re-exported from `@badman/backend-authorization`), never a string; a migration that adds or removes a claim updates that file, and `permissions.integration.spec.ts` compares it with the database. Club and team claims reach a player through a club role as `<clubId>_<name>`, competition claims through a competition role as `<eventId>_<name>`.
 
-| Name                              | Type   | Purpose                                                 |
-| --------------------------------- | ------ | ------------------------------------------------------- |
-| `add:faq`                         | global | Add FAQ entries                                         |
-| `add:club`                        | global | Add a new club                                          |
-| `add:player`                      | global | Create a player by hand (`createPlayer`)                |
-| `change:enrollment`               | global | Open/close enrollment settings; enroll after the deadline (BAD-399) |
-| `change:job`                      | global | Run/edit cron jobs, inspect queues                      |
-| `change:transfer`                 | global | Accept/reject player transfers                          |
-| `edit:claims`                     | global | Assign claims to players (full admin in practice)       |
-| `edit:competition`                | global | Edit competitions; enroll after the deadline (BAD-399)  |
-| `edit:faq`                        | global | Edit FAQ content                                        |
-| `edit:ranking`                    | global | Edit ranking systems and players' rankings              |
-| `edit:system-settings`            | global | Edit system settings                                    |
-| `export-exceptions:competition`   | global | Export competition exceptions                           |
-| `export-locations:competition`    | global | Export competition locations                            |
-| `export-teams:competition`        | global | Export competition teams                                |
-| `re-sync:points`                  | global | Re-sync ranking points                                  |
-| `sync:competition`                | global | Sync competition data                                   |
-| `sync:tournament`                 | global | Sync tournament data                                    |
-| `view-any:enrollment-competition` | global | View any club's enrollment (frontend only, see BAD-396) |
-| `edit:club`                       | club   | Edit own club                                           |
-| `edit-any:club`                   | club   | Edit any club                                           |
-| `edit:location`                   | club   | Edit locations in own club                              |
-| `view:enrollment-competition`     | club   | View own club's enrollment (frontend only, see BAD-396) |
+| Name | Type | Constant | Purpose |
+| --- | --- | --- | --- |
+| `add:club` | global | `Permission.AddClub` | Add a new club |
+| `add:competition` | global | `Permission.AddCompetition` | Create or copy a competition |
+| `add:event` | global | `Permission.AddEvent` | Add sub-events to a ranking group |
+| `add:faq` | global | `Permission.AddFaq` | Add FAQ entries |
+| `add:player` | global | `Permission.AddPlayer` | Create a player by hand (`createPlayer`) |
+| `change-any:encounter` | global | `Permission.ChangeAnyEncounter` | Change any encounter (dates, results, captains); edit the moving-encounters setting |
+| `change-base:team` | global | `Permission.ChangeBaseTeam` | Change a team's base players |
+| `change:enrollment` | global | `Permission.ChangeEnrollment` | Open/close enrollment settings; enroll after the deadline (BAD-399) |
+| `change:job` | global | `Permission.ChangeJob` | Run/edit cron jobs, inspect queues, queue jobs |
+| `change:transfer` | global | `Permission.ChangeTransfer` | Accept/reject player transfers; confirm memberships |
+| `delete-any:tournament` | global | `Permission.DeleteAnyTournament` | Delete a tournament |
+| `delete:competition` | global | `Permission.DeleteCompetition` | Delete a competition |
+| `delete:player` | global | `Permission.DeletePlayer` | Delete a player |
+| `details-any:player` | global | `Permission.DetailsAnyPlayer` | See every player's contact details and birth date |
+| `details-any:team` | global | `Permission.DetailsAnyTeam` | See every team's phone and email |
+| `edit-any:club` | global | `Permission.EditAnyClub` | Edit any club, its teams, locations, memberships and roles |
+| `edit-any:player` | global | `Permission.EditAnyPlayer` | Edit any player; see login ids; decide profile claims |
+| `edit-any:tournament` | global | `Permission.EditAnyTournament` | Edit any tournament |
+| `edit:claims` | global | `Permission.EditClaims` | Assign claims to players and roles (full admin in practice) |
+| `edit:competition` | global | `Permission.EditCompetition` | Edit competitions; enroll after the deadline (BAD-399) |
+| `edit:faq` | global | `Permission.EditFaq` | Edit FAQ content |
+| `edit:ranking` | global | `Permission.EditRanking` | Edit ranking systems and players' rankings |
+| `edit:system-settings` | global | `Permission.EditSystemSettings` | Edit system settings |
+| `export-exceptions:competition` | global | `Permission.ExportExceptionsCompetition` | Export competition exceptions |
+| `export-locations:competition` | global | `Permission.ExportLocationsCompetition` | Export competition locations |
+| `export-teams:competition` | global | `Permission.ExportTeamsCompetition` | Export competition teams |
+| `remove:club` | global | `Permission.RemoveClub` | Delete a club |
+| `remove:event` | global | `Permission.RemoveEvent` | Remove sub-events from a ranking group |
+| `re-sync:points` | global | `Permission.ResyncPoints` | Re-sync ranking points |
+| `sync:competition` | global | `Permission.SyncCompetition` | Sync competition data |
+| `sync:tournament` | global | `Permission.SyncTournament` | Sync tournament data |
+| `view-any:enrollment-competition` | global | `Permission.ViewAnyEnrollmentCompetition` | View any club's enrollment (frontend only, see BAD-396) |
+| `details:player` | club | `Permission.DetailsPlayer` | Club claim, not checked yet (no rule says which club sees which player) |
+| `details:team` | club | `Permission.DetailsTeam` | See the club's teams' phone and email |
+| `edit:club` | club | `Permission.EditClub` | Edit the club, its teams and memberships; decide profile claims of its members |
+| `edit:location` | club | `Permission.EditLocation` | Edit the club's locations and their availability |
+| `edit:role` | club | `Permission.EditRole` | Manage the club's roles |
+| `view:enrollment-competition` | club | `Permission.ViewEnrollmentCompetition` | View own club's enrollment (frontend only, see BAD-396) |
+| `change:encounter` | team | `Permission.ChangeEncounter` | Move the club's encounters (encounter changes) |
+| `edit:team` | team | `Permission.EditTeam` | Edit the club's teams' players and line-ups |
+| `enter:results` | team | `Permission.EnterResults` | Enter results of the club's encounters |
+| `view:enrollment-competition` | competition | `Permission.ViewEnrollmentCompetitionForEvent` | View a competition's enrollments (competition role) |
 
 After the enrollment deadline only Badminton Vlaanderen can still create teams and enrollments: `change:enrollment`, `edit:competition` or `edit-any:club`. See [enrollment-rules.md](enrollment-rules.md).
 
@@ -239,7 +259,7 @@ npm run seed:admin
 
 1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS, with the signing key named by the token's `kid`, puts the payload on `request.authPayload` and loads the `Player` row into `request.user`. A login without a player leaves `request.user` empty. Does **not** block requests without a token — access control is left to the operation's marker (`PolicyGuard`) or the resolver.
 2. The `@User()` decorator returns `request.user`, or an `AnonymousUser` that fails every permission check in every environment (BAD-471).
-3. Resolver calls `await user.hasAnyPermission([...])` — a simple `Array.includes` over a flat string array.
+3. `PolicyGuard` checks the operation's marker (`@Authorize(...)` policies, or `@LoggedIn()` with `holds()` inside, BAD-474). Policies and `holds()` call `user.hasAnyPermission([...])`, a simple `Array.includes` over a flat string array, with strings built from the `Permission` constants. Resolvers no longer call it themselves.
 4. That array is built by `getPermissions()` on the Player model:
    - Direct claims → their `.name` verbatim (e.g. `"edit:claims"`)
    - Role claims → prefixed with the role's `linkId` (e.g. `"<club-uuid>_edit:club"`)
@@ -257,11 +277,9 @@ Permission string conventions:
 
 #### 🔴 Critical
 
-**No permission name constants.**
-Claim strings are hardcoded across ~30 resolver files (`"edit:claims"`, `"edit:ranking"`, `"change:enrollment"`, …). A typo silently grants no access with no error. A single `permissions.ts` constants file would catch this at compile time.
+**~~No permission name constants.~~** Fixed in BAD-474: every claim is a `Permission` constant, policies and `holds()` only accept those, and a test compares them with the database.
 
-**`canExecute` utility exists but is never used.**
-`libs/backend/graphql/src/utils/can-exexcute.ts` defines a structured permission-check helper. Zero imports. Every resolver re-implements the same inline `if (!(await user.hasAnyPermission([...]))) throw new UnauthorizedException(...)` pattern. Either adopt it everywhere or delete it.
+**~~`canExecute` utility exists but is never used.~~** Fixed in BAD-474: deleted; checks are declared with `@Authorize` or made with `holds()`.
 
 **~~Dev mode grants all permissions automatically.~~** Fixed in BAD-471: the anonymous user fails every check in every environment.
 
@@ -272,7 +290,7 @@ Claim strings are hardcoded across ~30 resolver files (`"edit:claims"`, `"edit:r
 
 **~~`Role.locked` is not enforced.~~** Fixed in BAD-471: a locked role (a predefined system role) is only changed or deleted by `edit:claims` holders; club admins may add and remove members, but not the last one.
 
-**Inconsistent fallback patterns.**
+**Inconsistent fallback patterns.** (BAD-474 kept each operation's grants as they were; the rule is still open.)
 Some resolvers check `[scoped, edit-any:X]` (correct), others check only the scoped form (incomplete). `claim.resolver.ts` has no `edit-any` fallback at all. No documented rule for when a global override should exist.
 
 **Frontend wildcard matching, backend has none.**
@@ -291,8 +309,7 @@ Claim grants and role assignments have no history beyond `createdAt`/`updatedAt`
 **Backwards-compat seeder code should be a migration.**
 `database/seeders/utils/permissions.ts` — `ensureRole()` checks at runtime whether the old `clubId` column exists. This belongs in a one-time migration, not in code that runs on every seed.
 
-**Mixed null-check patterns before permission calls.**
-Some resolvers: `if (!user || !(await user.hasAnyPermission(...)))`. Others assume `user` is always defined. No consistent guard contract.
+**~~Mixed null-check patterns before permission calls.~~** Fixed in BAD-474: the marker decides who may call, and `holds()` refuses a missing or anonymous user.
 
 ---
 
@@ -300,31 +317,13 @@ Some resolvers: `if (!user || !(await user.hasAnyPermission(...)))`. Others assu
 
 Priority order — each item is independent and can be done in isolation.
 
-#### 1. Centralize claim name constants (Low effort, High value)
+#### 1. Centralize claim name constants
 
-Create `libs/backend/authorization/src/permissions.ts` (or `libs/backend/database/src/models/security/permissions.ts`) with a plain const object:
+Done in BAD-474: the `Permission` catalog in [`permissions.ts`](../packages/utils/src/lib/permissions.ts). Policies (`globalClaim`, `clubClaim`, `teamClaim`) and `holds()` only take its constants.
 
-```typescript
-export const Permission = {
-  EDIT_CLAIMS: "edit:claims",
-  CHANGE_ENROLLMENT: "change:enrollment",
-  EDIT_ANY_CLUB: "edit-any:club",
-  // ...
-} as const;
+#### 2. Wire up or delete `canExecute`
 
-export type PermissionKey = (typeof Permission)[keyof typeof Permission];
-```
-
-All resolvers import from here. Typos become compile errors.
-
-#### 2. Wire up or delete `canExecute` (Low effort)
-
-`libs/backend/graphql/src/utils/can-exexcute.ts` already exists. Either:
-
-- Adopt it in all resolvers (replace ~30 inline checks), or
-- Delete it (it's dead code creating confusion).
-
-If adopted, it becomes the single place to add future cross-cutting concerns (logging, rate limiting, audit trail).
+Done in BAD-474: deleted. Every mutation and REST route declares its permission with a marker (`@Authorize`, `@LoggedIn`, `@Public`); decisions inside a resolver use `holds()`.
 
 #### 3. Fix `null_edit:club` — skip global roles in prefix (Low effort)
 

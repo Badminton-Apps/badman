@@ -106,7 +106,7 @@ Each package is a compiled workspace library: `tsc` emits to `<pkg>/dist`, consu
 
 - `@badman/backend-database` — All Sequelize models + `DatabaseModule`, and `findLatestRankingPlaces` (`src/queries/`): the one lookup for "a player's ranking place on or before date X for ranking system Y". Use it instead of a `RankingPlace` include or raw query.
 - `@badman/backend-graphql` — All resolvers + `GrapqhlModule` + scalars + query utilities
-- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` / `@Authenticated` markers and policy helpers, `@Login()` decorator, `Auth0UserinfoService`, `@User()` decorator, `@AllowAnonymous()`, test helper `authorizationOutcome`
+- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` / `@Authenticated` markers and policy helpers, `@Login()` decorator, `Auth0UserinfoService`, `@User()` decorator, `@AllowAnonymous()`, test helpers `authorizationOutcome` and `expectRequiresAny`
 - `@badman/backend-queue` — Bull queue setup, queue name constants
 - `@badman/backend-translate` — `nestjs-i18n` module, i18n JSON files (assets ship inside the package's `dist`)
 - `@badman/backend-enrollment` — Enrollment validation rule engine
@@ -137,7 +137,7 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 - Queries call model statics directly (`Model.findAll`, `Model.findByPk`)
 - Mutations always use a Sequelize transaction with commit/rollback
-- Authorization is declared on every mutation and REST route with `@Authorize(...policies)`, `@Public()` or `@LoggedIn()` (see Auth Flow). Operations on the declaration allow-list still check inline with `user.hasAnyPermission([...])` until they are converted (BAD-468 to BAD-474)
+- Authorization is declared on every mutation and REST route with `@Authorize(...policies)`, `@Public()` or `@LoggedIn()` (see Auth Flow). A decision inside a resolver or service (what a caller sees, which branch a mutation takes) uses `holds(user, ...grants)`; resolvers and controllers never call `user.hasAnyPermission` themselves
 - Slug support: `IsUUID(id)` decides between `findByPk` and `findOne({ where: { slug } })`
 - Paged results use inline `@ObjectType()` with `{ count: number; rows: T[] }`
 - `ListArgs` / `queryFixer()` utilities translate GraphQL filter operators to Sequelize `Op` symbols
@@ -150,8 +150,9 @@ Resolvers live in `packages/backend-graphql/src/resolvers/<domain>/`. Each domai
 
 - `@Public()`: anyone. `@Authenticated()`: a valid login, linked to a player or not (only for the profile claim). `@LoggedIn()`: a caller linked to a player. `@Authorize(a, b, …)`: a linked player for whom at least one policy passes. A method marker replaces a class marker. Never combine `@AllowAnonymous()` with `@Authenticated`/`@LoggedIn`/`@Authorize` (no player is ever set; the declaration test fails).
 - Scope loaders derive the scope from the entity being changed, never from a scope field in the client's input; see the contract.
-- Policy helpers: `globalClaim(p)`, `clubClaim(p, scopeOf)` (`<clubId>_p`), `teamClaim(p, scopeOf)` (`<clubId>_p` for the team's club), `selfPlayer(scopeOf)`. Combine `globalClaim` with a scoped helper when a global claim should also pass. Rules beyond a claim are named policies next to their domain, with unit tests.
-- Anonymous → `UNAUTHENTICATED`; refused → `PERMISSION_DENIED` (with `extensions.policies`). Every mutation and REST route must carry a marker: [`apps/api/src/authorization-declarations/declarations.spec.ts`](apps/api/src/authorization-declarations/declarations.spec.ts) fails otherwise. Operations from before BAD-467 are on its allow-list until converted; never add new ones. Queries stay public without a marker unless they return non-public data.
+- Permissions are the `Permission` constants of the claim catalog ([`packages/utils/src/lib/permissions.ts`](packages/utils/src/lib/permissions.ts), re-exported from `@badman/backend-authorization`), one per row of `security."Claims"`; a migration that adds or removes a claim updates the catalog (the integration test `permissions.integration.spec.ts` compares them). Helpers only take these constants and check the claim type.
+- Policy helpers: `globalClaim(Permission.X)`, `clubClaim(Permission.X, scopeOf)` (`<clubId>_x`), `teamClaim(Permission.X, scopeOf)` (`<clubId>_x` for the team's club), `selfPlayer(scopeOf)`. Combine `globalClaim` with a scoped helper when a global claim should also pass. Rules beyond a claim are named policies next to their domain, with unit tests. Inside a resolver or service: `holds(user, Permission.X, forClub(clubId, Permission.Y))`.
+- Anonymous → `UNAUTHENTICATED`; refused → `PERMISSION_DENIED` (with `extensions.policies`). Every mutation and REST route must carry a marker: `PolicyGuard` refuses one without, and [`declarations.spec.ts`](apps/api/src/authorization-declarations/declarations.spec.ts) (source) and [`runtime-metadata.spec.ts`](apps/api/src/authorization-declarations/runtime-metadata.spec.ts) (what Nest registers) fail. Queries stay public without a marker unless they return non-public data.
 - Errors reach GraphQL clients through `createFormatError` ([`format-error.ts`](packages/backend-graphql/src/utils/format-error.ts)): HTTP exceptions get the registry code for their status (401 `UNAUTHENTICATED`, 403 `PERMISSION_DENIED`, 404 `NOT_FOUND`, other 4xx `BAD_USER_INPUT`), codes set by the thrower are kept, anything else becomes `INTERNAL_ERROR` and is logged there (once). REST routes get the same codes as `{ statusCode, code, message }` from the API's [`ApiExceptionFilter`](apps/api/src/app/filters/api-exception.filter.ts).
 
 The `@User()` decorator returns `request.user`, or an `AnonymousUser` (no `id`) that fails every permission check in every environment. There is no development bypass: get rights locally by logging in as the player `npm run seed:admin` creates. `@Login()` gives the login itself (`sub`, token) for `@Authenticated()` operations. Locked roles (`Role.locked`) are only changed or deleted by `edit:claims` holders; club admins may add and remove members but not the last one.
@@ -269,7 +270,7 @@ Pattern:
 
 1. **Module setup** — use `Test.createTestingModule` with the resolver as a provider and mock `Sequelize` (fake `transaction()` returning `{ commit, rollback }` stubs).
 2. **Model mocks** — use `jest.spyOn(Model, 'staticMethod')` (e.g. `findOne`, `findAll`) to mock Sequelize model statics. Do NOT import the real database.
-3. **Auth** — test the declared marker with `authorizationOutcome(Resolver, "method", { user })` and `testPlayer([...permissions])` from `@badman/backend-authorization` (`{ http: true }` for REST handlers); reference: [`faq.resolver.spec.ts`](packages/backend-graphql/src/resolvers/faq/faq.resolver.spec.ts). Resolvers still on the allow-list use a fake `Player` with a `hasAnyPermission` jest.fn() for their inline check.
+3. **Auth** — test the declared marker with `expectRequiresAny(Resolver, "method", [...permissions])`, or `authorizationOutcome(Resolver, "method", { user })` and `testPlayer([...permissions])` for other cases, from `@badman/backend-authorization` (`{ http: true }` for REST handlers); reference: [`faq.resolver.spec.ts`](packages/backend-graphql/src/resolvers/faq/faq.resolver.spec.ts). A decision made inside with `holds()` is tested on the resolver with `testPlayer([...])` as the user.
 4. **Cleanup** — `afterEach(() => jest.restoreAllMocks())` for isolation.
 5. **Cases to cover for a standard CRUD resolver:**
    - Query returns data
@@ -315,7 +316,7 @@ Long-form internal docs live under [`docs/`](docs/). Skim the relevant ones befo
 
 - [`docs/tech-debt.md`](docs/tech-debt.md) — registry of knowing compromises. Read before introducing one; update in the same commit. Versioned at the top.
 - [`docs/enrollment-old-vs-new.md`](docs/enrollment-old-vs-new.md) — side-by-side comparison of the legacy Angular enrollment wizard vs the new Next.js implementation, with backend cross-references (`createEnrollment`, `createTeam`, `createTeams`, ranking-snapshot logic, validation rules). Read before touching enrollment, team-create, or the new frontend's submit flow.
-- [`docs/admin-permissions.md`](docs/admin-permissions.md) — permission catalog and `${entityId}_edit:*` conventions used by `user.hasAnyPermission(...)` in resolvers.
+- [`docs/admin-permissions.md`](docs/admin-permissions.md) — permission catalog (the `Permission` constants) and the `${entityId}_edit:*` conventions behind the policies and `holds()`.
 - [`docs/ranking-sync.md`](docs/ranking-sync.md), [`docs/ranking-sync-improvements.md`](docs/ranking-sync-improvements.md), [`docs/ranking-sync-recovery.md`](docs/ranking-sync-recovery.md) — federation-sync architecture and operational playbooks for the worker-sync app.
 - [`docs/sync-process.md`](docs/sync-process.md) — overall sync pipeline.
 - [`docs/settings-api-guide.md`](docs/settings-api-guide.md), [`docs/enrollment-settings-frontend.md`](docs/enrollment-settings-frontend.md) — enrollment-settings API + FE guidance.

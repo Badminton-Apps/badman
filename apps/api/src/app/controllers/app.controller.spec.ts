@@ -28,8 +28,8 @@ describe("AppController", () => {
 });
 
 describe("AppController — declared authorization (BAD-468, BAD-474)", () => {
-  it("getVersion is public", async () => {
-    await expect(authorizationOutcome(AppController, "getVersion", { http: true })).resolves.toBe(
+  it.each(["getVersion", "getPlanner"] as const)("%s is public", async (method) => {
+    await expect(authorizationOutcome(AppController, method, { http: true })).resolves.toBe(
       "allowed"
     );
   });

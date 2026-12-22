@@ -1,4 +1,4 @@
-import { expectRequiresAny } from "@badman/backend-authorization";
+import { authorizationOutcome, expectRequiresAny, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
@@ -849,6 +849,20 @@ describe("GamesResolver authorization (declared policies)", () => {
     "%s needs one of %j",
     async (method, permissions) => {
       await expectRequiresAny(GamesResolver, method, permissions);
+    }
+  );
+});
+
+describe("GamesResolver logged-in mutations (BAD-474)", () => {
+  it.each(["createGame", "updateGame"] as const)(
+    "%s needs a login; the permission is checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(GamesResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(GamesResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
     }
   );
 });

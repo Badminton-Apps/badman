@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { LoggedIn, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import {
   EnrollmentInput,
@@ -35,6 +35,8 @@ export class EnrollmentResolver {
     );
   }
 
+  // Logged in; the service checks the team's club after loading it (PERMISSION_DENIED contract).
+  @LoggedIn()
   @Mutation(() => EnrollmentResult, {
     description:
       "Enroll a single team into a single sub-event competition. Idempotent on (teamId, subEventId): re-submitting an already-enrolled pair returns success with alreadyExisted=true. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, PERMISSION_DENIED, TEAM_NOT_FOUND, SUB_EVENT_NOT_FOUND, SEASON_MISMATCH, INTERNAL_ERROR). Only Badminton Vlaanderen can enroll outside the enrollment period.",
