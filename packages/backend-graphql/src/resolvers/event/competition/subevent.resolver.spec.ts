@@ -1,3 +1,4 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { EventCompetition, RankingLastPlace, SubEventCompetition } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
@@ -203,5 +204,15 @@ describe("SubEventCompetitionResolver — averageLevel (BAD-414, S2 C4)", () => 
       NotFoundException
     );
     expect(query).not.toHaveBeenCalled();
+  });
+});
+
+describe("SubEventCompetitionResolver authorization (declared policies)", () => {
+  it.each([
+    ["recalculateSubEventCompetitionRankingPoints", ["re-sync:points"]],
+    ["recalculateStandingSubEvent", ["re-sync:points"]],
+    ["updateSubEventCompetition", ["edit:competition"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(SubEventCompetitionResolver, method, permissions);
   });
 });

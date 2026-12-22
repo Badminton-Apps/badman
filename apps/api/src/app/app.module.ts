@@ -4,7 +4,7 @@ import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { SentryModule } from "@sentry/nestjs/setup";
 import { ApiExceptionFilter } from "./filters/api-exception.filter";
 import { SentryUserInterceptor } from "./interceptors/sentry-user.interceptor";
-import { AppController } from "./controllers";
+import { AppController, DevQueueJobController, QueueJobService } from "./controllers";
 import { CpController } from "./controllers/cp.controller";
 import { ExportController } from "./controllers/export.controller";
 import { AvgLevelService } from "./services/export/avg-level.service";
@@ -103,9 +103,17 @@ const envFilePath = join(projectRoot, envFileName);
     SocketModule,
     TransferLoanModule,
   ],
-  controllers: [AppController, CalendarController, CpController, ExportController],
+  controllers: [
+    AppController,
+    CalendarController,
+    CpController,
+    ExportController,
+    // Queues jobs without a login for local scripts; never loaded outside development.
+    ...(process.env.NODE_ENV === "development" ? [DevQueueJobController] : []),
+  ],
   providers: [
     Logger,
+    QueueJobService,
     TeamsService,
     ExceptionsService,
     LocationsService,
@@ -130,9 +138,9 @@ export class AppModule {
         "  DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH / DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID are set."
       );
       this.logger.warn(
-        "  Unauthenticated queue-job requests will be accepted when NODE_ENV=development."
+        "  Unauthenticated requests to dev/queue-job will be accepted when NODE_ENV=development."
       );
-      this.logger.warn("  Bypass is DISABLED when NODE_ENV is not development.");
+      this.logger.warn("  The route is not loaded when NODE_ENV is not development.");
       this.logger.warn("----------------------------------------");
     }
   }

@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { CACHE_TTL } from "@badman/backend-cache";
 import {
   DrawCompetition,
@@ -18,7 +18,7 @@ import { Sync, SyncQueue } from "@badman/backend-queue";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { Inject, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Inject, Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Cache } from "cache-manager";
@@ -151,16 +151,13 @@ export class SubEventCompetitionResolver {
     return averages;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateSubEventCompetitionRankingPoints(
     @User() user: Player,
     @Args("subEventId", { type: () => ID }) subEventId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -215,15 +212,12 @@ export class SubEventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateStandingSubEvent(
     @User() user: Player,
     @Args("subEventId", { type: () => ID }) subEventId: string
   ) {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     const event = await SubEventCompetition.findByPk(subEventId, {
       attributes: ["id"],
     });
@@ -245,15 +239,11 @@ export class SubEventCompetitionResolver {
 
     return true;
   }
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => SubEventCompetition)
   async updateSubEventCompetition(
-    @User() user: Player,
     @Args("data") updateData: SubEventCompetitionUpdateInput
   ): Promise<SubEventCompetition> {
-    if (!(await user.hasAnyPermission(["edit:competition"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit competition`);
-    }
-
     const subEventCompetition = await SubEventCompetition.findByPk(updateData.id);
 
     if (!subEventCompetition) {

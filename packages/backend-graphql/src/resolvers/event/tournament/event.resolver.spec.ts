@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import { EventTournament, Player } from "@badman/backend-database";
@@ -75,12 +76,6 @@ describe("EventTournamentResolver", () => {
   });
 
   describe("updateEventTournament (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit-any:tournament permission", async () => {
-      await expect(
-        resolver.updateEventTournament(buildUser(false), { id: "t-uuid" } as any)
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when event not found", async () => {
       jest.spyOn(EventTournament, "findByPk").mockResolvedValue(null);
       await expect(
@@ -122,12 +117,6 @@ describe("EventTournamentResolver", () => {
   });
 
   describe("removeEventTournament (mutation)", () => {
-    it("throws UnauthorizedException when user lacks delete-any:tournament permission", async () => {
-      await expect(resolver.removeEventTournament(buildUser(false), "t-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when event not found", async () => {
       jest.spyOn(EventTournament, "findByPk").mockResolvedValue(null);
       await expect(resolver.removeEventTournament(buildUser(true), "missing")).rejects.toThrow(
@@ -137,16 +126,21 @@ describe("EventTournamentResolver", () => {
   });
 
   describe("syncEvent (mutation)", () => {
-    it("throws UnauthorizedException when user lacks sync:tournament permission", async () => {
-      await expect(
-        resolver.syncEvent(buildUser(false), "t-uuid", null as any, null as any)
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("adds job to sync queue and returns true", async () => {
       const result = await resolver.syncEvent(buildUser(true), "t-uuid", null as any, null as any);
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+  });
+});
+
+describe("EventTournamentResolver authorization (declared policies)", () => {
+  it.each([
+    ["updateEventTournament", ["edit-any:tournament"]],
+    ["removeEventTournament", ["delete-any:tournament"]],
+    ["recalculateEventTournamentRankingPoints", ["re-sync:points"]],
+    ["syncEvent", ["sync:tournament"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(EventTournamentResolver, method, permissions);
   });
 });

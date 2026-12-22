@@ -1,8 +1,8 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Faq, Player } from "@badman/backend-database";
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { AuditService } from "@badman/backend-database";
 import { FaqResolver } from "./faq.resolver";
 
@@ -63,27 +63,15 @@ describe("FaqResolver", () => {
       ["updateFaq", "edit:faq"],
       ["deleteFaq", "edit:faq"],
     ] as const)("%s needs %s", async (method, permission) => {
-      await expect(authorizationOutcome(FaqResolver, method, {})).resolves.toBe("UNAUTHENTICATED");
-      await expect(
-        authorizationOutcome(FaqResolver, method, { user: testPlayer([]) })
-      ).resolves.toBe("PERMISSION_DENIED");
-      await expect(
-        authorizationOutcome(FaqResolver, method, { user: testPlayer([permission]) })
-      ).resolves.toBe("allowed");
+      await expectRequiresAny(FaqResolver, method, [permission]);
     });
   });
 
   describe("createFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks add:faq permission", async () => {
-      await expect(resolver.createFaq(buildUser(false), {} as any)).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("creates faq and commits on success", async () => {
       const newFaq = { id: "f-new" } as unknown as Faq;
       jest.spyOn(Faq, "create").mockResolvedValue(newFaq);
-      const result = await resolver.createFaq(buildUser(true), { question: "Q?" } as any);
+      const result = await resolver.createFaq({ question: "Q?" } as any);
       expect(Faq.create).toHaveBeenCalledWith({ question: "Q?" }, { transaction: mockTransaction });
       expect(mockTransaction.commit).toHaveBeenCalled();
       expect(result).toBe(newFaq);
@@ -91,21 +79,15 @@ describe("FaqResolver", () => {
 
     it("rolls back on error", async () => {
       jest.spyOn(Faq, "create").mockRejectedValue(new Error("db fail"));
-      await expect(resolver.createFaq(buildUser(true), {} as any)).rejects.toThrow("db fail");
+      await expect(resolver.createFaq({} as any)).rejects.toThrow("db fail");
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
   });
 
   describe("updateFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit:faq permission", async () => {
-      await expect(resolver.updateFaq(buildUser(false), { id: "f-uuid" } as any)).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when faq not found", async () => {
       jest.spyOn(Faq, "findByPk").mockResolvedValue(null);
-      await expect(resolver.updateFaq(buildUser(true), { id: "missing" } as any)).rejects.toThrow(
+      await expect(resolver.updateFaq({ id: "missing" } as any)).rejects.toThrow(
         NotFoundException
       );
       expect(mockTransaction.rollback).toHaveBeenCalled();
@@ -116,7 +98,7 @@ describe("FaqResolver", () => {
         update: jest.fn().mockResolvedValue({ id: "f-uuid", question: "New?" }),
       } as unknown as Faq;
       jest.spyOn(Faq, "findByPk").mockResolvedValue(fakeFaq);
-      const result = await resolver.updateFaq(buildUser(true), {
+      const result = await resolver.updateFaq({
         id: "f-uuid",
         question: "New?",
       } as any);
@@ -127,12 +109,6 @@ describe("FaqResolver", () => {
   });
 
   describe("deleteFaq (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit:faq permission", async () => {
-      await expect(resolver.deleteFaq(buildUser(false), "f-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when faq not found", async () => {
       jest.spyOn(Faq, "findByPk").mockResolvedValue(null);
       await expect(resolver.deleteFaq(buildUser(true), "missing")).rejects.toThrow(

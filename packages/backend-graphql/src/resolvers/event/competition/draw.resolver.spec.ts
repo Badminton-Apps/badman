@@ -1,3 +1,4 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   DrawCompetition,
@@ -153,7 +154,7 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
 
   it("marks the first teams as risers and the last as fallers", async () => {
     const standings = setup({ risers: 1, fallers: 1 }, 6);
-    await resolver.updateDrawCompetition(user, {
+    await resolver.updateDrawCompetition({
       id: "draw-1",
       risers: 2,
       fallers: 1,
@@ -164,7 +165,7 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
 
   it("keeps the stored number of risers when only the fallers change", async () => {
     const standings = setup({ risers: 1, fallers: 1 }, 6);
-    await resolver.updateDrawCompetition(user, {
+    await resolver.updateDrawCompetition({
       id: "draw-1",
       fallers: 2,
     } as DrawCompetitionUpdateInput);
@@ -173,7 +174,7 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
 
   it("keeps the stored numbers for a null in the update", async () => {
     const standings = setup({ risers: 1, fallers: 1 }, 4);
-    const result = await resolver.updateDrawCompetition(user, {
+    const result = await resolver.updateDrawCompetition({
       id: "draw-1",
       risers: null,
       fallers: 0,
@@ -184,11 +185,21 @@ describe("DrawCompetitionResolver — updateDrawCompetition risers and fallers",
 
   it("never marks a team as both riser and faller", async () => {
     const standings = setup({ risers: 1, fallers: 1 }, 2);
-    await resolver.updateDrawCompetition(user, {
+    await resolver.updateDrawCompetition({
       id: "draw-1",
       risers: 1,
       fallers: 2,
     } as DrawCompetitionUpdateInput);
     expect(flags(standings)).toBe("RF");
+  });
+});
+
+describe("DrawCompetitionResolver authorization (declared policies)", () => {
+  it.each([
+    ["updateDrawCompetition", ["edit:competition"]],
+    ["recalculateDrawCompetitionRankingPoints", ["re-sync:points"]],
+    ["recalculateStandingDraw", ["re-sync:points"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(DrawCompetitionResolver, method, permissions);
   });
 });

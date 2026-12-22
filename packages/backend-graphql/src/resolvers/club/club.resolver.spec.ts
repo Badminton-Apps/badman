@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { authorizationOutcome, testPlayer, expectRequiresAny } from "@badman/backend-authorization";
 import { Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -860,5 +860,14 @@ describe("ClubsResolver", () => {
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(mockTransaction.commit).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("ClubsResolver authorization (declared policies)", () => {
+  it.each([
+    ["createClub", ["add:club"]],
+    ["confirmClubPlayerMembership", ["change:transfer"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(ClubsResolver, method, permissions);
   });
 });

@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EventTournament,
@@ -19,7 +19,7 @@ import {
 } from "@badman/backend-ranking";
 import { IsUUID, LoggingAction } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -103,15 +103,12 @@ export class EventTournamentResolver {
     return event.getSubEventTournaments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditAnyTournament))
   @Mutation(() => EventTournament)
   async updateEventTournament(
     @User() user: Player,
     @Args("data") updateEventTournamentData: EventTournamentUpdateInput
   ): Promise<EventTournament> {
-    if (!(await user.hasAnyPermission([`edit-any:tournament`]))) {
-      throw new UnauthorizedException(`You do not have permission to add a tournament`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -194,12 +191,9 @@ export class EventTournamentResolver {
   //   return recipe;
   // }
 
+  @Authorize(globalClaim(Permission.DeleteAnyTournament))
   @Mutation(() => Boolean)
   async removeEventTournament(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission([`delete-any:tournament`]))) {
-      throw new UnauthorizedException(`You do not have permission to detele a tournament`);
-    }
-
     const eventTournament = await EventTournament.findByPk(id);
     if (!eventTournament) {
       throw new NotFoundException(`${EventTournament.name}: ${id}`);
@@ -374,16 +368,13 @@ export class EventTournamentResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateEventTournamentRankingPoints(
     @User() user: Player,
     @Args("eventId", { type: () => ID }) eventId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -437,6 +428,7 @@ export class EventTournamentResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament))
   @Mutation(() => Boolean)
   async syncEvent(
     @User() user: Player,
@@ -446,10 +438,6 @@ export class EventTournamentResolver {
     // options
     @Args("options", { nullable: true }) options: SyncEventOptions
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
     if (!eventId && !eventCode) {
       throw new Error("EventId or eventCode must be provided");
     }

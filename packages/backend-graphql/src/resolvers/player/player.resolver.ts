@@ -466,12 +466,9 @@ export class PlayersResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.DeletePlayer))
   @Mutation(() => Boolean)
   async removePlayer(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission(["delete:player"]))) {
-      throw new UnauthorizedException(`You do not have permission to delete this player`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -589,6 +586,7 @@ export class PlayersResolver {
     return true;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculatePlayerRankingPoints(
     @User() user: Player,
@@ -597,10 +595,6 @@ export class PlayersResolver {
     @Args("endDate", { nullable: true }) endDate?: Date,
     @Args("systemId", { nullable: true }) systemId?: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to resync points`);
-    }
-
     const player = await Player.findByPk(playerId);
     if (!player) {
       throw new NotFoundException(`${Player.name}: ${playerId}`);

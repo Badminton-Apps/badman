@@ -68,13 +68,13 @@ async getQueueJob(
 
 ### DEV-only auth bypass
 
-The endpoint also supports an unauthenticated path when all of the following hold (controller lines 52-78):
+`queue-job` requires `change:job` (`@Authorize(globalClaim(Permission.ChangeJob))`). For local scripts there is a separate route, `POST /api/v1/dev/queue-job` (`dev-queue-job.controller.ts`), that queues without a login. `AppModule` only loads it when `NODE_ENV === "development"`, and it only accepts requests when:
 
 - `NODE_ENV === "development"`
 - `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH === "true"`
 - `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` is set to a real player UUID with `change:job` permission
 
-The logger emits a loud warning when this path is taken. In non-development `NODE_ENV`s, the bypass is hard-disabled.
+The logger emits a loud warning when this route is used. Outside development the route does not exist.
 
 ---
 
@@ -318,7 +318,7 @@ node ../../../scripts/render.js --app=worker_ranking
 | `RENDER_API_URL`                        | Base URL, typically `https://api.render.com/v1`                                 |
 | `RENDER_API_KEY`                        | Bearer token for the Render API                                                 |
 | `RENDER_WAIT_TIME`                      | Optional. Idle milliseconds before suspending a worker (default 300000 = 5 min) |
-| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` | DEV only. `"true"` to bypass JWT on `/queue-job`                                |
+| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` | DEV only. `"true"` to enable `/dev/queue-job` (no JWT)                          |
 | `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID`       | DEV only. UUID of the player to impersonate when bypass is active               |
 | `TZ`                                    | `Europe/Brussels` in production. See [Timezone](#timezone)                      |
 | `DB_POOL_MAX` / `DB_POOL_MIN`           | `15` / `2` in production. Database connection pool, see [Connection pool](#connection-pool) |
@@ -360,6 +360,8 @@ The API, the sync worker and the ranking worker run with `TZ=Europe/Brussels` on
 ### API / endpoint
 
 - `apps/api/src/app/controllers/app.controller.ts` — `POST /queue-job` handler
+- `apps/api/src/app/controllers/dev-queue-job.controller.ts` — development-only `POST /dev/queue-job`
+- `apps/api/src/app/controllers/queue-job.service.ts` — adds the job to its queue
 
 ### Queue primitives
 

@@ -1,3 +1,4 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
@@ -841,4 +842,13 @@ describe("GamesResolver — line-up visibility", () => {
       ).resolves.toHaveLength(2);
     });
   });
+});
+
+describe("GamesResolver authorization (declared policies)", () => {
+  it.each([["syncGame", ["sync:tournament", "sync:competition"]]] as const)(
+    "%s needs one of %j",
+    async (method, permissions) => {
+      await expectRequiresAny(GamesResolver, method, permissions);
+    }
+  );
 });

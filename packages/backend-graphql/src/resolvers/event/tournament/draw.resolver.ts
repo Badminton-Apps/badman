@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EventEntry,
@@ -8,7 +8,7 @@ import {
   SubEventTournament,
 } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -85,16 +85,13 @@ export class DrawTournamentResolver {
     return draw.getGames();
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateDrawTournamentRankingPoints(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -136,6 +133,7 @@ export class DrawTournamentResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament))
   @Mutation(() => Boolean, {
     description: `
     Sync a draw from the tournament\n
@@ -159,10 +157,6 @@ export class DrawTournamentResolver {
 
     @Args("options", { nullable: true }) options: SyncDrawOptions
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
     // Any of the following combinations are valid
     if (
       !drawId &&

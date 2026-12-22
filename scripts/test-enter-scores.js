@@ -19,7 +19,8 @@ const axios = require("axios");
  *
  * ENVIRONMENT VARIABLES (for testing):
  * - On API: DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH=true + DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID=<uuid>
- *   (DEV ONLY - NEVER IN PRODUCTION. Lets this script queue jobs without a token when NODE_ENV=development.)
+ *   (DEV ONLY - NEVER IN PRODUCTION. The script posts to dev/queue-job, a route the API only loads when
+ *   NODE_ENV=development, so it can queue jobs without a token.)
  * - VISUAL_SYNC_ENABLED=true     # Shows browser window for debugging
  * - ENTER_SCORES_ENABLED=true    # Actually saves data (use carefully!)
  * - HANG_BEFORE_BROWSER_CLEANUP=true  # Keeps browser open for inspection (ONLY FOR DEVELOPMENT!,
@@ -57,7 +58,8 @@ const encounterIds = [
   // "089744c5-225b-4210-92a9-da81b970ebea",
 ];
 
-const endpoint = "http://localhost:5010/api/v1/queue-job";
+// Development-only route: queues as DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID, no token needed.
+const endpoint = "http://localhost:5010/api/v1/dev/queue-job";
 
 async function addJobsToQueue() {
   console.log(`Adding ${encounterIds.length} EnterScores jobs to the queue...`);

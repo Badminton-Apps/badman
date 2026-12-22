@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import { DrawTournament, Player, RankingSystem } from "@badman/backend-database";
@@ -66,12 +67,6 @@ describe("DrawTournamentResolver", () => {
   });
 
   describe("recalculateDrawTournamentRankingPoints (mutation)", () => {
-    it("throws UnauthorizedException when user lacks re-sync:points permission", async () => {
-      await expect(
-        resolver.recalculateDrawTournamentRankingPoints(buildUser(false), "d-uuid", "sys-uuid")
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when ranking system not found", async () => {
       mockRankingSystemService.getById.mockResolvedValue(null);
       await expect(
@@ -115,20 +110,6 @@ describe("DrawTournamentResolver", () => {
   });
 
   describe("syncDraw (mutation)", () => {
-    it("throws UnauthorizedException when user lacks sync:tournament permission", async () => {
-      await expect(
-        resolver.syncDraw(
-          buildUser(false),
-          "d-uuid",
-          null as any,
-          null as any,
-          null as any,
-          null as any,
-          null as any
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws Error when no valid argument combination provided", async () => {
       await expect(
         resolver.syncDraw(
@@ -156,5 +137,14 @@ describe("DrawTournamentResolver", () => {
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+  });
+});
+
+describe("DrawTournamentResolver authorization (declared policies)", () => {
+  it.each([
+    ["recalculateDrawTournamentRankingPoints", ["re-sync:points"]],
+    ["syncDraw", ["sync:tournament"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(DrawTournamentResolver, method, permissions);
   });
 });

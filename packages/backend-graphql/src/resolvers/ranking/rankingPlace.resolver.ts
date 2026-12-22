@@ -7,10 +7,10 @@ import {
   AuditService,
 } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
 import { ListArgs } from "../../utils";
 import { getRankingProtected, LoggingAction } from "@badman/utils";
 
@@ -20,11 +20,7 @@ import { getRankingProtected, LoggingAction } from "@badman/utils";
  * federation's publications, and a correction made there is copied here by
  * hand. That takes `edit:ranking`, not a permission to edit the player.
  */
-async function assertCanEditRankings(user: Player) {
-  if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-    throw new UnauthorizedException(`You do not have permission to edit rankings`);
-  }
-}
+const RANKING_EDITOR = globalClaim(Permission.EditRanking);
 
 @Resolver(() => RankingPlace)
 export class RankingPlaceResolver {
@@ -86,14 +82,12 @@ export class RankingPlaceResolver {
     return rankingPlace.getPlayer();
   }
 
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
   async updateRankingPlace(
-    @User() user: Player,
     @Args("data")
     updateRankingPlaceData: RankingPlaceUpdateInput
   ) {
-    await assertCanEditRankings(user);
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -121,13 +115,9 @@ export class RankingPlaceResolver {
     }
   }
 
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
-  async newRankingPlace(
-    @User() user: Player,
-    @Args("data") newRankingPlaceData: RankingPlaceNewInput
-  ) {
-    await assertCanEditRankings(user);
-
+  async newRankingPlace(@Args("data") newRankingPlaceData: RankingPlaceNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -152,10 +142,9 @@ export class RankingPlaceResolver {
       throw error;
     }
   }
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => Boolean)
   async removeRankingPlace(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    await assertCanEditRankings(user);
-
     const rankingPlace = await RankingPlace.findByPk(id);
 
     if (!rankingPlace) {

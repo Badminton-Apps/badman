@@ -7,7 +7,7 @@ import {
   RankingSystem,
   SubEventTournament,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -20,7 +20,7 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
 import { SyncQueue, Sync } from "@badman/backend-queue";
@@ -86,16 +86,13 @@ export class SubEventTournamentResolver {
     return subEvent.getRankingGroups();
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateSubEventTournamentwRankingPoints(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -145,6 +142,7 @@ export class SubEventTournamentResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament))
   @Mutation(() => Boolean, {
     description: `
     Sync a subEvent from the tournament\n
@@ -168,10 +166,6 @@ export class SubEventTournamentResolver {
 
     @Args("options", { nullable: true }) options: SyncSubEventOptions
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
     // Any of the following combinations are valid
     if (!subEventId && !(eventId && subEventCode) && !(eventCode && subEventCode)) {
       throw new Error("Invalid arguments");

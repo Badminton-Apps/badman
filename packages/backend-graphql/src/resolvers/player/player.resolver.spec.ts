@@ -1,6 +1,6 @@
 import { enrollmentSeason, LoggingAction } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { authorizationOutcome, testPlayer, expectRequiresAny } from "@badman/backend-authorization";
 import { NotFoundException } from "@nestjs/common";
 import {
   Assembly,
@@ -873,5 +873,16 @@ describe("PlayersResolver — games ResolveField (line-up visibility)", () => {
     expect(
       ids(await resolver.games(makeUser("away-player"), makePlayer(), {} as ListArgs))
     ).toEqual(["played", "line-up", "tournament"]);
+  });
+});
+
+describe("PlayersResolver authorization (declared policies)", () => {
+  it.each([
+    ["createPlayer", ["add:player"]],
+    ["updatePlayer", ["edit-any:player"]],
+    ["removePlayer", ["delete:player"]],
+    ["recalculatePlayerRankingPoints", ["re-sync:points"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(PlayersResolver, method, permissions);
   });
 });

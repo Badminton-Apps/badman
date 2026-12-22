@@ -1,7 +1,7 @@
 import { LoggingAction } from "@badman/utils";
 import { Authorize, globalClaim, User, Permission } from "@badman/backend-authorization";
 import { Faq, FaqNewInput, FaqUpdateInput, Player } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../utils";
@@ -27,11 +27,7 @@ export class FaqResolver {
   // resolver runs; the inline check goes when every check is converted (BAD-474).
   @Authorize(globalClaim(Permission.AddFaq))
   @Mutation(() => Faq)
-  async createFaq(@User() user: Player, @Args("data") data: FaqNewInput) {
-    if (!(await user.hasAnyPermission(["add:faq"]))) {
-      throw new UnauthorizedException(`You do not have permission to create a faq`);
-    }
-
+  async createFaq(@Args("data") data: FaqNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -54,11 +50,7 @@ export class FaqResolver {
 
   @Authorize(globalClaim(Permission.EditFaq))
   @Mutation(() => Faq)
-  async updateFaq(@User() user: Player, @Args("data") data: FaqUpdateInput) {
-    if (!(await user.hasAnyPermission([`edit:faq`]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this faq`);
-    }
-
+  async updateFaq(@Args("data") data: FaqUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -85,10 +77,6 @@ export class FaqResolver {
   @Authorize(globalClaim(Permission.EditFaq))
   @Mutation(() => Boolean)
   async deleteFaq(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission([`edit:faq`]))) {
-      throw new UnauthorizedException(`You do not have permission to delete this faq`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

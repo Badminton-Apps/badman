@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import {
   Comment,
   DrawCompetition,
@@ -23,7 +23,7 @@ import {
 } from "@badman/backend-ranking";
 import { IsUUID, LoggingAction } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -133,15 +133,12 @@ export class EventCompetitionResolver {
       }));
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => EventCompetition)
   async updateEventCompetition(
     @User() user: Player,
     @Args("data") updateEventCompetitionData: EventCompetitionUpdateInput
   ): Promise<EventCompetition> {
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to add a competition`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -240,15 +237,13 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.AddCompetition))
   @Mutation(() => EventCompetition)
   async copyEventCompetition(
     @User() user: Player,
     @Args("id", { type: () => ID }) id: string,
     @Args("year", { type: () => Int }) year: number
   ) {
-    if (!(await user.hasAnyPermission([`add:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to add a competition`);
-    }
     const transaction = await this._sequelize.transaction();
     try {
       const eventCompetitionDb = await EventCompetition.findByPk(id, {
@@ -309,12 +304,9 @@ export class EventCompetitionResolver {
   //   return recipe;
   // }
 
+  @Authorize(globalClaim(Permission.DeleteCompetition))
   @Mutation(() => Boolean)
   async removeEventCompetition(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission([`delete:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to delete a competition`);
-    }
-
     const eventTournament = await EventCompetition.findByPk(id);
     if (!eventTournament) {
       throw new NotFoundException(`${EventCompetition.name}: ${id}`);
@@ -511,16 +503,13 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateEventCompetitionRankingPoints(
     @User() user: Player,
     @Args("eventId", { type: () => ID }) eventId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -585,15 +574,12 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateStandingEvent(
     @User() user: Player,
     @Args("eventId", { type: () => ID }) eventId: string
   ) {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     const event = await EventCompetition.findByPk(eventId, {
       attributes: ["id"],
     });

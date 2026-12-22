@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import {
@@ -72,16 +73,6 @@ describe("SubEventTournamentResolver", () => {
   });
 
   describe("recalculateSubEventTournamentwRankingPoints (mutation)", () => {
-    it("throws UnauthorizedException when user lacks re-sync:points permission", async () => {
-      await expect(
-        resolver.recalculateSubEventTournamentwRankingPoints(
-          buildUser(false),
-          "se-uuid",
-          "sys-uuid"
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when ranking system not found", async () => {
       mockRankingSystemService.getById.mockResolvedValue(null);
       await expect(
@@ -125,19 +116,6 @@ describe("SubEventTournamentResolver", () => {
   });
 
   describe("syncSubEvent (mutation)", () => {
-    it("throws UnauthorizedException when user lacks sync:tournament permission", async () => {
-      await expect(
-        resolver.syncSubEvent(
-          buildUser(false),
-          null as any,
-          null as any,
-          "se-uuid",
-          null as any,
-          null as any
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws Error when no valid argument combination provided", async () => {
       await expect(
         resolver.syncSubEvent(
@@ -163,5 +141,14 @@ describe("SubEventTournamentResolver", () => {
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+  });
+});
+
+describe("SubEventTournamentResolver authorization (declared policies)", () => {
+  it.each([
+    ["recalculateSubEventTournamentwRankingPoints", ["re-sync:points"]],
+    ["syncSubEvent", ["sync:tournament"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(SubEventTournamentResolver, method, permissions);
   });
 });

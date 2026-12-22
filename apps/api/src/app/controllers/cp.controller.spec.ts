@@ -5,7 +5,6 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -93,24 +92,6 @@ describe("CpController", () => {
   });
 
   describe("POST /cp/generate", () => {
-    it("should reject unauthenticated requests", async () => {
-      const noUser = { id: undefined } as unknown as Player;
-
-      await expect(
-        controller.generate(noUser, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it("should reject users without export-cp:competition permission", async () => {
-      const user = mockUser({
-        hasAnyPermission: jest.fn().mockResolvedValue(false),
-      });
-
-      await expect(
-        controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(ForbiddenException);
-    });
-
     it("should call CpDataCollector and trigger workflow_dispatch", async () => {
       const user = mockUser();
       mockFetch
@@ -548,15 +529,15 @@ describe("CpController", () => {
 });
 
 describe("CpController — declared authorization (BAD-468)", () => {
-  it("download needs edit:competition, like generate", async () => {
-    await expect(authorizationOutcome(CpController, "download", { http: true })).resolves.toBe(
+  it.each(["generate", "download"] as const)("%s needs edit:competition", async (method) => {
+    await expect(authorizationOutcome(CpController, method, { http: true })).resolves.toBe(
       "UNAUTHENTICATED"
     );
     await expect(
-      authorizationOutcome(CpController, "download", { http: true, user: testPlayer([]) })
+      authorizationOutcome(CpController, method, { http: true, user: testPlayer([]) })
     ).resolves.toBe("PERMISSION_DENIED");
     await expect(
-      authorizationOutcome(CpController, "download", {
+      authorizationOutcome(CpController, method, {
         http: true,
         user: testPlayer(["edit:competition"]),
       })
