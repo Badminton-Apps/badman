@@ -101,7 +101,7 @@
     "nestjs-i18n": "~10.5.1",
     "node-geocoder": "^4.4.1",
     "nodemailer": "^8.0.0",
-    "parse5": "^7.2.1",
+    "parse5": "^8.0.0",
     "pg": "^8.13.3",
     "pug": "^3.0.3",
     "puppeteer": "^23.11.1",
