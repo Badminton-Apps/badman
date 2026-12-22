@@ -64,8 +64,8 @@ const KNOWN_READS: Record<string, { count: number; why: string }> = {
     why: "team players, not a line-up",
   },
   "backend-competition/assembly/src/services/validate/assembly.service.ts": {
-    count: 2,
-    why: "the team's own line-up, and the opponent's only with the caller's line-up access",
+    count: 3,
+    why: "the team's own line-up; the club's other line-ups that day only for the own side (BAD-454); the opponent's only when the caller may see it",
   },
 };
 
@@ -110,7 +110,12 @@ describe("line-up read paths (BAD-470)", () => {
       join(PACKAGES, SCANNED[1], "services/validate/assembly.service.ts"),
       "utf8"
     );
-    expect(service).toMatch(/args\.lineUpAccess\?\.away/);
-    expect(service).toMatch(/args\.lineUpAccess\?\.home/);
+    expect(service).toMatch(/args\.readOtherLineUps && args\.readOpponentLineUp && encounter/);
+    expect(
+      readFileSync(
+        join(PACKAGES, "backend-graphql/src/resolvers/event/competition/assembly.resolver.ts"),
+        "utf8"
+      )
+    ).toMatch(/readOpponentLineUp: \(await getLineupAccess\(user, encounter\)\)\[opponent\]/);
   });
 });
