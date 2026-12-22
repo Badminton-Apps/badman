@@ -9,7 +9,6 @@ import {
   RankingPoint,
   RankingSystem,
   SubEventTournament,
-  EventEntry,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
@@ -38,7 +37,7 @@ import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
 import { SyncSubEventOptions } from "./subevent.resolver";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedEventTournament {
@@ -199,55 +198,11 @@ export class EventTournamentResolver {
       throw new NotFoundException(`${EventTournament.name}: ${id}`);
     }
 
+    // Soft delete (BAD-475): the event is hidden and can be restored; its sub-events, draws,
+    // games, entries and ranking points stay.
     const transaction = await this._sequelize.transaction();
-
     try {
-      const subEvents = await eventTournament.getSubEventTournaments({
-        transaction,
-      });
-
-      for (const subEvent of subEvents) {
-        const draws = await subEvent.getDrawTournaments({
-          transaction,
-        });
-
-        for (const draw of draws) {
-          const games = await draw.getGames({
-            transaction,
-          });
-
-          for (const game of games) {
-            await game.destroy({
-              transaction,
-            });
-          }
-
-          // Clean up EventEntries first
-          const eventEntries = await EventEntry.findAll({
-            where: {
-              drawId: draw.id,
-              entryType: "tournament",
-            },
-            transaction,
-          });
-
-          for (const entry of eventEntries) {
-            await entry.destroy({ transaction });
-          }
-
-          await draw.destroy({
-            transaction,
-          });
-        }
-
-        await subEvent.destroy({
-          transaction,
-        });
-      }
-
-      await eventTournament.destroy({
-        transaction,
-      });
+      await softDelete("EventTournament", [eventTournament.id], user.id, transaction);
       await AuditService.record(
         {
           action: LoggingAction.RecordDeleted,

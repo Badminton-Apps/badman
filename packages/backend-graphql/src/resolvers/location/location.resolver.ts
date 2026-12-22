@@ -25,7 +25,7 @@ import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 import { LoggingAction } from "@badman/utils";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class Coordinates {
@@ -189,7 +189,8 @@ export class LocationResolver {
         throw new NotFoundException(`${Location.name}: ${id}`);
       }
 
-      await dbLocation.destroy({ transaction });
+      // Soft delete (BAD-475): encounters and availabilities that refer to it stay.
+      await softDelete("Location", [dbLocation.id], user.id, transaction);
       await AuditService.record(
         {
           action: LoggingAction.RecordDeleted,

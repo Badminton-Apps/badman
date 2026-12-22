@@ -13,6 +13,8 @@ Changes land per ticket on `feat/refactor`, so each one comes with a frontend ti
 | `PERMISSION_DENIED` | Logged in, but not allowed | `{ policy?: string }` (name of the first failing policy, for debugging; never claim values) |
 | `NOT_FOUND` (new) | The record doesn't exist or is soft deleted | `{ entity: string, id: string }` |
 | `HAS_HISTORY` (new, BAD-472) | A delete the database refuses: a club that still has teams, or a team that still has encounters (`removeClub`, `deleteTeam`, `deleteTeams`). Not returned since soft delete (BAD-475): these mutations no longer remove rows | `{ entity: "Club" \| "Team", id: string }`; for `deleteTeams`: `{ entity: "Team", clubId: string, season: number, teamIds: string[] }` (the teams of that club and season that play in an encounter) |
+| `RESTORE_CONFLICT` (new, BAD-475) | `restore*`: an active record has taken a unique key of the deleted one (slug, club number and name, member id and name, login) | `{ entity: string, id: string }` |
+| `DELETED_RECORD_EXISTS` (new, BAD-475) | `createClub` with the club number of a deleted club, `createPlayer` with the member id of a deleted player; restore that record instead | `{ entity: "Club" \| "Player", id: string, field: "clubId" \| "memberId" }` (`id` of the deleted record) |
 | `BAD_USER_INPUT` | Input refused, including scope fields a caller may not change and filters on protected fields | `{ field?: string }` |
 | `INTERNAL_ERROR` | Unexpected failure | `{ requestId: string }` |
 
@@ -113,10 +115,15 @@ A locked role is a predefined system role (BAD-471).
 ## Soft delete and restore
 
 - **Before soft delete (BAD-472):** deleting a player, location or court keeps the encounters, teams, games, proposed dates and audit entries that refer to it; the reference is cleared. A club with teams, or a team with encounters, cannot be deleted: `HAS_HISTORY`.
-- **`remove*` mutations** (club, player, team, location, competition event, tournament event): they mark the record as deleted. They keep their names and return types. Normal queries no longer return deleted records.
+- **`remove*` mutations** (club, player, team, location, competition event, tournament event): they mark the record as deleted. They keep their names and return types. Normal queries no longer return deleted records. `removeClub` and `deleteTeam(s)` also work for a club with teams or a team with encounters (BAD-475). Removing an event no longer removes its sub-events, draws, encounters, games and entries.
 - **New, global only:** `restoreClub(id)`, `restorePlayer(id)`, `restoreTeam(id)`, `restoreLocation(id)`, `restoreEventCompetition(id)`, `restoreEventTournament(id)`, and `deletedRecords(entity, take, skip)` to list deleted records.
+  - Each `restore*` needs the global claim that deletes that type for any club: `remove:club`, `delete:player`, `edit-any:club` (team, location), `delete:competition`, `delete-any:tournament`. `deletedRecords` needs one of them.
+  - `restore*` returns the restored record; `NOT_FOUND` when no deleted record has the id, `RESTORE_CONFLICT` when its key was taken. Each restore writes a `RecordRestored` audit entry.
+  - `deletedRecords(entity: DeletedRecordEntity!, take: Int, skip: Int): PagedDeletedRecord` with `rows { entity id name detail deletedAt deletedById }`, most recently deleted first. `take` defaults to 50, at most 100. `detail` is the member id, club number or season.
 - **Linked records stay:** encounters, games and results that point to a deleted record are kept.
 - **History still shows deleted records (BAD-475):** a field that leads from history to its parent or member returns the deleted record, not null: an encounter's `home`, `away`, `location`, `gameLeader` and captains, an entry's `team` and `players`, a game's `players`, a sub-event's `eventCompetition` / `eventTournament`, a location's `club`, a membership's `club` and `player`, a ranking place's or point's `player`, and a team's `club`, `captain` and `locations`. Root queries, lookups by id or slug, and lists of children (a club's `teams`, a team's `players`, a player's `teams` and `clubs`) hide deleted records. A deleted player keeps their level in the ranking points of the games they played.
+- **Sync:** a sync that finds a deleted record the federation still has (by member id, club number, event code, or the club's team of that season) restores it, with a `RecordRestored` entry without actor, instead of creating a duplicate.
+- **Creating by hand:** `createClub` and `createPlayer` refuse the federation key of a deleted record with `DELETED_RECORD_EXISTS`.
 
 ## Provinces
 

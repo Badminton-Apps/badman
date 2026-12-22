@@ -11,7 +11,6 @@ import {
 } from "@badman/backend-authorization";
 import {
   Club,
-  EncounterCompetition,
   EntryCompetitionPlayer,
   EntryCompetitionPlayersInputType,
   EventEntry,
@@ -43,15 +42,7 @@ import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "
 import { GraphQLError } from "graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import {
-  ErrorCode,
-  ListArgs,
-  assertUUID,
-  hasClubMembership,
-  hasHistoryError,
-  isHistoryRefusal,
-  refuseWhenHasHistory,
-} from "../../utils";
+import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
 import {
@@ -61,7 +52,7 @@ import {
   isClubLocation,
 } from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
-import { AuditService } from "@badman/backend-database";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 /** edit:team through the role of the team's club (`args.teamId`). */
 const TEAM_EDITOR = teamClaim(Permission.EditTeam, (args: { teamId?: string }) =>
@@ -397,7 +388,13 @@ export class TeamsResolver {
         transaction,
       });
 
-      await Team.destroy({ where: { id: teams.map((t) => t.id) }, transaction });
+      // Soft delete (BAD-475): encounters, entries and memberships of the teams stay.
+      await softDelete(
+        "Team",
+        teams.map((t) => t.id),
+        user.id,
+        transaction
+      );
 
       await AuditService.recordMany(
         teams.map((team) => ({
@@ -415,31 +412,8 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      if (isHistoryRefusal(e)) {
-        throw hasHistoryError({
-          entity: "Team",
-          clubId,
-          season,
-          teamIds: await this.teamsWithEncounters(clubId, season),
-        });
-      }
       throw e;
     }
-  }
-
-  /** The club's teams of a season that play in an encounter (they block deleteTeams, BAD-472). */
-  private async teamsWithEncounters(clubId: string, season: number): Promise<string[]> {
-    const teams = await Team.findAll({ where: { clubId, season }, attributes: ["id"] });
-    const ids = teams.map((t) => t.id);
-    if (ids.length === 0) {
-      return [];
-    }
-    const encounters = await EncounterCompetition.findAll({
-      where: { [Op.or]: [{ homeTeamId: ids }, { awayTeamId: ids }] },
-      attributes: ["homeTeamId", "awayTeamId"],
-    });
-    const playing = new Set(encounters.flatMap((e) => [e.homeTeamId, e.awayTeamId]));
-    return ids.filter((id) => playing.has(id));
   }
 
   // Logged in; the club permission is checked per team after the club is
@@ -822,7 +796,8 @@ export class TeamsResolver {
         throw new NotFoundException(`${Team.name}: ${id}`);
       }
 
-      await dbTeam.destroy({ transaction });
+      // Soft delete (BAD-475): the team's encounters, entries and memberships stay.
+      await softDelete("Team", [dbTeam.id], user.id, transaction);
       await AuditService.record(
         {
           action: LoggingAction.RecordDeleted,
@@ -839,7 +814,7 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      return refuseWhenHasHistory(e, { entity: "Team", id });
+      throw e;
     }
   }
 

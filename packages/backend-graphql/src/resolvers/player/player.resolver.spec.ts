@@ -375,6 +375,8 @@ describe("PlayersResolver — createPlayer", () => {
     findOrCreate = jest
       .spyOn(RankingLastPlace, "findOrCreate")
       .mockResolvedValue([{}, true] as never);
+    // No deleted player has the member id (BAD-475).
+    jest.spyOn(Player, "findOne").mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -400,6 +402,22 @@ describe("PlayersResolver — createPlayer", () => {
         user: testPlayer(["add:player"]),
       })
     ).resolves.toBe("allowed");
+  });
+
+  it("refuses the member id of a deleted player, so it is restored instead (BAD-475)", async () => {
+    (Player.findOne as jest.Mock).mockResolvedValue({ id: "deleted-1" });
+
+    await expect(resolver.createPlayer(data)).rejects.toMatchObject({
+      extensions: {
+        code: "DELETED_RECORD_EXISTS",
+        entity: "Player",
+        id: "deleted-1",
+        field: "memberId",
+      },
+    });
+    expect((Player.findOne as jest.Mock).mock.calls[0][0]).toMatchObject({ paranoid: false });
+    expect(Player.create).not.toHaveBeenCalled();
+    expect(transaction.rollback).toHaveBeenCalled();
   });
 
   it("refuses a login on a new player (BAD-469)", async () => {

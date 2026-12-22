@@ -4,4 +4,4 @@ export * from "./queryFixer";
 export * from "./error-codes";
 export * from "./format-error";
 export * from "./active-membership";
-export * from "./has-history";
+export * from "./refuse-key-of-deleted";

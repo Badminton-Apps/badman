@@ -27,7 +27,9 @@ import { RankingSystemResolver } from "./ranking/rankingSystem.resolver";
 import { TeamsResolver } from "./team/team.resolver";
 
 /**
- * Every hard delete writes a `RecordDeleted` audit entry in its own transaction (BAD-473).
+ * Every delete writes a `RecordDeleted` audit entry in its own transaction (BAD-473). Clubs,
+ * players, teams, locations and events are soft deleted since BAD-475: one update that sets
+ * `deletedAt` and `deletedById`.
  * The resolvers only use their Sequelize instance, logger and caches here, so each runs
  * against a stand-in `this`.
  */
@@ -42,6 +44,13 @@ describe("audit entries for deletes (BAD-473)", () => {
     id: "admin-1",
     hasAnyPermission: jest.fn().mockResolvedValue(true),
   } as unknown as Player;
+
+  /** The soft delete of BAD-475: one update, in the transaction, without hooks. */
+  const expectSoftDeleted = (model: { update: unknown }, ids: string[]) =>
+    expect(model.update).toHaveBeenCalledWith(
+      { deletedAt: expect.any(Date), deletedById: "admin-1" },
+      { where: { id: ids }, transaction, hooks: false }
+    );
 
   const deleted = (entity: string, id: string | number, before: unknown) => [
     { action: LoggingAction.RecordDeleted, actorId: "admin-1", entity, id: String(id), before },
@@ -64,6 +73,9 @@ describe("audit entries for deletes (BAD-473)", () => {
       rankingSystemService: { invalidate: jest.fn() },
     };
     audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
+    for (const model of [Club, Player, Team, Location, EventCompetition, EventTournament]) {
+      jest.spyOn(model as typeof Club, "update").mockResolvedValue([1] as never);
+    }
     auditMany = jest.spyOn(AuditService, "recordMany").mockResolvedValue(undefined);
   });
 
@@ -74,6 +86,9 @@ describe("audit entries for deletes (BAD-473)", () => {
     jest.spyOn(Club, "findByPk").mockResolvedValue(club);
 
     await ClubsResolver.prototype.removeClub.call(self, admin, CLUB);
+
+    expectSoftDeleted(Club, [CLUB]);
+    expect(club.destroy).not.toHaveBeenCalled();
 
     expect(audit).toHaveBeenCalledWith(...deleted("Club", CLUB, { name: "Smash", clubId: 30001 }));
     expectRecordedBeforeCommit();
@@ -89,6 +104,8 @@ describe("audit entries for deletes (BAD-473)", () => {
     jest.spyOn(Location, "findByPk").mockResolvedValue(location);
 
     await LocationResolver.prototype.removeLocation.call(self, "loc-1", admin);
+
+    expectSoftDeleted(Location, ["loc-1"]);
 
     expect(audit).toHaveBeenCalledWith(
       ...deleted("Location", "loc-1", { name: "Sporthal", clubId: CLUB })
@@ -108,6 +125,8 @@ describe("audit entries for deletes (BAD-473)", () => {
 
     await TeamsResolver.prototype.deleteTeam.call(self, "team-1" as never, admin);
 
+    expectSoftDeleted(Team, ["team-1"]);
+
     expect(audit).toHaveBeenCalledWith(
       ...deleted("Team", "team-1", { name: "Smash 1H", clubId: CLUB, season: 2026 })
     );
@@ -120,11 +139,10 @@ describe("audit entries for deletes (BAD-473)", () => {
       { id: "team-1", name: "Smash 1H", clubId: CLUB, season: 2026 },
       { id: "team-2", name: "Smash 2H", clubId: CLUB, season: 2026 },
     ] as unknown as Team[]);
-    const destroy = jest.spyOn(Team, "destroy").mockResolvedValue(2);
 
     await TeamsResolver.prototype.deleteTeams.call(self, CLUB, 2026, admin);
 
-    expect(destroy).toHaveBeenCalledWith({ where: { id: ["team-1", "team-2"] }, transaction });
+    expectSoftDeleted(Team, ["team-1", "team-2"]);
     expect(auditMany).toHaveBeenCalledWith(
       [
         deleted("Team", "team-1", { name: "Smash 1H", clubId: CLUB, season: 2026 })[0],
@@ -150,6 +168,8 @@ describe("audit entries for deletes (BAD-473)", () => {
 
     await PlayersResolver.prototype.removePlayer.call(self, admin, "p-1");
 
+    expectSoftDeleted(Player, ["p-1"]);
+
     expect(audit).toHaveBeenCalledWith(...deleted("Player", "p-1", { memberId: "50012345" }));
     expectRecordedBeforeCommit();
   });
@@ -164,6 +184,10 @@ describe("audit entries for deletes (BAD-473)", () => {
     jest.spyOn(EventTournament, "findByPk").mockResolvedValue(event);
 
     await EventTournamentResolver.prototype.removeEventTournament.call(self, admin, "t-1");
+
+    // The sub-events, draws and games stay (BAD-475).
+    expectSoftDeleted(EventTournament, ["t-1"]);
+    expect(event.getSubEventTournaments).not.toHaveBeenCalled();
 
     expect(audit).toHaveBeenCalledWith(...deleted("EventTournament", "t-1", { name: "Open" }));
     expectRecordedBeforeCommit();
@@ -180,6 +204,10 @@ describe("audit entries for deletes (BAD-473)", () => {
     jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
 
     await EventCompetitionResolver.prototype.removeEventCompetition.call(self, admin, "c-1");
+
+    // The sub-events, draws, encounters and games stay (BAD-475).
+    expectSoftDeleted(EventCompetition, ["c-1"]);
+    expect(event.getSubEventCompetitions).not.toHaveBeenCalled();
 
     expect(audit).toHaveBeenCalledWith(
       ...deleted("EventCompetition", "c-1", { name: "PBO", season: 2026 })

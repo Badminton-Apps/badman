@@ -3,7 +3,7 @@ import { authorizationOutcome, testPlayer, expectRequiresAny } from "@badman/bac
 import { Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
-import { FindOptions, ForeignKeyConstraintError, Op } from "sequelize";
+import { FindOptions, Op } from "sequelize";
 import {
   AuditService,
   Club,
@@ -297,52 +297,55 @@ describe("ClubsResolver", () => {
     });
   });
 
-  // A club with teams cannot be deleted: the database refuses (BAD-472).
-  describe("removeClub — club with history", () => {
-    it("throws HAS_HISTORY and rolls back when the club still has teams", async () => {
+  // Soft delete (BAD-475): a club with teams is marked deleted; its teams and history stay.
+  describe("removeClub — soft delete", () => {
+    it("marks the club deleted by the admin, also when it has teams", async () => {
       const user = userWithPermission(true);
-      const destroy = jest.fn().mockRejectedValue(
-        new ForeignKeyConstraintError({
-          message:
-            'update or delete on table "Clubs" violates foreign key constraint "Teams_clubId_fkey" on table "Teams"',
-          table: "Clubs",
-          index: "Teams_clubId_fkey",
-        })
-      );
-      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID, destroy } as unknown as Club);
-      const warnSpy = jest.spyOn(Logger.prototype, "warn");
-      const errorSpy = jest.spyOn(Logger.prototype, "error");
+      const destroy = jest.fn();
+      jest
+        .spyOn(Club, "findByPk")
+        .mockResolvedValue({ id: CLUB_UUID, name: "Smash", destroy } as unknown as Club);
+      const update = jest.spyOn(Club, "update").mockResolvedValue([1] as never);
 
-      try {
-        await resolver.removeClub(user, CLUB_UUID);
-        fail("expected throw");
-      } catch (err) {
-        const e = err as GraphQLError;
-        expect(e).toBeInstanceOf(GraphQLError);
-        expect(e.extensions).toEqual({
-          code: ErrorCode.HAS_HISTORY,
-          entity: "Club",
-          id: CLUB_UUID,
-        });
-      }
+      await resolver.removeClub(user, CLUB_UUID);
 
-      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
-      expect(mockTransaction.commit).not.toHaveBeenCalled();
-      // An expected refusal, not a failure.
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ code: ErrorCode.HAS_HISTORY, clubId: CLUB_UUID })
+      expect(update).toHaveBeenCalledWith(
+        { deletedAt: expect.any(Date), deletedById: user.id },
+        { where: { id: [CLUB_UUID] }, transaction: mockTransaction, hooks: false }
       );
-      expect(errorSpy).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
     });
 
-    it("still logs other failures as errors", async () => {
+    it("rolls back and logs other failures as errors", async () => {
       const user = userWithPermission(true);
-      const destroy = jest.fn().mockRejectedValue(new Error("connection lost"));
-      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID, destroy } as unknown as Club);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID } as unknown as Club);
+      jest.spyOn(Club, "update").mockRejectedValue(new Error("connection lost"));
       const errorSpy = jest.spyOn(Logger.prototype, "error");
 
       await expect(resolver.removeClub(user, CLUB_UUID)).rejects.toThrow("connection lost");
+      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
       expect(errorSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("createClub — key of a deleted club (BAD-475)", () => {
+    it("refuses the club number of a deleted club, so it is restored instead", async () => {
+      jest.spyOn(Club, "findOne").mockResolvedValue({ id: "deleted-1" } as Club);
+      const create = jest.spyOn(Club, "create");
+
+      await expect(
+        resolver.createClub({ name: "Smash", clubId: 30001 } as never)
+      ).rejects.toMatchObject({
+        extensions: {
+          code: "DELETED_RECORD_EXISTS",
+          entity: "Club",
+          id: "deleted-1",
+          field: "clubId",
+        },
+      });
+      expect(create).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
     });
   });
 

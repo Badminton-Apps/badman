@@ -39,14 +39,6 @@ const KNOWN_READS: Record<string, { count: number; why: string }> = {
     count: 3,
     why: "batched loads; only the resolvers above return their rows",
   },
-  "backend-graphql/src/resolvers/event/competition/event.resolver.ts": {
-    count: 1,
-    why: "removing an event",
-  },
-  "backend-graphql/src/resolvers/event/tournament/event.resolver.ts": {
-    count: 1,
-    why: "tournament games, no line-ups",
-  },
   "backend-graphql/src/resolvers/event/tournament/draw.resolver.ts": {
     count: 2,
     why: "tournament games, no line-ups",
