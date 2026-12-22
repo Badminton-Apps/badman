@@ -4,7 +4,10 @@ import {
   Team,
   Player,
   RankingSystem,
+  activeFirst,
   findEnrollmentLevels,
+  logStillDeleted,
+  restoreForSync,
 } from "@badman/backend-database";
 import { VisualService, XmlClub, XmlTournament } from "@badman/backend-visual";
 import {
@@ -176,12 +179,17 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       return null;
     }
 
-    const club = await Club.findOne({
-      where: { clubId: parsedNumber },
-      transaction: this.transaction,
-    });
+    // A deleted club the federation still has is restored, not created again (BAD-475).
+    const [club] = activeFirst(
+      await Club.findAll({
+        where: { clubId: parsedNumber },
+        paranoid: false,
+        transaction: this.transaction,
+      })
+    );
+    logStillDeleted(this.logger, "Club", await restoreForSync("Club", [club], this.transaction));
 
-    return club;
+    return club ?? null;
   }
 
   private async _getPossibleClubs(clubName: string, state?: string) {
@@ -420,6 +428,16 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       return teamsForSeason[0];
     }
 
+    const deletedTeam = await this._deletedTeamOfSeason(where, season, name);
+    if (deletedTeam) {
+      logStillDeleted(
+        this.logger,
+        "Team",
+        await restoreForSync("Team", [deletedTeam], this.transaction)
+      );
+      return deletedTeam;
+    }
+
     const teamsWithSameName = teams?.filter((r) => r.name === name);
     if (teamsWithSameName?.length === 1) {
       this.logger.debug(`Creating new team for season ${season} based on existing team ${name}`);
@@ -440,6 +458,25 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       season: season,
       clubId: club.id,
     }).save({ transaction: this.transaction });
+  }
+
+  /**
+   * A deleted team of the club for this season that the federation still has, to restore
+   * instead of creating a new team (BAD-475): the one with the same name, or the only one.
+   */
+  private async _deletedTeamOfSeason(
+    where: WhereOptions,
+    season: number,
+    name: string
+  ): Promise<Team | undefined> {
+    const deleted = await Team.findAll({
+      where: { ...where, season, deletedAt: { [Op.ne]: null } },
+      paranoid: false,
+      transaction: this.transaction,
+    });
+    const sameName = deleted.filter((r) => r.name === name);
+    if (sameName.length === 1) return sameName[0];
+    return deleted.length === 1 ? deleted[0] : undefined;
   }
 
   private async _updateTeamDataFromVisual(team: Team, entry: EventEntry, drawId: number) {
@@ -509,14 +546,24 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
           return;
         }
 
-        const dbPlayers = await Player.findAll({
-          where: {
-            memberId: {
-              [Op.in]: memberIds.filter((id): id is string => id !== undefined),
+        // Deleted players too: the federation still has them, so they are restored (BAD-475).
+        const dbPlayers = activeFirst(
+          await Player.findAll({
+            where: {
+              memberId: {
+                [Op.in]: memberIds.filter((id): id is string => id !== undefined),
+              },
             },
-          },
-          transaction: this.transaction,
-        });
+            paranoid: false,
+            transaction: this.transaction,
+          })
+        );
+        const firstPerMemberId = new Map(dbPlayers.map((p) => [p.memberId, p] as const).reverse());
+        logStillDeleted(
+          this.logger,
+          "Player",
+          await restoreForSync("Player", [...firstPerMemberId.values()], this.transaction)
+        );
 
         const primarySystem = await this._getPrimarySystem();
         if (!primarySystem) {

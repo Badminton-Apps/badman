@@ -25,6 +25,10 @@ jest.mock("@badman/backend-database", () => {
     RankingLastPlace: {},
     RankingPlace,
     RankingSystem: { findOne: jest.fn() },
+    // The real helpers: the sync must put active players first the way they do.
+    activeFirst: jest.requireActual("@badman/backend-database").activeFirst,
+    logStillDeleted: jest.requireActual("@badman/backend-database").logStillDeleted,
+    restoreForSync: jest.fn().mockResolvedValue([]),
   };
 });
 
@@ -48,7 +52,7 @@ jest.mock("../../../utils", () => ({
   ensureDefaultRanking: jest.fn(),
 }));
 
-import { Player, RankingPlace } from "@badman/backend-database";
+import { Player, RankingPlace, restoreForSync } from "@badman/backend-database";
 import { Logger } from "@nestjs/common";
 import { RankingSyncer } from "../ranking-sync";
 
@@ -175,6 +179,29 @@ describe("RankingSyncer.processSinglePublication", () => {
 
     expect(places).toHaveLength(1);
     expect(places[0]).toMatchObject({ playerId: "player-first", single: 5 });
+  });
+
+  it("restores a deleted player the federation still ranks instead of creating one (BAD-475)", async () => {
+    const deleted = { id: "player-deleted", memberId: "GONE", deletedAt: new Date() };
+    (Player.findAll as jest.Mock).mockImplementation(async () => [deleted]);
+
+    const places = await syncPublication({ "single-m": [points("GONE", 7)] });
+
+    expect((Player.findAll as jest.Mock).mock.calls[0][0]).toMatchObject({ paranoid: false });
+    expect(restoreForSync).toHaveBeenCalledWith("Player", [deleted], expect.anything());
+    expect(Player.bulkCreate).not.toHaveBeenCalled();
+    expect(places[0]).toMatchObject({ playerId: "player-deleted", single: 7 });
+  });
+
+  it("ranks the active player when a deleted one shares its memberId (BAD-475)", async () => {
+    (Player.findAll as jest.Mock).mockImplementation(async () => [
+      { id: "player-deleted", memberId: "DUP", deletedAt: new Date() },
+      { id: "player-active", memberId: "DUP", deletedAt: null },
+    ]);
+
+    const places = await syncPublication({ "single-m": [points("DUP", 5)] });
+
+    expect(places[0]).toMatchObject({ playerId: "player-active" });
   });
 
   it("creates one new player for a memberId listed twice in a category", async () => {

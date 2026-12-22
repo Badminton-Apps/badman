@@ -120,14 +120,15 @@ export function activeFirst<T extends SoftDeletable>(records: T[]): T[] {
   return [...records].sort((a, b) => Number(!!a.deletedAt) - Number(!!b.deletedAt));
 }
 
-const logger = new Logger("SoftDelete");
-
 /**
  * For sync jobs, which look records up including deleted ones (paranoid: false): restores the
  * deleted records among the ones the federation still has, each with a RecordRestored audit
  * entry without an actor. Active records are skipped. Each restore runs in its own savepoint:
- * when an active record has taken the key in the meantime, the record stays deleted, a warning
- * is logged and the sync carries on.
+ * when an active record has taken the key in the meantime, the record stays deleted and the
+ * sync carries on.
+ *
+ * Returns the ids of the records that stay deleted, for the caller to report with
+ * logStillDeleted(): the sync still links its games, entries or places to them.
  *
  * Without a transaction, one is opened for the restores.
  */
@@ -135,14 +136,15 @@ export async function restoreForSync<T extends SoftDeletable>(
   entity: SoftDeletableEntity,
   records: (T | null | undefined)[],
   transaction?: Transaction
-): Promise<void> {
+): Promise<string[]> {
   const deleted = [
     ...new Map(
       records.filter((r): r is T => !!r?.deletedAt).map((record) => [record.id, record])
     ).values(),
   ];
-  if (deleted.length === 0) return;
+  if (deleted.length === 0) return [];
 
+  const stillDeleted: string[] = [];
   const sequelize = Player.sequelize;
   if (!sequelize) throw new Error("Sequelize is not initialised");
 
@@ -164,7 +166,7 @@ export async function restoreForSync<T extends SoftDeletable>(
         });
       } catch (error) {
         if (error instanceof RestoreConflictError) {
-          logger.warn(`${entity} ${record.id} stays deleted: ${error.message}`);
+          stillDeleted.push(record.id);
           continue;
         }
         throw error;
@@ -178,6 +180,23 @@ export async function restoreForSync<T extends SoftDeletable>(
   } else {
     await sequelize.transaction(run);
   }
+  return stillDeleted;
+}
+
+/**
+ * Logs, at error level so it reaches Sentry, the records a sync could not restore: an active
+ * record has their key. The sync keeps using the deleted record, so an admin resolves the key
+ * by hand (restore after fixing the other record, or leave it deleted).
+ */
+export function logStillDeleted(
+  log: Pick<Logger, "error">,
+  entity: SoftDeletableEntity,
+  ids: string[]
+): void {
+  if (ids.length === 0) return;
+  log.error(
+    `${entity} ${ids.join(", ")} stay deleted during the sync: an active record has their key`
+  );
 }
 
 /** Keeps a loaded record in step with the restore, so a later save does not undo it. */

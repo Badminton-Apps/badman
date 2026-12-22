@@ -5,6 +5,9 @@ import {
   Player,
   RankingSystem,
   SubEventTournament,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
 } from "@badman/backend-database";
 import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { PointsService } from "@badman/backend-ranking";
@@ -269,10 +272,10 @@ export class GameTournamentProcessor {
     const gamePlayers = [];
     game.players = [];
 
-    const t1p1 = await this._getPlayer(xmlGame?.Team1?.Player1);
-    const t1p2 = await this._getPlayer(xmlGame?.Team1?.Player2);
-    const t2p1 = await this._getPlayer(xmlGame?.Team2?.Player1);
-    const t2p2 = await this._getPlayer(xmlGame?.Team2?.Player2);
+    const t1p1 = await this._getPlayer(xmlGame?.Team1?.Player1, transaction);
+    const t1p2 = await this._getPlayer(xmlGame?.Team1?.Player2, transaction);
+    const t2p1 = await this._getPlayer(xmlGame?.Team2?.Player1, transaction);
+    const t2p2 = await this._getPlayer(xmlGame?.Team2?.Player2, transaction);
 
     if (t1p1) {
       const rankingt1p1 = await t1p1.getRankingPlaces({
@@ -410,15 +413,27 @@ export class GameTournamentProcessor {
     return gamePlayers;
   }
 
-  private async _getPlayer(player?: XmlPlayer) {
+  // The job's transaction: a restore commits or rolls back with the job (BAD-475).
+  private async _getPlayer(player: XmlPlayer | undefined, transaction: Transaction) {
     let returnPlayer;
 
     if (player?.MemberID) {
-      returnPlayer = await Player.findOne({
-        where: {
-          memberId: player.MemberID.toString(),
-        },
-      });
+      // Deleted players too: a player the federation still has is restored, not created
+      // again (BAD-475). An active player with the same member id comes first.
+      [returnPlayer] = activeFirst(
+        await Player.findAll({
+          where: {
+            memberId: player.MemberID.toString(),
+          },
+          paranoid: false,
+          transaction,
+        })
+      );
+      logStillDeleted(
+        this.logger,
+        "Player",
+        await restoreForSync("Player", [returnPlayer], transaction)
+      );
     }
 
     if (!returnPlayer && player?.Firstname && player?.Lastname) {
@@ -427,6 +442,7 @@ export class GameTournamentProcessor {
           firstName: player.Firstname,
           lastName: player.Lastname,
         },
+        transaction,
       });
     }
 

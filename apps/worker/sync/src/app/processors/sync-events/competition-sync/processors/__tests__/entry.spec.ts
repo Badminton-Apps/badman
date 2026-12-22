@@ -46,6 +46,9 @@ jest.mock("@badman/backend-database", () => ({
   Player: { findAll: jest.fn() },
   RankingSystem: { findOne: jest.fn() },
   findEnrollmentLevels: jest.fn(),
+  activeFirst: <T>(rows: T[]) => rows,
+  restoreForSync: jest.fn().mockResolvedValue([]),
+  logStillDeleted: jest.fn(),
 }));
 
 jest.mock("sequelize", () => {

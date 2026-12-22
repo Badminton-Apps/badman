@@ -15,6 +15,7 @@ import {
 } from "../models";
 import {
   activeFirst,
+  logStillDeleted,
   RestoreConflictError,
   restoreDeleted,
   restoreForSync,
@@ -188,10 +189,31 @@ describe("soft delete (BAD-475)", () => {
       await Club.create({ name: "Smash", clubId: 30001 });
       const found = await Club.findAll({ where: { id: [taken.id, free.id] }, paranoid: false });
 
-      await sequelize.transaction((t) => restoreForSync("Club", found, t));
+      const stillDeleted = await sequelize.transaction((t) => restoreForSync("Club", found, t));
 
+      expect(stillDeleted).toEqual([taken.id]);
       expect(await Club.findByPk(taken.id)).toBeNull();
       expect(await Club.findByPk(free.id)).not.toBeNull();
+    });
+
+    it("returns no ids when everything was restored", async () => {
+      const club = await Club.create({ name: "Smash", clubId: 30001 });
+      await sequelize.transaction((t) => softDelete("Club", [club.id], undefined, t));
+      const found = await Club.findAll({ paranoid: false });
+
+      expect(await sequelize.transaction((t) => restoreForSync("Club", found, t))).toEqual([]);
+    });
+  });
+
+  describe("logStillDeleted", () => {
+    it("logs the ids that stay deleted at error level, and nothing when there are none", () => {
+      const log = { error: jest.fn() };
+
+      logStillDeleted(log, "Player", []);
+      expect(log.error).not.toHaveBeenCalled();
+
+      logStillDeleted(log, "Player", ["p1", "p2"]);
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining("Player p1, p2 stay deleted"));
     });
   });
 

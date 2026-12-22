@@ -1,4 +1,5 @@
 import {
+  activeFirst,
   DrawCompetition,
   EncounterCompetition,
   EventCompetition,
@@ -129,12 +130,17 @@ async function fetchAll(
 ): Promise<void> {
   const code = xmlTournament.Code;
 
-  const event = await EventCompetition.findOne({
-    attributes: ["id", "season"],
-    where: {
-      [Op.or]: [{ name: `${xmlTournament.Name}` }, { visualCode: `${code}` }],
-    },
-  });
+  // A deleted event counts too: the event step restores it (BAD-475). An active event comes
+  // first, as in the event step, so both ask Visual for the same season.
+  const [event] = activeFirst(
+    await EventCompetition.findAll({
+      attributes: ["id", "season", "deletedAt"],
+      where: {
+        [Op.or]: [{ name: `${xmlTournament.Name}` }, { visualCode: `${code}` }],
+      },
+      paranoid: false,
+    })
+  );
 
   let season = event?.season;
   if (!event) {

@@ -5,7 +5,7 @@ import { TwizzitService } from "@badman/backend-twizzit";
 import { Transaction } from "sequelize";
 import { ProcessStep, Processor } from "../../processing";
 import { Sequelize } from "sequelize-typescript";
-import { Player } from "@badman/backend-database";
+import { Player, activeFirst, logStillDeleted, restoreForSync } from "@badman/backend-database";
 
 interface OrganisationStepData {
   organisations: { id: string; name: string }[];
@@ -197,15 +197,20 @@ export class TwizzitSyncer {
         // Preferably we would do this in a separate step, but this would take up to much memory
 
         // find all players based on extrafield name OLDID in the value.value
-        const players = await Player.findAll({
-          where: {
-            memberId: contacts
-              .flatMap((contact) => contact["extra-field-values"])
-              .filter((extraField) => extraField.extraField.name.EN === "OLDID")
-              .map((extraField) => extraField.value.value),
-          },
-          transaction: args?.transaction,
-        });
+        // Deleted players too: a member Twizzit still has is restored, not created again
+        // (BAD-475). An active player with the same member id comes first.
+        const players = activeFirst(
+          await Player.findAll({
+            where: {
+              memberId: contacts
+                .flatMap((contact) => contact["extra-field-values"])
+                .filter((extraField) => extraField.extraField.name.EN === "OLDID")
+                .map((extraField) => extraField.value.value),
+            },
+            paranoid: false,
+            transaction: args?.transaction,
+          })
+        );
 
         for (const contact of contacts) {
           const player = players.find(
@@ -230,6 +235,11 @@ export class TwizzitSyncer {
               { transaction: args?.transaction }
             );
           } else {
+            logStillDeleted(
+              this._logger,
+              "Player",
+              await restoreForSync("Player", [player], args?.transaction)
+            );
             player.competitionPlayer = true;
             await player.save({ transaction: args?.transaction });
           }
