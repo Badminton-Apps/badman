@@ -3,8 +3,9 @@ import {
   CompetitionHoliday,
   competitionHolidays,
   competitionWeeks,
-  encounterSeason,
   encounterWeekCompetition,
+  isCalendarSeason,
+  seasonOfEncounter,
   WeekCompetition,
 } from "@badman/utils";
 import {
@@ -59,7 +60,7 @@ export class CompetitionHolidayDateObject {
 
   @Field(() => String, {
     description:
-      "armistice, christmas-eve, christmas, new-years-eve, new-year, easter or easter-monday",
+      "A kebab-case code to use as a translation key, not a text to show: armistice, christmas-eve, christmas, new-years-eve, new-year, easter or easter-monday. New codes may be added.",
   })
   holiday!: CompetitionHoliday;
 }
@@ -137,7 +138,7 @@ export class CompetitionCalendarResolver {
 
       const subEvent = encounter.drawCompetition?.subEventCompetition;
       const event = subEvent?.eventCompetition;
-      calendarSeason = event?.season ?? encounterSeason(encounter.date ?? new Date());
+      calendarSeason = seasonOfEncounter(event?.season, encounter.date);
       const competition = encounterWeekCompetition(event?.type, subEvent?.eventType);
       encounterCompetition = competition ? WEEK_COMPETITION_TYPES[competition] : null;
     }
@@ -148,8 +149,7 @@ export class CompetitionCalendarResolver {
       });
     }
 
-    // A four-digit year: the calendar dates are written as YYYY-MM-DD.
-    if (!Number.isInteger(calendarSeason) || calendarSeason < 1000 || calendarSeason > 9998) {
+    if (!isCalendarSeason(calendarSeason)) {
       throw new GraphQLError(`Not a valid season: ${calendarSeason}`, {
         extensions: { code: ErrorCode.BAD_USER_INPUT, field: "season" },
       });

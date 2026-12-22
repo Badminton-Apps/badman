@@ -29,6 +29,12 @@ enum ChangeEncounterDateStatus {
   RESOLVED
 }
 
+# The competition that plays in a week (C320 art. 26§6, BAD-498).
+enum WeekCompetition {
+  MIXED
+  MEN_WOMEN
+}
+
 # --- Modified types ---
 
 type EncounterChange {
@@ -131,6 +137,26 @@ type HallCapacity {
   slots: [HallCapacitySlot!]!
 }
 
+# The competition calendar of a season (BAD-498).
+type CompetitionWeek {
+  year: Int! # ISO week-numbering year
+  week: Int! # ISO week
+  start: String! # the Monday, YYYY-MM-DD
+  competition: WeekCompetition!
+}
+
+type CompetitionHolidayDate {
+  date: String! # YYYY-MM-DD
+  holiday: String! # kebab-case code, used as a translation key; see below
+}
+
+type CompetitionCalendar {
+  season: Int!
+  encounterCompetition: WeekCompetition # null without an encounter, or when the week split does not apply
+  weeks: [CompetitionWeek!]!
+  holidays: [CompetitionHolidayDate!]!
+}
+
 # --- Queries ---
 
 extend type Query {
@@ -144,6 +170,13 @@ extend type Query {
     from: DateTime!
     to: DateTime!
   ): [HallCapacity!]!
+
+  """
+  The competition weeks and holidays of a season. With an encounter, the
+  season is the encounter's and encounterCompetition tells which weeks are
+  its own. Public.
+  """
+  competitionCalendar(season: Int, encounterId: ID): CompetitionCalendar!
 }
 
 # --- Mutations ---
@@ -256,6 +289,18 @@ Clients show per time slot how many more encounters fit before a club proposes a
 5. `capacity` and `free` are `null` for a slot without a number of courts, and for every slot when `LocationRule` is switched off in the rules table: then no limit is checked when a date is proposed either. `free` is never below 0.
 6. The halls and the encounters are read once for the whole range.
 
+## `competitionCalendar` Behavior
+
+The calendar where a club picks a new date colours the weeks of the mixed and of the men's and women's competition, asks to confirm a date in the other competition's week, and marks the holidays (BAD-498). The rules stay in the season module, so the client does not copy them.
+
+1. Public: it holds no personal data, so anyone may read it.
+2. Give a `season`, an `encounterId`, or both. With an encounter, the season is the event's season, or the season of the encounter date (switching on 1 July, Brussels) when the encounter has no event (`seasonOfEncounter`); a `season` argument is then ignored. Without both → `BAD_USER_INPUT` (`extensions.field: "season"`).
+3. The season must be a whole year from 1000 to 9998, so every date fits `YYYY-MM-DD` (`isCalendarSeason`); otherwise → `BAD_USER_INPUT` (`extensions.field: "season"`). An `encounterId` that is not a UUID → `BAD_USER_INPUT`. An unknown encounter → `ENCOUNTER_NOT_FOUND`.
+4. `weeks`: every ISO week from the week of 1 September up to the week of 30 April, each with its Monday and the competition that plays in it (`competitionWeeks`, C320 art. 26§6).
+5. `encounterCompetition`: the encounter's own competition, `MIXED` for a mixed sub-event and `MEN_WOMEN` for a men's or women's one. `null` without an encounter, and for national events and events without a level: the week split applies to provincial and league events only (BAD-465).
+6. `holidays`: the public holidays and holiday eves in the season (`competitionHolidays`). Competition is allowed on them, but most halls are closed. `holiday` is a kebab-case code (`armistice`, `christmas-eve`, `christmas`, `new-years-eve`, `new-year`, `easter`, `easter-monday`) that clients use as a translation key, not a text to show. It is a string, not an enum, so a new code does not break older clients; a client shows nothing for a code it has no text for.
+7. Forbidden and discouraged days are not in the result: clients read them from the event's info events, as before.
+
 ## `changeStatus` Derivation
 
 ```
@@ -290,6 +335,8 @@ All errors use `GraphQLError` with `extensions.code` from `packages/backend-grap
 | `VALIDATION_FAILED`  | all              | A rule error on a date: in the past (`all.competition.change-encounter.errors.past-date`), a blocked date (`exception-day`), no time slot in the hall (`location-no-timeslot`), a full slot in the hall (`location-not-free`, params `locationName`, `availableCourts`, `requiredCourts`, `conflictingEncounters`, `timeSlot`, `dayOfWeek`, `date`). `extensions.errors` lists the failed rules (`message`, `params`); the message is the first one |
 | `BAD_USER_INPUT`     | encounterHallCapacity | `encounterId` is not a UUID, or `to` before `from` |
 | `ENCOUNTER_NOT_FOUND` | encounterHallCapacity | The encounter does not exist |
+| `BAD_USER_INPUT`     | competitionCalendar | No `season` and no `encounterId`, a season outside 1000–9998 (`extensions.field: "season"`), or an `encounterId` that is not a UUID |
+| `ENCOUNTER_NOT_FOUND` | competitionCalendar | The encounter does not exist |
 | `INTERNAL_ERROR`     | all              | Unexpected error; internal details must not leak                 |
 
 ---

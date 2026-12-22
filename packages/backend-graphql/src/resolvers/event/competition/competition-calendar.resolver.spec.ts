@@ -2,12 +2,13 @@ import { EncounterCompetition } from "@badman/backend-database";
 import { LevelType, SubEventTypeEnum } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
+import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 import { ErrorCode } from "../../../utils/error-codes";
 import { CompetitionCalendarResolver, WeekCompetitionType } from "./competition-calendar.resolver";
 
 const ENCOUNTER_ID = "0b9e1b8e-6f5a-4c3e-9d2a-1f2e3d4c5b6a";
 
-describe("CompetitionCalendarResolver", () => {
+describe(`CompetitionCalendarResolver (process TZ ${process.env["TZ"]})`, () => {
   let resolver: CompetitionCalendarResolver;
 
   const encounterWith = (
@@ -73,11 +74,14 @@ describe("CompetitionCalendarResolver", () => {
       });
     });
 
-    it("refuses an invalid season", async () => {
-      const error = await resolver.competitionCalendar(-1, undefined).catch((e) => e);
-      expect(error).toBeInstanceOf(GraphQLError);
-      expect(error.extensions).toMatchObject({ code: ErrorCode.BAD_USER_INPUT, field: "season" });
-    });
+    it.each([-1, 999, 9999])(
+      "refuses season %s, whose dates do not fit YYYY-MM-DD",
+      async (season) => {
+        const error = await resolver.competitionCalendar(season, undefined).catch((e) => e);
+        expect(error).toBeInstanceOf(GraphQLError);
+        expect(error.extensions).toMatchObject({ code: ErrorCode.BAD_USER_INPUT, field: "season" });
+      }
+    );
   });
 
   describe("for an encounter", () => {
@@ -129,6 +133,19 @@ describe("CompetitionCalendarResolver", () => {
       expect(calendar.encounterCompetition).toBeNull();
     });
 
+    it("reads the fallback season on the Brussels calendar, whatever the server timezone", async () => {
+      // 30 June 22:30 UTC is already 1 July 00:30 in Brussels: season 2027.
+      jest
+        .spyOn(EncounterCompetition, "findByPk")
+        .mockResolvedValue(
+          encounterWith(null, SubEventTypeEnum.MX, null, new Date("2027-06-30T22:30:00.000Z"))
+        );
+
+      const calendar = await resolver.competitionCalendar(undefined, ENCOUNTER_ID);
+
+      expect(calendar.season).toBe(2027);
+    });
+
     it("lets the encounter decide the season over a season argument", async () => {
       jest
         .spyOn(EncounterCompetition, "findByPk")
@@ -147,11 +164,25 @@ describe("CompetitionCalendarResolver", () => {
       await resolver.competitionCalendar(undefined, ENCOUNTER_ID);
 
       expect(findByPk).toHaveBeenCalledTimes(1);
-      const options = findByPk.mock.calls[0][1] as { attributes: string[]; include: unknown[] };
-      expect(options.attributes).toEqual(["id", "date", "drawId"]);
-      expect(JSON.stringify(options.include)).toContain('"eventType"');
-      expect(JSON.stringify(options.include)).toContain('"type"');
-      expect(JSON.stringify(options.include)).toContain('"season"');
+      expect(findByPk.mock.calls[0][0]).toBe(ENCOUNTER_ID);
+      expect(findByPk.mock.calls[0][1]).toMatchObject({
+        attributes: ["id", "date", "drawId"],
+        include: [
+          {
+            association: "drawCompetition",
+            attributes: ["id"],
+            include: [
+              {
+                association: "subEventCompetition",
+                attributes: ["id", "eventType"],
+                include: [
+                  { association: "eventCompetition", attributes: ["id", "season", "type"] },
+                ],
+              },
+            ],
+          },
+        ],
+      });
     });
 
     it("refuses an encounter id that is not a UUID", async () => {
@@ -172,3 +203,5 @@ describe("CompetitionCalendarResolver", () => {
     });
   });
 });
+
+alsoRunInTimezone(__filename, "UTC");

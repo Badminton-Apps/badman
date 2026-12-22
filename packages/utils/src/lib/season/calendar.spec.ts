@@ -1,5 +1,13 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
-import { addDays, brusselsDayRange, CalendarDate, storedInstant, toCalendarDate } from "./calendar";
+import {
+  addDays,
+  assertSeason,
+  brusselsDayRange,
+  CalendarDate,
+  isCalendarSeason,
+  storedInstant,
+  toCalendarDate,
+} from "./calendar";
 
 // Runs in Europe/Brussels (the default) and again in UTC: every result must be the same.
 describe(`calendar helpers (process TZ ${process.env["TZ"]})`, () => {
@@ -119,6 +127,25 @@ describe(`calendar helpers (process TZ ${process.env["TZ"]})`, () => {
 
     it("throws for an invalid date", () => {
       expect(() => brusselsDayRange({ from: "2026-06-31", to: "2026-07-01" })).toThrow(RangeError);
+    });
+  });
+
+  describe("isCalendarSeason (a season whose dates fit YYYY-MM-DD)", () => {
+    it.each([
+      [2026, true],
+      [1000, true],
+      [9998, true],
+      [999, false],
+      [9999, false],
+      [2026.5, false],
+      [Number.NaN, false],
+    ])("%s → %s", (season, expected) => {
+      expect(isCalendarSeason(season)).toBe(expected);
+    });
+
+    it("is stricter than assertSeason, which only needs a whole year", () => {
+      expect(() => assertSeason(9999)).not.toThrow();
+      expect(isCalendarSeason(9999)).toBe(false);
     });
   });
 });
