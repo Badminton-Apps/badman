@@ -207,8 +207,8 @@ export class RepairIncompleteResultPushesService {
 
     const job = await this.syncQueue.getJob(enterScoresJobId(entry.encounterId));
     if (!job) {
-      // Completed jobs are removed from the queue, so without a record the encounter itself
-      // says whether the push finished.
+      // A completed EnterScores job is removed (its policy in job-policy.ts), so without a
+      // record the encounter itself says whether the push finished.
       const encounter = await EncounterCompetition.findByPk(entry.encounterId, {
         attributes: ["id", "scoresSyncedAt"],
       });

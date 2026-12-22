@@ -108,6 +108,15 @@ describe("CronService queueing (spec 041, FR-031 and FR-034)", () => {
     await expect(build(queue).service.runJob(syncJob)).rejects.toThrow("redis down");
   });
 
+  it("refuses a manual run of a job without a queue or job name", async () => {
+    const queue = { getJobs: jest.fn(), add: jest.fn() };
+
+    await expect(
+      build(queue).service.runJob({ name: "Broken", meta: {} } as unknown as CronJob)
+    ).rejects.toThrow("Job Broken is missing queueName or jobName in meta");
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
   it("does not queue a job that is waiting for a retry", async () => {
     const queue = {
       getJobs: jest.fn().mockResolvedValue([{ name: Sync.SyncEvents }]),

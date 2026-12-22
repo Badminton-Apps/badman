@@ -50,7 +50,7 @@ describe("GlobalConsumer", () => {
   });
 
   describe("failed jobs (spec 041, FR-032)", () => {
-    const job = (attemptsMade: number) =>
+    const job = (attemptsMade: number, finishedOn?: number) =>
       ({
         id: "job-123",
         name: "EnterScores",
@@ -58,10 +58,11 @@ describe("GlobalConsumer", () => {
         data: { encounterId: "enc-1" },
         attemptsMade,
         opts: { attempts: 3 },
+        finishedOn,
       }) as unknown as Job;
 
     it("reports the last attempt of a failed job to Sentry under its request id", () => {
-      consumer.onJobFailed(job(3), new Error("boom"));
+      consumer.onJobFailed(job(3, 1_700_000_000_000), new Error("boom"));
 
       expect(Sentry.captureException).toHaveBeenCalledTimes(1);
       expect(scope.setTag).toHaveBeenCalledWith("request_id", `${SyncQueue}:job-123`);

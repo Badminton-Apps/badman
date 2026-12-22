@@ -144,7 +144,7 @@ Besides this sync, only a few placeholders are written: a player created by hand
 | [libs/backend/queue/src/queues.ts](../libs/backend/queue/src/queues.ts) | `SyncQueue="sync"`, `RankingQueue="ranking"`. |
 | [libs/backend/queue/src/events/sync.ts](../libs/backend/queue/src/events/sync.ts) | `Sync.SyncRanking`, `Sync.CheckRanking` enums. |
 | [libs/backend/queue/src/events/ranking.ts](../libs/backend/queue/src/events/ranking.ts) | `UpdateRankingJob` shape. |
-| [libs/backend/queue/src/sync-job-options.ts](../libs/backend/queue/src/sync-job-options.ts) | Default Bull options: `attempts:3`, `backoff exp 60s`, `removeOnComplete:true`, `removeOnFail:false`. |
+| [packages/backend-queue/src/job-policy.ts](../packages/backend-queue/src/job-policy.ts) | Bull options per job: default `attempts:3`, `backoff exp 60s`, completed kept 7 days, failed 30 days; `CheckRanking` and `UpdateRanking` run once. |
 
 ### Models (`@badman/backend-database`, schema=`ranking`)
 | File | Role |
@@ -218,8 +218,8 @@ Besides this sync, only a few placeholders are written: a player created by hand
 - Mitigations present: chunk=500, `global.gc()` per publication, `await sleep(2s)` per pub, `sleep(1s)` per chunk, `startLockRenewal` heartbeat.
 - Backfill of years still risks: outer-tx-too-old, lock renewal lag if `setTimeout` event loop blocked, OOM if a single publication has very large player set.
 
-### L. `attempts: 3, exponential 60s` on sync-job-options vs `30s` on cron-queued
-- Cron path uses 30s base ([cron.ts:119](../libs/backend/orchestrator/src/crons/cron.ts#L119)). Direct/manual job path uses 60s base. Inconsistent behavior under retry.
+### L. ~~`attempts: 3, exponential 60s` on sync-job-options vs `30s` on cron-queued~~
+- Fixed in BAD-476: the cron, manual and direct paths all take the job's policy from `job-policy.ts` (60s base).
 
 ### M. Recalc cron predicate
 - Not for the federation system: its cron job is inactive and the calculation skips its places (BAD-405). This applies to systems Badman calculates itself.
@@ -280,7 +280,7 @@ Besides this sync, only a few placeholders are written: a player created by hand
 - [libs/backend/database/src/models/ranking/ranking-system.model.ts](../libs/backend/database/src/models/ranking/ranking-system.model.ts) — watermarks
 - [libs/backend/database/src/models/ranking/ranking-place.model.ts](../libs/backend/database/src/models/ranking/ranking-place.model.ts) — unique constraint + side-effect hooks
 - [libs/backend/orchestrator/src/crons/cron.ts](../libs/backend/orchestrator/src/crons/cron.ts) — schedule + dedup + recalc gating
-- [libs/backend/queue/src/sync-job-options.ts](../libs/backend/queue/src/sync-job-options.ts) — Bull retry config
+- [packages/backend-queue/src/job-policy.ts](../packages/backend-queue/src/job-policy.ts) — Bull retry and retention per job
 
 ## 7. Verification (how to validate this analysis live)
 

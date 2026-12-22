@@ -65,10 +65,6 @@ export class CronService implements OnModuleInit {
   }
 
   async runJob(job: CronJob): Promise<void> {
-    if (!job.meta?.queueName || !job.meta?.jobName) {
-      throw new Error(`Job ${job.name} is missing queueName or jobName in meta`);
-    }
-
     this.logger.log(`Manually triggering job ${job.name}`);
     await this._addUnlessQueued(job);
   }
@@ -145,10 +141,6 @@ export class CronService implements OnModuleInit {
       cronTime: job.cronTime,
       onTick: async () => {
         this.logger.verbose(`Queueing ${job.name}`);
-        if (!job.meta) {
-          throw new Error(`Meta not found for job ${job.name}`);
-        }
-
         await this._addUnlessQueued(job);
       },
       errorHandler: this._onTickError(job),

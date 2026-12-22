@@ -48,6 +48,20 @@ describe("job policy (spec 041, FR-031)", () => {
       }
     );
 
+    it("removes a completed CheckRanking job straight away", () => {
+      expect(jobOptions(Sync.CheckRanking).removeOnComplete).toBe(true);
+    });
+
+    it("keeps EnterScores' own retention, since its jobs are state for requestEnterScores", () => {
+      // A completed job must go, or the next request for the encounter is skipped; a failed one
+      // must stay, since requestEnterScores and the retry cron read its failedReason.
+      expect(jobOptions(Sync.EnterScores)).toEqual({
+        ...DEFAULT_JOB_OPTIONS,
+        removeOnComplete: true,
+        removeOnFail: false,
+      });
+    });
+
     it.each([
       Sync.SyncEvents,
       Sync.SyncRanking,
@@ -85,9 +99,10 @@ describe("job policy (spec 041, FR-031)", () => {
     });
 
     it("applies overrides last", () => {
-      expect(jobOptions(Sync.EnterScores, { jobId: "enter-scores-1" })).toEqual({
+      expect(jobOptions(Sync.ChangeDate, { jobId: "change-date-1", attempts: 5 })).toEqual({
         ...DEFAULT_JOB_OPTIONS,
-        jobId: "enter-scores-1",
+        jobId: "change-date-1",
+        attempts: 5,
       });
     });
 

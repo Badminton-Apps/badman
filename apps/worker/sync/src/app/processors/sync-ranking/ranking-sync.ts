@@ -600,7 +600,7 @@ export class RankingSyncer {
           playersWithMissingRankings.map((player) => ({
             name: Sync.CheckRanking,
             data: { playerId: player.id },
-            opts: jobOptions(Sync.CheckRanking, { priority: 9999, removeOnComplete: true }),
+            opts: jobOptions(Sync.CheckRanking, { priority: 9999 }),
           }))
         );
       }

@@ -11,10 +11,10 @@ import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 
+/** Also the worker's one reporter of failed jobs on this queue (spec 041, FR-032). */
 @Processor({
   name: RankingQueue,
 })
-/** Also the worker's one reporter of failed jobs on this queue (spec 041, FR-032). */
 export class RankingProcessor extends FailedJobReporter {
   private readonly _logger = new Logger(RankingProcessor.name);
 

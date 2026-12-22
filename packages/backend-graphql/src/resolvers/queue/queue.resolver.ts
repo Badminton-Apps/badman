@@ -98,6 +98,50 @@ export class QueueResolver {
     return retried;
   }
 
+  /**
+   * Discards a failed job an admin has dealt with (spec 041, FR-033). Only failed jobs: a job
+   * that waits or runs belongs to a worker.
+   */
+  @Authorize(JOB_ADMIN)
+  @Mutation(() => QueueJob)
+  async removeQueueJob(
+    @User() user: Player,
+    @Args("queue", { type: () => String }) queueName: string,
+    @Args("id", { type: () => ID }) id: string
+  ): Promise<QueueJob> {
+    const queue = this._getQueue(queueName);
+    const job = await queue.getJob(id);
+
+    if (!job) {
+      throw new GraphQLError(`Job ${id} not found in queue ${queueName}`, {
+        extensions: { code: ErrorCode.QUEUE_JOB_NOT_FOUND, jobId: id, queue: queueName },
+      });
+    }
+
+    const state = await job.getState();
+    if (state !== "failed") {
+      throw new GraphQLError(`Job ${id} is in state '${state}', only failed jobs can be removed`, {
+        extensions: { code: ErrorCode.INVALID_STATE, jobId: id, queue: queueName, state },
+      });
+    }
+
+    const removed = this._toQueueJob(job, queueName, "removed");
+    try {
+      await job.remove();
+    } catch (error) {
+      // Bull refuses a job that is locked: a worker picked it up after a retry in between.
+      if (error instanceof Error && error.message === `Could not remove job ${job.id}`) {
+        throw new GraphQLError(`Job ${id} changed state before it could be removed`, {
+          extensions: { code: ErrorCode.INVALID_STATE, jobId: id, queue: queueName },
+        });
+      }
+      throw error;
+    }
+    this.logger.log(`Removed failed job ${id} (${job.name}) from queue ${queueName}`);
+
+    return removed;
+  }
+
   // Between getState() and retry() a worker can pick the job up or Bull can evict it;
   // Bull then rejects with one of these messages.
   private _retryRaceError(error: unknown, id: string, queueName: string): unknown {

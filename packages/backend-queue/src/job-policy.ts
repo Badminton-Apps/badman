@@ -34,7 +34,8 @@ const TRANSACTION_JOB: JobPolicy = {
 };
 
 /**
- * Jobs that are not safe to retry, with the reason. Every other job gets `DEFAULT_JOB_OPTIONS`.
+ * Jobs that are not safe to retry or need their own retention, with the reason. Every other job
+ * gets `DEFAULT_JOB_OPTIONS`.
  * Jobs that send mail or post to Visual are listed when a second run would repeat the effect;
  * EnterScores (checks toernooi.nl for an existing result first), ChangeDate (sets the same date)
  * and CheckEncounters (notifications are deduplicated by the notifier) are safe to retry.
@@ -60,9 +61,20 @@ export const JOB_POLICIES: Readonly<Partial<Record<string, JobPolicy>>> = Object
   },
   [Sync.CheckRanking]: {
     attempts: 1,
+    removeOnComplete: true,
     reason:
       "the ranking sync queues one per player (thousands); the next sync checks the player " +
-      "again, and retrying all of them while Visual is down would only add load",
+      "again, and retrying all of them while Visual is down would only add load; a completed " +
+      "one is removed straight away, since there are thousands per sync",
+  },
+  [Sync.EnterScores]: {
+    removeOnComplete: true,
+    removeOnFail: false,
+    reason:
+      "requestEnterScores and the retry cron use the job, found by its fixed id, as state: a " +
+      "completed job must go, or the next request for the encounter is skipped, and a failed " +
+      "one must stay, since they read its failedReason. Another job's 30 day trim of the " +
+      "failed set still removes it after that",
   },
 });
 

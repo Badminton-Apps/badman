@@ -166,3 +166,38 @@ describe("requestEnterScores", () => {
     });
   });
 });
+
+describe("requestEnterScores after a push finished (spec 041, FR-031)", () => {
+  /** A queue that applies a job's own removeOnComplete when the job completes, as Bull does. */
+  function bullLikeQueue() {
+    const jobs = new Map<string, { opts: { removeOnComplete?: unknown }; state: string }>();
+    return {
+      jobs,
+      getJob: jest.fn(async (id: string) => {
+        const job = jobs.get(id);
+        return job ? { ...job, getState: async () => job.state } : null;
+      }),
+      add: jest.fn(async (_name: string, _data: unknown, opts: { jobId: string }) => {
+        jobs.set(opts.jobId, { opts, state: "waiting" });
+      }),
+      complete(id: string) {
+        const job = jobs.get(id);
+        if (!job) return;
+        if (job.opts.removeOnComplete === true) jobs.delete(id);
+        else job.state = "completed";
+      },
+    };
+  }
+
+  it("queues a new push once the previous one completed", async () => {
+    const queue = bullLikeQueue();
+
+    await requestEnterScores(queue as unknown as Queue, "enc-1");
+    queue.complete("enter-scores-enc-1");
+
+    await expect(requestEnterScores(queue as unknown as Queue, "enc-1")).resolves.toEqual({
+      outcome: "queued",
+    });
+    expect(queue.add).toHaveBeenCalledTimes(2);
+  });
+});

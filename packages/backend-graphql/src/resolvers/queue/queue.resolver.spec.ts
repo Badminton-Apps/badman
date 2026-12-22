@@ -360,10 +360,68 @@ describe("QueueResolver", () => {
       expect(syncQueue.getJob).not.toHaveBeenCalled();
     });
   });
+  describe("removeQueueJob (mutation, spec 041, FR-033)", () => {
+    const failedJob = (remove = jest.fn().mockResolvedValue(undefined)) => ({
+      id: 7,
+      name: "SyncEvents",
+      data: { eventId: "e-1" },
+      failedReason: "boom",
+      attemptsMade: 3,
+      opts: { attempts: 3 },
+      getState: jest.fn().mockResolvedValue("failed"),
+      remove,
+    });
+
+    it("discards a failed job and reports it as removed", async () => {
+      const job = failedJob();
+      placesQueue.getJob.mockResolvedValue(job);
+
+      const result = await resolver.removeQueueJob(
+        buildUser(true),
+        Badminton.Belgium.Flanders.Places,
+        "7"
+      );
+
+      expect(job.remove).toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({ id: "7", state: "removed", failedReason: "boom" })
+      );
+    });
+
+    it("rejects a job that no longer exists with QUEUE_JOB_NOT_FOUND", async () => {
+      syncQueue.getJob.mockResolvedValue(null);
+
+      const error = await resolver.removeQueueJob(buildUser(true), "sync", "7").catch((e) => e);
+
+      expect(error).toBeInstanceOf(GraphQLError);
+      expect((error as GraphQLError).extensions.code).toBe(ErrorCode.QUEUE_JOB_NOT_FOUND);
+    });
+
+    it("only discards a failed job", async () => {
+      const job = { ...failedJob(), getState: jest.fn().mockResolvedValue("waiting") };
+      syncQueue.getJob.mockResolvedValue(job);
+
+      const error = await resolver.removeQueueJob(buildUser(true), "sync", "7").catch((e) => e);
+
+      expect((error as GraphQLError).extensions.code).toBe(ErrorCode.INVALID_STATE);
+      expect(job.remove).not.toHaveBeenCalled();
+    });
+
+    it("reports a job a worker locked after the check with INVALID_STATE", async () => {
+      // A retry from another admin can hand the job to a worker between getState and remove.
+      syncQueue.getJob.mockResolvedValue(
+        failedJob(jest.fn().mockRejectedValue(new Error("Could not remove job 7")))
+      );
+
+      const error = await resolver.removeQueueJob(buildUser(true), "sync", "7").catch((e) => e);
+
+      expect((error as GraphQLError).extensions.code).toBe(ErrorCode.INVALID_STATE);
+    });
+  });
 });
 
 describe("QueueResolver authorization (declared policies)", () => {
-  it.each(["queueStats", "queueJobs", "retryQueueJob"] as const)(
+  it.each(["queueStats", "queueJobs", "retryQueueJob", "removeQueueJob"] as const)(
     "%s needs change:job",
     async (method) => {
       await expectRequiresAny(QueueResolver, method, ["change:job"], {

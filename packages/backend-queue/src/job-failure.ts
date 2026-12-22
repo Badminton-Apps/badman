@@ -29,9 +29,13 @@ export function jobDataIds(data: unknown): Record<string, unknown> | undefined {
   return ids;
 }
 
-/** Bull counts the failed attempt before it emits `failed`, so the last one has made them all. */
-export function isFinalAttempt(job: Pick<Job, "attemptsMade" | "opts">): boolean {
-  return (job.attemptsMade ?? 0) >= (job.opts?.attempts ?? 1);
+/**
+ * Whether Bull gave up on the job. It sets `finishedOn` only when it moves a job to the failed
+ * set: after the last attempt, and also for a discarded job or one that stalled more often than
+ * allowed, whatever attempts are left. A retried attempt leaves it unset.
+ */
+export function isFinalAttempt(job: Pick<Job, "finishedOn">): boolean {
+  return job.finishedOn != null;
 }
 
 /** A stable key for Sentry grouping, so different errors become different issues. */
@@ -48,20 +52,22 @@ export function getErrorIdentifier(err: Error | undefined): string {
  * (spec 041, FR-032). An attempt that will be retried is only a warning: the retry may succeed,
  * and if it does not, the last attempt is reported. Sentry gets the job's ids, never its data.
  */
-export function reportJobFailure(logger: Logger, job: Job, err: Error | undefined): void {
-  const requestId = jobRequestId(job);
+export function reportJobFailure(logger: Logger, job: Job | null, err: Error | undefined): void {
+  const requestId = jobRequestId(job ?? undefined);
   RequestContext.run(requestId, () => {
-    const queue = job.queue?.name ?? "unknown";
-    const jobName = job.name ?? "unknown";
-    const attemptsMade = job.attemptsMade ?? 0;
-    const attemptsTotal = job.opts?.attempts ?? 1;
+    const queue = job?.queue?.name ?? "unknown";
+    const jobName = job?.name ?? "unknown";
+    const jobId = job?.id ?? "unknown";
+    const attemptsMade = job?.attemptsMade ?? 0;
+    const attemptsTotal = job?.opts?.attempts ?? 1;
     const errorMessage =
       err instanceof Error ? err.message : err != null ? String(err) : "unknown error";
     const summary =
-      `Job ${job.id} (${jobName}) failed [attempt ${attemptsMade}/${attemptsTotal}]` +
-      ` — ids: ${JSON.stringify(jobDataIds(job.data) ?? {})} — error: ${errorMessage}`;
+      `Job ${jobId} (${jobName}) failed [attempt ${attemptsMade}/${attemptsTotal}]` +
+      ` — ids: ${JSON.stringify(jobDataIds(job?.data) ?? {})} — error: ${errorMessage}`;
 
-    if (!isFinalAttempt(job)) {
+    // A stalled job that Bull could no longer load arrives as null: report it.
+    if (job && !isFinalAttempt(job)) {
       logger.warn(`${summary} — will retry`);
       return;
     }
@@ -76,7 +82,7 @@ export function reportJobFailure(logger: Logger, job: Job, err: Error | undefine
       scope.setTag("error_identifier", errorIdentifier);
       scope.setTag("request_id", requestId);
       scope.setContext("bullJob", {
-        jobId: `${job.id}`,
+        jobId: `${jobId}`,
         jobName,
         attemptsMade: String(attemptsMade),
         attemptsTotal: String(attemptsTotal),
@@ -84,7 +90,7 @@ export function reportJobFailure(logger: Logger, job: Job, err: Error | undefine
       if (err instanceof Error) {
         Sentry.captureException(err);
       } else {
-        Sentry.captureMessage(`Job ${job.id} (${jobName}) failed: ${errorMessage}`, "error");
+        Sentry.captureMessage(`Job ${jobId} (${jobName}) failed: ${errorMessage}`, "error");
       }
     });
   });
@@ -100,7 +106,7 @@ export abstract class FailedJobReporter {
   private readonly failedJobLogger = new Logger(this.constructor.name);
 
   @OnQueueFailed()
-  onJobFailed(job: Job, err: Error | undefined): void {
+  onJobFailed(job: Job | null, err: Error | undefined): void {
     reportJobFailure(this.failedJobLogger, job, err);
   }
 }

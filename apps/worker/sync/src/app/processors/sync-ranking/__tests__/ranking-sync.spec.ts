@@ -296,7 +296,7 @@ describe("RankingSyncer queue step (spec 041, FR-034)", () => {
       ["p-1", "p-2"].map((playerId) => ({
         name: "check-ranking",
         data: { playerId },
-        opts: { policyOf: "check-ranking", priority: 9999, removeOnComplete: true },
+        opts: { policyOf: "check-ranking", priority: 9999 },
       }))
     );
   });

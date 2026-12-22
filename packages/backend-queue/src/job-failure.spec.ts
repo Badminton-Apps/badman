@@ -31,6 +31,7 @@ const buildJob = (overrides: Partial<Job> = {}): Job =>
     data: { encounterId: "enc-1", fullName: "Jan Janssens" },
     attemptsMade: 3,
     opts: { attempts: 3 },
+    finishedOn: 1_700_000_000_000,
     ...overrides,
   }) as unknown as Job;
 
@@ -51,18 +52,21 @@ describe("job failure (spec 041, FR-032)", () => {
   });
 
   describe("isFinalAttempt", () => {
-    // Bull counts the failed attempt before it emits `failed`.
-    it.each([
-      [1, 3, false],
-      [2, 3, false],
-      [3, 3, true],
-      [1, 1, true],
-    ])("is %s of %s final: %s", (attemptsMade, attempts, expected) => {
-      expect(isFinalAttempt(buildJob({ attemptsMade, opts: { attempts } }))).toBe(expected);
+    // Bull sets finishedOn only when it moves the job to the failed set, not when it retries.
+    it("is final once Bull moved the job to failed", () => {
+      expect(isFinalAttempt(buildJob({ attemptsMade: 3, finishedOn: 1 }))).toBe(true);
     });
 
-    it("treats a job without attempts as a single attempt", () => {
-      expect(isFinalAttempt(buildJob({ attemptsMade: 1, opts: {} }))).toBe(true);
+    it("is not final while Bull will retry the job", () => {
+      expect(isFinalAttempt(buildJob({ attemptsMade: 1, finishedOn: undefined }))).toBe(false);
+    });
+
+    it("is final for a job that stalled more than allowed, whatever its attempts", () => {
+      expect(isFinalAttempt(buildJob({ attemptsMade: 0, finishedOn: 1 }))).toBe(true);
+    });
+
+    it("is final for a discarded job with attempts left", () => {
+      expect(isFinalAttempt(buildJob({ attemptsMade: 1, finishedOn: 1 }))).toBe(true);
     });
   });
 
@@ -127,7 +131,11 @@ describe("job failure (spec 041, FR-032)", () => {
     });
 
     it("only logs an attempt that will be retried", () => {
-      reportJobFailure(logger, buildJob({ attemptsMade: 1 }), new Error("boom"));
+      reportJobFailure(
+        logger,
+        buildJob({ attemptsMade: 1, finishedOn: undefined }),
+        new Error("boom")
+      );
 
       expect(Sentry.captureException).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("attempt 1/3"));
@@ -164,6 +172,17 @@ describe("job failure (spec 041, FR-032)", () => {
         "error"
       );
       expect(errorSpy.mock.calls[0][0]).toContain("unknown error");
+    });
+    it("reports a stalled job Bull could no longer load", () => {
+      reportJobFailure(
+        logger,
+        null as unknown as Job,
+        new Error("job stalled more than allowable limit")
+      );
+
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(scope.setTag).toHaveBeenCalledWith("job_name", "unknown");
+      expect(errorSpy.mock.calls[0][0]).toContain("job stalled more than allowable limit");
     });
   });
 

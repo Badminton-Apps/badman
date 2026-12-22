@@ -12,10 +12,10 @@ import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 
+/** Also the worker's one reporter of failed jobs on this queue (spec 041, FR-032). */
 @Processor({
   name: Badminton.Belgium.Flanders.Places,
 })
-/** Also the worker's one reporter of failed jobs on this queue (spec 041, FR-032). */
 export class PlacesProcessor extends FailedJobReporter {
   private readonly logger = new Logger(PlacesProcessor.name);
 

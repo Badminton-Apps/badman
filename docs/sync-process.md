@@ -294,7 +294,7 @@ An `EnterScores` job is queued from the `updateEncounterCompetition` GraphQL mut
 2. `encounter.enteredOn != null` — scores have been entered in Badman
 3. `encounter.scoresSyncedAt == null` — scores haven't been synced to toernooi.nl yet
 
-Job config: 3 attempts, exponential backoff starting at 60s, `removeOnComplete: true`, `removeOnFail: false` (kept for debugging).
+Job config: the EnterScores policy in `packages/backend-queue/src/job-policy.ts`: 3 attempts, exponential backoff starting at 60s, `removeOnComplete: true`, `removeOnFail: false` (the failed job is state for `requestEnterScores` and the retry cron).
 
 ### Step-by-Step Flow
 
@@ -377,7 +377,7 @@ The processor finds encounters that meet ALL of these conditions:
 3. **Query for failed encounters** — runs query with all criteria above, limit 50
 4. **Deduplicate** — for each encounter, checks if an EnterScores job is already queued; skips if found
 5. **Queue EnterScores jobs** — queues `Sync.EnterScores` for each encounter not already queued
-   - Job config: 3 attempts, exponential backoff (60s base), `removeOnComplete: true`
+   - Job config: the EnterScores policy (see above)
 6. **Log results** — logs encounters queued and skipped with reasons
 
 ### Error Handling
