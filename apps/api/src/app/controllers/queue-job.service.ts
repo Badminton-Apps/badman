@@ -1,4 +1,4 @@
-import { getSyncJobOptions, RankingQueue, SyncQueue } from "@badman/backend-queue";
+import { jobOptions, RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { HttpException, Injectable } from "@nestjs/common";
 import { Queue } from "bull";
@@ -7,8 +7,6 @@ export interface QueueJobRequest {
   job: string;
   queue: typeof SyncQueue | typeof RankingQueue;
   jobArgs: { [key: string]: unknown };
-  removeOnComplete: boolean;
-  removeOnFail: boolean;
 }
 
 /** Adds a job requested over REST to its queue, on behalf of `userId`. */
@@ -22,21 +20,13 @@ export class QueueJobService {
   async add(userId: string, args: QueueJobRequest) {
     const jobArgs = { ...(args.jobArgs ?? {}), userId };
 
+    // Retry and retention come from the job's policy, not the caller: a retention count would
+    // trim every finished job of the queue (spec 041, FR-031).
     switch (args.queue) {
       case SyncQueue:
-        return this._syncQueue.add(
-          args.job,
-          jobArgs,
-          getSyncJobOptions({
-            removeOnComplete: args.removeOnComplete ?? true,
-            removeOnFail: args.removeOnFail ?? 50,
-          })
-        );
+        return await this._syncQueue.add(args.job, jobArgs, jobOptions(args.job));
       case RankingQueue:
-        return this._rankingQueue.add(args.job, jobArgs, {
-          removeOnComplete: args.removeOnComplete ?? true,
-          removeOnFail: args.removeOnFail ?? 50,
-        });
+        return await this._rankingQueue.add(args.job, jobArgs, jobOptions(args.job));
       default:
         throw new HttpException("Unknown queue", 500);
     }

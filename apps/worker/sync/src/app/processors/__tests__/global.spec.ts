@@ -4,7 +4,6 @@ import { GlobalConsumer } from "../global";
 import { SyncQueue } from "@badman/backend-queue";
 import { Job, Queue } from "bull";
 import * as Sentry from "@sentry/nestjs";
-import { RequestContext } from "@badman/backend-logging";
 
 const scope = {
   setFingerprint: jest.fn(),
@@ -50,195 +49,36 @@ describe("GlobalConsumer", () => {
     jest.clearAllMocks();
   });
 
-  describe("onError", () => {
-    it("logs job failure with job details when job exists", async () => {
-      const mockJob = {
+  describe("failed jobs (spec 041, FR-032)", () => {
+    const job = (attemptsMade: number, finishedOn?: number) =>
+      ({
         id: "job-123",
-        name: "enter-scores",
-        data: { encounterId: "enc-1" },
-        attemptsMade: 0,
-        opts: { attempts: 3 },
-      } as Partial<Job>;
-
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(mockJob);
-
-      const error = new Error("Test error message");
-      await consumer.onError("job-123", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("job-123"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("enter-scores"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Test error message"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("0/3"),
-        expect.anything()
-      );
-    });
-
-    it("handles missing job gracefully", async () => {
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(null);
-
-      const error = new Error("Test error");
-      await consumer.onError("job-123", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("job-123"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("unavailable"),
-        expect.anything()
-      );
-    });
-
-    it("handles circular references in job data", async () => {
-      const circularObj = { a: 1 } as any;
-      circularObj.self = circularObj; // Create circular reference
-
-      const mockJob = {
-        id: "job-123",
-        name: "enter-scores",
-        data: circularObj,
-        attemptsMade: 1,
-        opts: { attempts: 3 },
-      } as Partial<Job>;
-
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(mockJob);
-
-      const error = new Error("Circular ref error");
-      await consumer.onError("job-123", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("unable to serialize"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Circular ref error"),
-        expect.anything()
-      );
-    });
-
-    it("handles error when fetching job from queue", async () => {
-      (mockQueue.getJob as jest.Mock).mockRejectedValue(new Error("Redis connection error"));
-
-      const error = new Error("Original error");
-      await consumer.onError("job-123", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("job-123"),
-        expect.anything()
-      );
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("could not fetch job details"),
-        expect.anything()
-      );
-    });
-
-    it("logs attempt count when job has attempts info", async () => {
-      const mockJob = {
-        id: "job-456",
-        name: "check-encounters",
-        data: { eventId: "evt-1" },
-        attemptsMade: 2,
-        opts: { attempts: 3 },
-      } as Partial<Job>;
-
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(mockJob);
-
-      const error = new Error("Final attempt failed");
-      await consumer.onError("job-456", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("2/3"),
-        expect.anything()
-      );
-    });
-
-    it("uses unknown for missing job name", async () => {
-      const mockJob = {
-        id: "job-789",
-        data: { data: "test" },
-        attemptsMade: 0,
-      } as Partial<Job>;
-
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(mockJob);
-
-      const error = new Error("Test");
-      await consumer.onError("job-789", error);
-
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("unknown"),
-        expect.anything()
-      );
-    });
-
-    it("handles undefined error (e.g. Bull timeout or unhandled rejection)", async () => {
-      const mockJob = {
-        id: "job-6914",
         name: "EnterScores",
-        data: { encounterId: "0953c888-ef13-4cc3-9239-923dfc716521" },
-        attemptsMade: 1,
-        opts: { attempts: 1 },
-      } as Partial<Job>;
+        queue: { name: SyncQueue },
+        data: { encounterId: "enc-1" },
+        attemptsMade,
+        opts: { attempts: 3 },
+        finishedOn,
+      }) as unknown as Job;
 
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(mockJob);
+    it("reports the last attempt of a failed job to Sentry under its request id", () => {
+      consumer.onJobFailed(job(3, 1_700_000_000_000), new Error("boom"));
 
-      await consumer.onError("job-6914", undefined);
-
-      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
-      const [message, stack] = loggerErrorSpy.mock.calls[0];
-      expect(message).toContain("unknown error");
-      expect(message).toContain("EnterScores");
-      expect(message).toContain("job-6914");
-      expect(stack).toBeUndefined();
-    });
-  });
-
-  describe("Sentry (BAD-473)", () => {
-    const job = {
-      id: "job-123",
-      name: "enter-scores",
-      data: { encounterId: "enc-1" },
-      attemptsMade: 0,
-      opts: { attempts: 3 },
-    } as Partial<Job>;
-
-    it("tags a failed job with its queue and job id as request id", async () => {
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
-
-      await consumer.onError("job-123", new Error("boom"));
-
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
       expect(scope.setTag).toHaveBeenCalledWith("request_id", `${SyncQueue}:job-123`);
+      expect(loggerErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Job job-123 (EnterScores) failed [attempt 3/3]"),
+        expect.anything()
+      );
     });
 
-    it("logs the failure under the job's request id", async () => {
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
-      let loggedUnder: string | undefined;
-      loggerErrorSpy.mockImplementation(() => {
-        loggedUnder = RequestContext.currentRequestId();
-      });
+    it("only logs an attempt that Bull will retry", () => {
+      const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation();
 
-      await consumer.onError("job-123", new Error("boom"));
+      consumer.onJobFailed(job(1), new Error("boom"));
 
-      expect(loggedUnder).toBe(`${SyncQueue}:job-123`);
-    });
-
-    it("keeps the job data out of Sentry", async () => {
-      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
-
-      await consumer.onError("job-123", new Error("boom"));
-
-      const contexts = scope.setContext.mock.calls.map(([, context]) => context);
-      expect(contexts).not.toContainEqual(expect.objectContaining({ data: expect.anything() }));
-      expect(JSON.stringify(contexts)).not.toContain("enc-1");
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("will retry"));
     });
 
     it("tags a queue error on its own scope, not globally", () => {

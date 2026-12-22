@@ -1,5 +1,5 @@
 import { EventTournament, SubEventTournament } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
 import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
@@ -182,16 +182,20 @@ export class EventTournamentProcessor {
     for (const xmlSubEvent of subEvents) {
       const existingSubEvent = existing.find((r) => `${r.visualCode}` === `${xmlSubEvent.Code}`);
       // update sub events
-      const subEvnetJob = await this._syncQueue.add(Sync.ProcessSyncTournamentSubEvent, {
-        transactionId,
-        eventId: event.id,
-        subEventCode: xmlSubEvent.Code,
-        subEventId: existingSubEvent?.id,
+      const subEvnetJob = await this._syncQueue.add(
+        Sync.ProcessSyncTournamentSubEvent,
+        {
+          transactionId,
+          eventId: event.id,
+          subEventCode: xmlSubEvent.Code,
+          subEventId: existingSubEvent?.id,
 
-        options,
+          options,
 
-        draws: existingSubEvent?.draws,
-      });
+          draws: existingSubEvent?.draws,
+        },
+        jobOptions(Sync.ProcessSyncTournamentSubEvent)
+      );
 
       this._transactionManager.addJob(transactionId, subEvnetJob);
     }

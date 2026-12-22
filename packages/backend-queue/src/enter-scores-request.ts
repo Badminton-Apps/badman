@@ -1,6 +1,6 @@
 import { Queue } from "bull";
 import { Sync } from "./events";
-import { getSyncJobOptions } from "./sync-job-options";
+import { jobOptions } from "./job-policy";
 
 export type EnterScoresRequest =
   | { outcome: "queued" }
@@ -41,7 +41,7 @@ export async function requestEnterScores(
   const existingJob = await queue.getJob(jobId);
 
   if (!existingJob) {
-    await queue.add(Sync.EnterScores, { encounterId }, getSyncJobOptions({ jobId }));
+    await queue.add(Sync.EnterScores, { encounterId }, jobOptions(Sync.EnterScores, { jobId }));
     return { outcome: "queued" };
   }
 

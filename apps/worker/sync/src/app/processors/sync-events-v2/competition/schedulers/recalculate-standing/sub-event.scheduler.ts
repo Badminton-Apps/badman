@@ -1,5 +1,5 @@
 import { DrawCompetition, SubEventCompetition } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
@@ -38,10 +38,14 @@ export class ScheduleRecalculateStandingCompetitionSubEvent {
     const drawwIds = subEvent.drawCompetitions?.map((draw) => draw.id);
 
     for (const drawId of drawwIds) {
-      const executor = await this._syncQueue.add(Sync.ProcessSyncCompetitionDrawStanding, {
-        transactionId,
-        drawId,
-      });
+      const executor = await this._syncQueue.add(
+        Sync.ProcessSyncCompetitionDrawStanding,
+        {
+          transactionId,
+          drawId,
+        },
+        jobOptions(Sync.ProcessSyncCompetitionDrawStanding)
+      );
       this._transactionManager.addJob(transactionId, executor);
     }
 

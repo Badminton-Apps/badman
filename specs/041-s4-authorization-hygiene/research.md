@@ -146,6 +146,8 @@ Which claims become provincial, who assigns provincial roles and how delegation 
 
 Bull 4's `KeepJobsOptions` supports age-based retention.
 
+**Change during implementation (BAD-476)**: retention is by age only, without `count: 1000`. When a job finishes, Bull trims the queue's whole completed or failed set, not only that job. A count would evict jobs that `TransactionManager` and `job.finished()` callers still wait on (an evicted job is neither completed nor failed, so they wait forever), and failed EnterScores jobs that `requestEnterScores` looks up by id. The old per-call counts (`removeOnFail: 1` and `5`) had the same problem and are gone. The places calculation runs once because it stores a new place without an upsert (the delete happens in the ranking update before it queues the jobs). `UpdateRanking`, the jobs inside a shared sync transaction and the per-player `CheckRanking` jobs run once too; `job-policy.ts` gives the reason for each. EnterScores keeps `removeOnComplete: true` and `removeOnFail: false`, because `requestEnterScores` and the retry cron use its job as state. A job counts as finally failed when Bull sets `finishedOn`, which also covers discarded jobs and jobs that stalled too often.
+
 **Alternatives rejected**: a separate dead-letter queue. Bull keeps failed jobs in the queue's failed set, which together with retention, Sentry and the admin retry view gives the dead-letter behaviour without moving jobs.
 
 ## R14. Request id and logging (FR-036 to FR-038)

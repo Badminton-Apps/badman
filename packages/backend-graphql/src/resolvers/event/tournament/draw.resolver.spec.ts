@@ -137,6 +137,22 @@ describe("DrawTournamentResolver", () => {
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+
+    it("fails when the queue does not accept the job (spec 041, FR-034)", async () => {
+      mockSyncQueue.add.mockRejectedValue(new Error("redis down"));
+
+      await expect(
+        resolver.syncDraw(
+          buildUser(true),
+          "d-uuid",
+          null as any,
+          null as any,
+          null as any,
+          null as any,
+          null as any
+        )
+      ).rejects.toThrow("redis down");
+    });
   });
 });
 

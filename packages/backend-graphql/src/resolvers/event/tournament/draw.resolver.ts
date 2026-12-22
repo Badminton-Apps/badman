@@ -22,7 +22,7 @@ import {
 } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
 
@@ -167,7 +167,7 @@ export class DrawTournamentResolver {
       throw new Error("Invalid arguments");
     }
 
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentDraw,
       {
         drawId,
@@ -178,9 +178,7 @@ export class DrawTournamentResolver {
 
         options,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentDraw)
     );
 
     return true;

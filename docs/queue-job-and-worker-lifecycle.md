@@ -32,21 +32,18 @@ When a user POSTs to `/api/v1/queue-job`, the API only pushes the job into Redis
 
 ## The `/api/v1/queue-job` Endpoint
 
-**Source:** `apps/api/src/app/controllers/app.controller.ts:37-137`
+**Source:** `apps/api/src/app/controllers/app.controller.ts` and `queue-job.service.ts`
 
 ```ts
+@Authorize(globalClaim(Permission.ChangeJob))
 @Post("queue-job")
-async getQueueJob(
-  @User() user: Player,
-  @Body()
-  args: {
-    job: string;
-    queue: typeof SyncQueue | typeof RankingQueue;
-    jobArgs: { [key: string]: unknown };
-    removeOnComplete: boolean;
-    removeOnFail: boolean;
-  }
-)
+async getQueueJob(@User() user: Player, @Body() args: QueueJobRequest)
+
+interface QueueJobRequest {
+  job: string;
+  queue: typeof SyncQueue | typeof RankingQueue;
+  jobArgs: { [key: string]: unknown };
+}
 ```
 
 ### Behavior
@@ -54,7 +51,8 @@ async getQueueJob(
 1. Authenticates the caller via JWT (unless the DEV-only bypass is active — see below).
 2. Verifies the user has the `change:job` permission.
 3. Injects `userId` into `jobArgs` before adding the job to the appropriate Bull queue.
-4. Dispatches to either `SyncQueue` or `RankingQueue` based on `args.queue`.
+4. Dispatches to either `SyncQueue` or `RankingQueue` based on `args.queue`, and waits until the queue has accepted the job.
+5. Retry and retention come from the job's policy (`jobOptions(job)` in `packages/backend-queue/src/job-policy.ts`), not from the request. `UpdateRanking`, for example, runs once.
 
 ### Request fields
 
@@ -63,8 +61,6 @@ async getQueueJob(
 | `job`              | string          | yes      | —       | Job name, e.g. `"UpdateRanking"` for ranking sync                       |
 | `queue`            | string          | yes      | —       | Either `"ranking"` or `"sync"` (see `libs/backend/queue/src/queues.ts`) |
 | `jobArgs`          | object          | yes      | `{}`    | Job-specific payload; `userId` is injected by the controller            |
-| `removeOnComplete` | boolean         | no       | `true`  | Bull option                                                             |
-| `removeOnFail`     | number\|boolean | no       | `50`    | Bull option                                                             |
 
 ### DEV-only auth bypass
 
@@ -105,9 +101,7 @@ The logger emits a loud warning when this route is used. Outside development the
     "fromDate": "2026-01-01",
     "toDate": "2026-04-22",
     "periods": 1
-  },
-  "removeOnComplete": true,
-  "removeOnFail": 50
+  }
 }
 ```
 

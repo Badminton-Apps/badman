@@ -1,5 +1,5 @@
 import { Player, RankingLastPlace, RankingPlace, RankingSystem } from "@badman/backend-database";
-import { Sync } from "@badman/backend-queue";
+import { jobOptions, Sync } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
 import { RankingSystems, Ranking, Gender } from "@badman/utils";
 import { Logger } from "@nestjs/common";
@@ -594,20 +594,15 @@ export class RankingSyncer {
           `Queueing ${playersWithMissingRankings.length} players for ranking creation`
         );
 
-        // qyueu them for ranking check on low priority
-        for (const player of playersWithMissingRankings) {
-          this.rankingQ.add(
-            Sync.CheckRanking,
-            {
-              playerId: player.id,
-            },
-            {
-              priority: 9999,
-              removeOnFail: true,
-              removeOnComplete: true,
-            }
-          );
-        }
+        // Queue them for a ranking check on low priority, in one round trip, and wait for the
+        // queue to accept them so a Redis error fails this step (spec 041, FR-034).
+        await this.rankingQ.addBulk(
+          playersWithMissingRankings.map((player) => ({
+            name: Sync.CheckRanking,
+            data: { playerId: player.id },
+            opts: jobOptions(Sync.CheckRanking, { priority: 9999 }),
+          }))
+        );
       }
     });
   }

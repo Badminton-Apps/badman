@@ -17,7 +17,7 @@ import {
   Team,
   TeamPlayerMembership,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../utils/error-codes";
 import { GamesResolver } from "./game.resolver";
@@ -632,6 +632,30 @@ describe("GamesResolver — result rights", () => {
       syncQueue.add.mockRejectedValue(new Error("redis down"));
 
       await expect(resolver.updateGame(playerChange, encounterAdmin)).resolves.toBe(game);
+    });
+  });
+
+  describe("syncGame (spec 041, FR-034)", () => {
+    const syncer = userWith("syncer-uuid", ["sync:tournament"]);
+
+    it("queues the sync with the job policy and waits for the queue", async () => {
+      syncQueue.add.mockResolvedValue({ id: "1" });
+
+      await expect(resolver.syncGame(syncer, "game-uuid", "draw-uuid", "G1")).resolves.toBe(true);
+
+      expect(syncQueue.add).toHaveBeenCalledWith(
+        Sync.ScheduleSyncTournamentGame,
+        { gameId: "game-uuid", drawId: "draw-uuid", gameCode: "G1" },
+        jobOptions(Sync.ScheduleSyncTournamentGame)
+      );
+    });
+
+    it("fails when the queue does not accept the job", async () => {
+      syncQueue.add.mockRejectedValue(new Error("redis down"));
+
+      await expect(resolver.syncGame(syncer, "game-uuid", "draw-uuid", "G1")).rejects.toThrow(
+        "redis down"
+      );
     });
   });
 });

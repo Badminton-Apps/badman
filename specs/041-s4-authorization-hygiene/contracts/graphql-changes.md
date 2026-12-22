@@ -129,6 +129,9 @@ Which claims a provincial role can hold follows Badminton Vlaanderen's answers.
 
 The queue admin queries list every queue, including points and places. Failed jobs carry `failedReason`, `attemptsMade` and `requestId`.
 
+- `QueueJob.data` holds only the ids in the job's data (keys like `id`, `encounterId`, `eventCode`); `QueueJob.requestId` is `<queue>:<job id>`.
+- New mutation `removeQueueJob(queue, id): QueueJob` discards a failed job, with the same permission as `retryQueueJob`. It returns the job with `state: "removed"`. Errors: `QUEUE_JOB_NOT_FOUND` (`jobId`, `queue`) when the job is gone, `INVALID_STATE` (`jobId`, `queue`, and `state` when known) when the job is not failed or a worker took it in the meantime.
+
 ## Production behaviour
 
 - **Introspection:** controlled by `GRAPHQL_INTROSPECTION`, on by default. It stays on until the frontend builds from a committed schema (BAD-501), because the frontend build generates its types from the API it is built against.

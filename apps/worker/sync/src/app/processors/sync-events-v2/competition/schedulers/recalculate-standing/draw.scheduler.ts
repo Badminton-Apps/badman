@@ -1,4 +1,4 @@
-import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
@@ -22,10 +22,14 @@ export class ScheduleRecalculateStandingCompetitionDraw {
   ): Promise<void> {
     const transactionId = await this._transactionManager.transaction();
 
-    const executor = await this._syncQueue.add(Sync.ProcessSyncCompetitionDrawStanding, {
-      transactionId,
-      drawId: job.data.drawId,
-    });
+    const executor = await this._syncQueue.add(
+      Sync.ProcessSyncCompetitionDrawStanding,
+      {
+        transactionId,
+        drawId: job.data.drawId,
+      },
+      jobOptions(Sync.ProcessSyncCompetitionDrawStanding)
+    );
 
     this._transactionManager.addJob(transactionId, executor);
 

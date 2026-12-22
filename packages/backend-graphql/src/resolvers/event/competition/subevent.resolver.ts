@@ -14,7 +14,7 @@ import {
   SubEventCompetitionAverageLevel,
   SubEventCompetitionUpdateInput,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
@@ -231,10 +231,7 @@ export class SubEventCompetitionResolver {
       {
         eventId: event.id,
       },
-      {
-        removeOnComplete: true,
-        removeOnFail: 1,
-      }
+      jobOptions(Sync.ScheduleRecalculateStandingCompetitionSubEvent)
     );
 
     return true;

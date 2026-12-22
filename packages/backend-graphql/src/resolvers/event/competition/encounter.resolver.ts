@@ -62,7 +62,7 @@ import {
   isGamePlayed,
   restrictPlayerFilterToPlayedGames,
 } from "./lineup-visibility";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
@@ -772,7 +772,7 @@ export class EncounterCompetitionResolver {
       await this.syncQueue.add(
         Sync.ChangeDate,
         { encounterId: encounter.id },
-        { removeOnComplete: true, removeOnFail: false }
+        jobOptions(Sync.ChangeDate)
       );
     }
 

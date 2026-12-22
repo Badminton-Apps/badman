@@ -15,7 +15,7 @@ import {
   HallCapacity,
 } from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
   ChangeEncounterDateStatus,
   ChangeEncounterParty,
@@ -513,7 +513,7 @@ export class EncounterChangeService {
       await this.syncQueue.add(
         Sync.ChangeDate,
         { encounterId: encounter.id },
-        { removeOnComplete: true, removeOnFail: false }
+        jobOptions(Sync.ChangeDate)
       );
       this.logger.debug(`[finalize] sync job queued encounterId=${encounter.id}`);
     } catch (syncError) {

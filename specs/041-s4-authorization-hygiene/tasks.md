@@ -110,11 +110,11 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 11: Queues (BAD-476, slice 10, US7)
 
-- [ ] T065 [P] [US7] Test, then `defaultJobOptions` in packages/backend-queue/src/queue.module.ts (research R13); `attempts: 1` with a reason on jobs that are not safe to retry
-- [ ] T066 [US7] `BaseProcessor` with `@OnQueueFailed` (log with job id, Sentry on last attempt) in packages/backend-queue/src/; ranking, points, places and sync processors extend it
-- [ ] T067 [US7] Sentry set-up in apps/worker/ranking, apps/worker/belgium/flanders/points and places (same as the sync worker)
-- [ ] T068 [US7] Queue admin resolver lists every queue (GQL/resolvers/queue/queue.resolver.ts); failed jobs carry `requestId`
-- [ ] T069 [US7] Await every `queue.add` (tournament and game resolvers), tests first
+- [x] T065 [P] [US7] Test, then `defaultJobOptions` in packages/backend-queue/src/queue.module.ts (research R13); `attempts: 1` with a reason on jobs that are not safe to retry. Done in packages/backend-queue/src/job-policy.ts: `DEFAULT_JOB_OPTIONS`, `JOB_POLICIES` (with a reason per job) and `jobOptions(name)`, used at every `add`. Retention by age only (no count), see R13
+- [x] T066 [US7] `BaseProcessor` with `@OnQueueFailed` (log with job id, Sentry on last attempt) in packages/backend-queue/src/; ranking, points, places and sync processors extend it. Named `FailedJobReporter` (job-failure.ts). Only one processor per queue and worker extends it (the sync worker's `GlobalConsumer`), since each subclass adds its own listener
+- [x] T067 [US7] Sentry set-up in apps/worker/ranking, apps/worker/belgium/flanders/points and places (same as the sync worker)
+- [x] T068 [US7] Queue admin resolver lists every queue (GQL/resolvers/queue/queue.resolver.ts); failed jobs carry `requestId`. `data` returns the ids in the job data only. `removeQueueJob` discards a failed job (FR-033)
+- [x] T069 [US7] Await every `queue.add` (tournament and game resolvers), tests first. Also the cron ticks and the ranking sync's `CheckRanking` jobs (one `addBulk`)
 
 ## Phase 12: Error classification and `any` (BAD-477, slice 11)
 
