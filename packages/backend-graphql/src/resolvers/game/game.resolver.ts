@@ -5,6 +5,7 @@ import {
   holds,
   LoggedIn,
   Permission,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import {
@@ -55,6 +56,7 @@ export class GamesResolver {
     private readonly encounterLoader: EncounterListLoaderService
   ) {}
 
+  @Public()
   @Query(() => Game)
   async game(@Args("id", { type: () => ID }) id: string): Promise<Game> {
     const game = await Game.findByPk(id);
@@ -65,6 +67,7 @@ export class GamesResolver {
     return game;
   }
 
+  @Public()
   @Query(() => [Game])
   async games(@User() user: Player, @Args() listArgs: ListArgs): Promise<Game[]> {
     const options = ListArgs.toFindOptions(listArgs);
@@ -103,6 +106,7 @@ export class GamesResolver {
     return games.filter((_, index) => visible[index]);
   }
 
+  @Public()
   @ResolveField(() => [RankingPoint])
   async rankingPoints(@Parent() game: Game, @Args() listArgs: ListArgs): Promise<RankingPoint[]> {
     // Batched per request without order or paging, also with a plain filter
@@ -120,6 +124,7 @@ export class GamesResolver {
     return game.getRankingPoints(options);
   }
 
+  @Public()
   @ResolveField(() => EncounterCompetition)
   async competition(@Parent() game: Game): Promise<EncounterCompetition | null> {
     if (game.linkType == GameLinkType.COMPETITION) {
@@ -128,6 +133,7 @@ export class GamesResolver {
     return null;
   }
 
+  @Public()
   @ResolveField(() => DrawTournament)
   async tournament(@Parent() game: Game): Promise<DrawTournament | null> {
     if (game.linkType == GameLinkType.TOURNAMENT) {
@@ -137,6 +143,7 @@ export class GamesResolver {
     return null;
   }
 
+  @Public()
   @ResolveField(() => [GamePlayerMembershipType])
   async players(
     @User() user: Player,

@@ -1,4 +1,4 @@
-import { LoggedIn, User } from "@badman/backend-authorization";
+import { LoggedIn, Public, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import {
   EnrollmentInput,
@@ -23,6 +23,7 @@ export class EnrollmentResolver {
     private _sequelize: Sequelize
   ) {}
 
+  @Public()
   @Query(() => EnrollmentOutput, {
     description: `Validate the enrollment\n\r**note**: the levels are the ones from may!`,
   })

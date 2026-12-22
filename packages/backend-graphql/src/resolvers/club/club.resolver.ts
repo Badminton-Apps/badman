@@ -4,6 +4,7 @@ import {
   globalClaim,
   holds,
   Permission,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import {
@@ -64,6 +65,7 @@ export class ClubsResolver {
     private clubMembershipService: ClubMembershipService
   ) {}
 
+  @Public()
   @Query(() => Club)
   async club(@Args("id", { type: () => ID }) id: string): Promise<Club> {
     // get club
@@ -81,31 +83,37 @@ export class ClubsResolver {
     return club;
   }
 
+  @Public()
   @Query(() => PagedClub)
   async clubs(@Args() listArgs: ListArgs): Promise<{ count: number; rows: Club[] }> {
     return Club.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Team])
   async teams(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Team[]> {
     return club.getTeams(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Location])
   async locations(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Location[]> {
     return club.getLocations(ListArgs.toFindOptions(listArgs, Location));
   }
 
+  @Public()
   @ResolveField(() => [Comment])
   async comments(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Comment[]> {
     return club.getComments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Role])
   async roles(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Role[]> {
     return club.getRoles(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [PlayerWithClubMembershipType])
   async players(
     @Parent() club: Club,
@@ -549,6 +557,7 @@ export class ClubsResolver {
 
 @Resolver(() => ClubWithPlayerMembershipType)
 export class ClubPlayerResolver extends ClubsResolver {
+  @Public()
   @ResolveField(() => ClubPlayerMembership, { nullable: true })
   async clubMembership(
     @Parent() club: Club & { ClubPlayerMembership: ClubPlayerMembership }

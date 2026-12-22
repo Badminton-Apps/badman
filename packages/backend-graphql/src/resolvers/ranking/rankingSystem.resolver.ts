@@ -13,7 +13,7 @@ import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
 import { isFederationRankingSystem, RankingSystems, LoggingAction } from "@badman/utils";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { ListArgs } from "../../utils";
 import { CacheControl } from "../../decorators";
@@ -50,6 +50,7 @@ export class RankingSystemResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => RankingSystem)
   async rankingSystem(
     @Args("id", { type: () => ID, nullable: true }) id?: string
@@ -67,11 +68,13 @@ export class RankingSystemResolver {
     return rankingSystem;
   }
 
+  @Public()
   @Query(() => [RankingSystem])
   async rankingSystems(@Args() listArgs: ListArgs): Promise<RankingSystem[]> {
     return RankingSystem.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @Query(() => RankingSystem)
   async primaryRankingSystem(): Promise<RankingSystem> {
     this.logger.log("Fetching primary ranking system");
@@ -84,6 +87,7 @@ export class RankingSystemResolver {
     return primaryRankingSystem;
   }
 
+  @Public()
   @ResolveField(() => PagedRankingLastPlaces)
   async rankingLastPlaces(
     @Parent() system: RankingSystem,
@@ -100,6 +104,7 @@ export class RankingSystemResolver {
     return RankingLastPlace.findAndCountAll(options);
   }
 
+  @Public()
   @ResolveField(() => [RankingGroup])
   async rankingGroups(
     @Parent() system: RankingSystem,

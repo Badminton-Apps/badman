@@ -3,9 +3,10 @@ import {
   Authorize,
   globalClaim,
   LoggedIn,
+  Permission,
+  Public,
   selfPlayer,
   User,
-  Permission,
 } from "@badman/backend-authorization";
 import {
   Claim,
@@ -123,6 +124,7 @@ export class PlayersResolver {
     };
   }
 
+  @Public()
   @Query(() => Player)
   async player(@Args("id", { type: () => ID }) id: string): Promise<Player> {
     const filters = this.getPlayerFilters();
@@ -146,6 +148,7 @@ export class PlayersResolver {
     throw new NotFoundException(id);
   }
 
+  @Public()
   @Query(() => Player, { nullable: true })
   async me(@User() user: Player): Promise<Player | null> {
     if (user?.id) {
@@ -155,6 +158,7 @@ export class PlayersResolver {
     }
   }
 
+  @Public()
   @Query(() => PagedPlayer)
   async players(@Args() listArgs: ListArgs): Promise<{ count: number; rows: Player[] }> {
     const options = ListArgs.toFindOptions(listArgs);
@@ -171,16 +175,19 @@ export class PlayersResolver {
     return Player.findAndCountAll(options);
   }
 
+  @Public()
   @ResolveField(() => [Claim], { nullable: true, middleware: [playerAccountField] })
   async claims(@Parent() player: Player, @Args() listArgs: ListArgs): Promise<Claim[]> {
     return player.getClaims(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Role], { nullable: true, middleware: [playerAccountField] })
   async roles(@Parent() player: Player, @Args() listArgs: ListArgs): Promise<Role[]> {
     return player.getRoles(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Notification])
   async notifications(@User() user: Player, @Args() listArgs: ListArgs): Promise<Notification[]> {
     // Always the caller's own notifications, whichever player the field hangs on.
@@ -190,11 +197,13 @@ export class PlayersResolver {
     return user.getNotifications(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [String], { nullable: true, middleware: [playerAccountField] })
   async permissions(@Parent() player: Player): Promise<string[]> {
     return player.getPermissions();
   }
 
+  @Public()
   @ResolveField(() => [RankingPlace], { description: "Default sorting: DESC" })
   async rankingPlaces(
     @Parent() player: Player,
@@ -224,6 +233,7 @@ export class PlayersResolver {
     );
   }
 
+  @Public()
   @ResolveField(() => [RankingLastPlace], {
     description: "Default sorting: DESC",
   })
@@ -249,6 +259,7 @@ export class PlayersResolver {
     );
   }
 
+  @Public()
   @ResolveField(() => [Game])
   async games(
     @User() user: Player,
@@ -274,6 +285,7 @@ export class PlayersResolver {
     return games.filter((_, index) => visible[index]);
   }
 
+  @Public()
   @ResolveField(() => [TeamWithPlayerMembershipType])
   async teams(
     @Parent() player: Player,
@@ -305,6 +317,7 @@ export class PlayersResolver {
     return player.getTeams(args);
   }
 
+  @Public()
   @ResolveField(() => [ClubWithPlayerMembershipType], { nullable: true })
   async clubs(
     @Parent() player: Player,
@@ -345,6 +358,7 @@ export class PlayersResolver {
     });
   }
 
+  @Public()
   @ResolveField(() => Setting, { nullable: true, middleware: [playerAccountField] })
   async setting(@Parent() player: Player): Promise<Setting | null> {
     const setting = await player.getSetting();
@@ -643,6 +657,7 @@ export class PlayersResolver {
 
 @Resolver(() => GamePlayerMembershipType)
 export class GamePlayersResolver extends PlayersResolver {
+  @Public()
   @ResolveField(() => RankingPlace)
   async rankingPlace(
     @Parent() player: Player & { GamePlayerMembership: GamePlayerMembership },
@@ -674,6 +689,7 @@ export class GamePlayersResolver extends PlayersResolver {
 export class PlayerTeamResolver extends PlayersResolver {
   protected override readonly logger = new Logger(PlayerTeamResolver.name);
 
+  @Public()
   @ResolveField(() => [RankingLastPlace])
   override async rankingLastPlaces(
     @Parent() player: Player,
@@ -705,6 +721,7 @@ export class PlayerTeamResolver extends PlayersResolver {
     );
   }
 
+  @Public()
   @ResolveField(() => [RankingPlace], {
     description: "(Default) sorting: DESC \n\r(Default) take: 1",
   })
@@ -740,6 +757,7 @@ export class PlayerTeamResolver extends PlayersResolver {
     );
   }
 
+  @Public()
   @ResolveField(() => TeamPlayerMembership, { nullable: true })
   async teamMembership(
     @Parent() player: Player & { TeamPlayerMembership: TeamPlayerMembership }
@@ -750,6 +768,7 @@ export class PlayerTeamResolver extends PlayersResolver {
 
 @Resolver(() => PlayerWithClubMembershipType)
 export class PlayerClubResolver extends PlayersResolver {
+  @Public()
   @ResolveField(() => ClubPlayerMembership, { nullable: true })
   async clubMembership(
     @Parent() player: Player & { ClubPlayerMembership: ClubPlayerMembership }

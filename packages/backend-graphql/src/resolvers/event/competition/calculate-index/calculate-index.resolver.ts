@@ -1,5 +1,4 @@
-import { User } from "@badman/backend-authorization";
-import { Player } from "@badman/backend-database";
+import { LoggedIn } from "@badman/backend-authorization";
 import { IndexCalculationService, isFailure, isSuccess } from "@badman/backend-enrollment";
 import { IsUUID } from "@badman/utils";
 import { Logger } from "@nestjs/common";
@@ -15,6 +14,7 @@ export class CalculateIndexResolver {
 
   constructor(private readonly indexCalculationService: IndexCalculationService) {}
 
+  @LoggedIn()
   @Query(() => [CalculateIndexResult], {
     description:
       "Calculate team-strength index for a batch of inputs. Requires authentication. " +
@@ -22,15 +22,8 @@ export class CalculateIndexResolver {
       "(PLAYER_NOT_FOUND, SUB_EVENT_NOT_FOUND, RANKING_SYSTEM_NOT_FOUND, INTERNAL_ERROR).",
   })
   async calculateIndex(
-    @Args({ name: "inputs", type: () => [CalculateIndexInput] }) inputs: CalculateIndexInput[],
-    @User() user: Player
+    @Args({ name: "inputs", type: () => [CalculateIndexInput] }) inputs: CalculateIndexInput[]
   ): Promise<CalculateIndexResult[]> {
-    if (!user?.id) {
-      throw new GraphQLError("Authentication required to calculate index.", {
-        extensions: { code: ErrorCode.UNAUTHENTICATED },
-      });
-    }
-
     if (!inputs || inputs.length === 0) {
       throw new GraphQLError("inputs must be a non-empty array.", {
         extensions: { code: ErrorCode.BAD_USER_INPUT },

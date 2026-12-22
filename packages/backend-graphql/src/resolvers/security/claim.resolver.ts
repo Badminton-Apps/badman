@@ -4,7 +4,7 @@ import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, Field, ID, InputType, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { AuditService } from "@badman/backend-database";
 import { ListArgs } from "../../utils";
 
@@ -25,6 +25,7 @@ export class ClaimResolver {
   private readonly logger = new Logger(ClaimResolver.name);
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Claim)
   async claim(@Args("id", { type: () => ID }) id: string): Promise<Claim> {
     const claim = await Claim.findByPk(id);
@@ -35,6 +36,7 @@ export class ClaimResolver {
     return claim;
   }
 
+  @Public()
   @Query(() => [Claim])
   async claims(@Args() listArgs: ListArgs): Promise<Claim[]> {
     return Claim.findAll(ListArgs.toFindOptions(listArgs));

@@ -1,4 +1,4 @@
-import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public } from "@badman/backend-authorization";
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
 import { Logger } from "@nestjs/common";
 import {
@@ -34,11 +34,13 @@ export class ClubPlayerMembershipsResolver {
     return ClubPlayerMembership.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() membership: ClubPlayerMembership): Promise<Club> {
     return membership.getClub({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Player)
   async player(@Parent() membership: ClubPlayerMembership): Promise<Player> {
     return membership.getPlayer({ paranoid: false });

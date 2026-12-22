@@ -1,5 +1,12 @@
 import { clubOfLocation, clubOfLocationId, clubOfNewLocation } from "./location.policies";
-import { Authorize, clubClaim, globalClaim, User, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
 import {
   Availability,
   Club,
@@ -42,16 +49,19 @@ export class LocationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Location)
   async location(@Args("id", { type: () => ID }) id: string): Promise<Location | null> {
     return Location.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Location])
   async locations(@Args() listArgs: ListArgs): Promise<Location[]> {
     return Location.findAll(ListArgs.toFindOptions(listArgs, Location));
   }
 
+  @Public()
   @ResolveField(() => Coordinates, { nullable: true })
   coordinates(@Parent() location: Location): Coordinates | null {
     if (!location.coordinates?.coordinates) {
@@ -64,6 +74,7 @@ export class LocationResolver {
     };
   }
 
+  @Public()
   @ResolveField(() => [Availability])
   async availabilities(
     @Parent() location: Location,
@@ -72,6 +83,7 @@ export class LocationResolver {
     return location.getAvailabilities(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() location: Location): Promise<Club> {
     return location.getClub({ paranoid: false });

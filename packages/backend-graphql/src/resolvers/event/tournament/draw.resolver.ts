@@ -1,4 +1,4 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EventEntry,
@@ -55,6 +55,7 @@ export class DrawTournamentResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => DrawTournament)
   async drawTournament(@Args("id", { type: () => ID }) id: string): Promise<DrawTournament> {
     const draw = await DrawTournament.findByPk(id);
@@ -65,21 +66,25 @@ export class DrawTournamentResolver {
     return draw;
   }
 
+  @Public()
   @Query(() => [DrawTournament])
   async drawTournaments(@Args() listArgs: ListArgs): Promise<DrawTournament[]> {
     return DrawTournament.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => SubEventTournament)
   async subEventTournament(@Parent() draw: DrawTournament): Promise<SubEventTournament> {
     return draw.getSubEventTournament();
   }
 
+  @Public()
   @ResolveField(() => [EventEntry])
   async eventEntries(@Parent() draw: DrawTournament): Promise<EventEntry[]> {
     return draw.getEventEntries();
   }
 
+  @Public()
   @ResolveField(() => [Game])
   async games(@Parent() draw: DrawTournament): Promise<Game[]> {
     return draw.getGames();

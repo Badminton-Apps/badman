@@ -210,6 +210,54 @@ describe("PermGuard (BAD-471)", () => {
     );
   });
 
+  it("checks the token once per request, however many fields run the guard (BAD-486)", async () => {
+    const player = { id: "player-1", sub: "auth0|player-1" } as Player;
+    const findOne = jest.spyOn(Player, "findOne").mockResolvedValue(player);
+    const request = bearer(token());
+
+    await guard.canActivate(contextFor(request));
+    await guard.canActivate(contextFor(request));
+    await guard.canActivate(contextFor(request));
+
+    expect(getSigningKey).toHaveBeenCalledTimes(1);
+    expect(findOne).toHaveBeenCalledTimes(1);
+    expect(request["user"]).toBe(player);
+  });
+
+  it("shares one token check between fields that run at the same time", async () => {
+    const player = { id: "player-1", sub: "auth0|player-1" } as Player;
+    const findOne = jest.spyOn(Player, "findOne").mockResolvedValue(player);
+    const request = bearer(token());
+
+    await Promise.all([
+      guard.canActivate(contextFor(request)),
+      guard.canActivate(contextFor(request)),
+    ]);
+
+    expect(getSigningKey).toHaveBeenCalledTimes(1);
+    expect(findOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an invalid token for every field that runs at the same time", async () => {
+    const request = bearer("not-a-jwt");
+    const results = await Promise.allSettled([
+      guard.canActivate(contextFor(request)),
+      guard.canActivate(contextFor(request)),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  });
+
+  it("keeps refusing an invalid token on every later call of the same request", async () => {
+    const request = bearer("not-a-jwt");
+    await expect(guard.canActivate(contextFor(request))).rejects.toBeInstanceOf(
+      UnauthorizedException
+    );
+    await expect(guard.canActivate(contextFor(request))).rejects.toBeInstanceOf(
+      UnauthorizedException
+    );
+  });
+
   it("does not turn a failing player lookup into a login error", async () => {
     // A database error is not the caller's fault; "log in again" would be wrong.
     jest.spyOn(Player, "findOne").mockRejectedValue(new Error("connection lost"));

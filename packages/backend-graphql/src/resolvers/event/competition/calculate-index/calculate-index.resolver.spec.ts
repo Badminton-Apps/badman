@@ -1,5 +1,5 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { Player } from "@badman/backend-database";
 import { IndexCalculationService } from "@badman/backend-enrollment";
 import { INDEX_CALCULATION_FIXTURES, getIndexFromPlayers, SubEventTypeEnum } from "@badman/utils";
 import { GraphQLError } from "graphql";
@@ -9,18 +9,6 @@ import { ErrorCode } from "../../../../utils";
 
 const SEASON = 2025;
 const PLAYER_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12";
-
-const authenticatedUser = (): Player =>
-  ({
-    id: "user-uuid",
-    hasAnyPermission: jest.fn().mockResolvedValue(true),
-  }) as unknown as Player;
-
-const anonymousUser = (): Player =>
-  ({
-    hasAnyPermission: jest.fn().mockReturnValue(false),
-    // No `id` — anonymous stub from @User() decorator
-  }) as unknown as Player;
 
 const validInput = (overrides?: Partial<CalculateIndexInput>): CalculateIndexInput => ({
   key: "team-key-1",
@@ -56,8 +44,6 @@ describe("CalculateIndexResolver", () => {
   // T024 (a) — Success path: service returns Success → result shape is correct
   // -------------------------------------------------------------------------
   it("maps IndexCalculationSuccess to CalculateIndexResult correctly", async () => {
-    const user = authenticatedUser();
-
     mockService.calculate.mockResolvedValue([
       {
         _tag: "success",
@@ -69,7 +55,7 @@ describe("CalculateIndexResolver", () => {
       },
     ]);
 
-    const results = await resolver.calculateIndex([validInput()], user);
+    const results = await resolver.calculateIndex([validInput()]);
 
     expect(results).toHaveLength(1);
     expect(results[0].key).toBe("team-key-1");
@@ -82,8 +68,6 @@ describe("CalculateIndexResolver", () => {
   // T024 (a-err) — Failure path: service returns Failure → throws GraphQLError
   // -------------------------------------------------------------------------
   it("throws GraphQLError with PLAYER_NOT_FOUND code when service returns a failure", async () => {
-    const user = authenticatedUser();
-
     mockService.calculate.mockResolvedValue([
       {
         _tag: "failure",
@@ -96,36 +80,31 @@ describe("CalculateIndexResolver", () => {
       },
     ]);
 
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toThrow(GraphQLError);
+    await expect(resolver.calculateIndex([validInput()])).rejects.toThrow(GraphQLError);
 
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toMatchObject({
+    await expect(resolver.calculateIndex([validInput()])).rejects.toMatchObject({
       extensions: { code: "PLAYER_NOT_FOUND" },
     });
   });
 
   // -------------------------------------------------------------------------
-  // T024 (b) — Anonymous user → GraphQLError UNAUTHENTICATED
+  // T024 (b) — Anonymous user → UNAUTHENTICATED from the @LoggedIn() marker (BAD-486)
   // -------------------------------------------------------------------------
-  it("throws GraphQLError UNAUTHENTICATED for anonymous users (no id)", async () => {
-    const user = anonymousUser();
-
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toThrow(GraphQLError);
-
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toMatchObject({
-      extensions: { code: ErrorCode.UNAUTHENTICATED },
-    });
-
-    expect(mockService.calculate).not.toHaveBeenCalled();
+  it("refuses anonymous callers with UNAUTHENTICATED and lets any player through", async () => {
+    await expect(authorizationOutcome(CalculateIndexResolver, "calculateIndex", {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(CalculateIndexResolver, "calculateIndex", { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 
   // -------------------------------------------------------------------------
   // T024 (c) — Empty inputs → GraphQLError BAD_USER_INPUT
   // -------------------------------------------------------------------------
   it("throws GraphQLError BAD_USER_INPUT for empty inputs array", async () => {
-    const user = authenticatedUser();
-
-    await expect(resolver.calculateIndex([], user)).rejects.toThrow(GraphQLError);
-    await expect(resolver.calculateIndex([], user)).rejects.toMatchObject({
+    await expect(resolver.calculateIndex([])).rejects.toThrow(GraphQLError);
+    await expect(resolver.calculateIndex([])).rejects.toMatchObject({
       extensions: { code: ErrorCode.BAD_USER_INPUT },
     });
     expect(mockService.calculate).not.toHaveBeenCalled();
@@ -135,11 +114,10 @@ describe("CalculateIndexResolver", () => {
   // T024 (d) — Duplicate key within batch → GraphQLError BAD_USER_INPUT
   // -------------------------------------------------------------------------
   it("throws GraphQLError BAD_USER_INPUT when batch contains duplicate keys", async () => {
-    const user = authenticatedUser();
     const inputs = [validInput({ key: "dup-key" }), validInput({ key: "dup-key" })];
 
-    await expect(resolver.calculateIndex(inputs, user)).rejects.toThrow(GraphQLError);
-    await expect(resolver.calculateIndex(inputs, user)).rejects.toMatchObject({
+    await expect(resolver.calculateIndex(inputs)).rejects.toThrow(GraphQLError);
+    await expect(resolver.calculateIndex(inputs)).rejects.toMatchObject({
       extensions: { code: ErrorCode.BAD_USER_INPUT },
     });
     expect(mockService.calculate).not.toHaveBeenCalled();
@@ -149,14 +127,13 @@ describe("CalculateIndexResolver", () => {
   // T024 (e) — Malformed UUID in player id → GraphQLError BAD_USER_INPUT
   // -------------------------------------------------------------------------
   it("throws GraphQLError BAD_USER_INPUT for malformed player id UUID", async () => {
-    const user = authenticatedUser();
     const input = validInput({
       key: "k1",
       players: [{ id: "bad-player-id" }],
     });
 
-    await expect(resolver.calculateIndex([input], user)).rejects.toThrow(GraphQLError);
-    await expect(resolver.calculateIndex([input], user)).rejects.toMatchObject({
+    await expect(resolver.calculateIndex([input])).rejects.toThrow(GraphQLError);
+    await expect(resolver.calculateIndex([input])).rejects.toMatchObject({
       extensions: { code: ErrorCode.BAD_USER_INPUT },
     });
     expect(mockService.calculate).not.toHaveBeenCalled();
@@ -166,26 +143,23 @@ describe("CalculateIndexResolver", () => {
   // T024 (f) — Season out of range → GraphQLError BAD_USER_INPUT
   // -------------------------------------------------------------------------
   it("throws GraphQLError BAD_USER_INPUT when season is below 1990", async () => {
-    const user = authenticatedUser();
-
-    await expect(resolver.calculateIndex([validInput({ season: 1989 })], user)).rejects.toThrow(
+    await expect(resolver.calculateIndex([validInput({ season: 1989 })])).rejects.toThrow(
       GraphQLError
     );
-    await expect(
-      resolver.calculateIndex([validInput({ season: 1989 })], user)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
+    await expect(resolver.calculateIndex([validInput({ season: 1989 })])).rejects.toMatchObject({
+      extensions: { code: ErrorCode.BAD_USER_INPUT },
+    });
     expect(mockService.calculate).not.toHaveBeenCalled();
   });
 
   it("throws GraphQLError BAD_USER_INPUT when season is above currentYear + 1", async () => {
-    const user = authenticatedUser();
     const futureSeason = new Date().getFullYear() + 2;
 
+    await expect(resolver.calculateIndex([validInput({ season: futureSeason })])).rejects.toThrow(
+      GraphQLError
+    );
     await expect(
-      resolver.calculateIndex([validInput({ season: futureSeason })], user)
-    ).rejects.toThrow(GraphQLError);
-    await expect(
-      resolver.calculateIndex([validInput({ season: futureSeason })], user)
+      resolver.calculateIndex([validInput({ season: futureSeason })])
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT } });
     expect(mockService.calculate).not.toHaveBeenCalled();
   });
@@ -205,7 +179,7 @@ describe("CalculateIndexResolver", () => {
       ["1 January 2027", 2028, true, "2027-01-01T00:00:00.000+01:00"],
     ])("on %s, season %i is accepted: %s", async (_label, season, accepted, now) => {
       jest.useFakeTimers({ doNotFake: ["nextTick"] }).setSystemTime(new Date(now));
-      const result = resolver.calculateIndex([validInput({ season })], authenticatedUser());
+      const result = resolver.calculateIndex([validInput({ season })]);
 
       if (accepted) {
         await expect(result).resolves.toEqual([]);
@@ -233,7 +207,6 @@ describe("CalculateIndexResolver", () => {
       }
 
       test(fixture.name, async () => {
-        const user = authenticatedUser();
         const expectedIndex = getIndexFromPlayers(
           fixture.type,
           fixture.players,
@@ -258,7 +231,7 @@ describe("CalculateIndexResolver", () => {
           players: fixture.players.map(() => ({ id: PLAYER_UUID })),
         };
 
-        const results = await resolver.calculateIndex([input], user);
+        const results = await resolver.calculateIndex([input]);
 
         expect(results).toHaveLength(1);
         expect(results[0].index).toBe(expectedIndex);

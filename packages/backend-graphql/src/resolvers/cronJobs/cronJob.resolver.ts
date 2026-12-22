@@ -8,7 +8,7 @@ import {
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { ListArgs } from "../../utils";
 import * as cron from "cron";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { CronService } from "@badman/backend-orchestrator";
@@ -28,6 +28,7 @@ export class CronJobResolver {
     return CronJob.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => String)
   async nextRun(@Parent() job: CronJob) {
     // use the cron time to get the next run
@@ -98,6 +99,7 @@ export class CronJobResolver {
 
 @Resolver(() => CronJobMetaType)
 export class CronJobMetaResolver {
+  @Public()
   @ResolveField(() => String)
   async arguments(@Parent() meta: CronJobMeta): Promise<string> {
     return JSON.stringify(meta.arguments);

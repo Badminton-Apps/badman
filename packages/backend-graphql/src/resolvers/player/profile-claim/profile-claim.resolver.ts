@@ -5,6 +5,7 @@ import {
   globalClaim,
   LoggedIn,
   Login,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import { Player, ProfileClaimRequest, ProfileClaimRequestStatus } from "@badman/backend-database";
@@ -53,6 +54,7 @@ export class ProfileClaimResolver {
   }
 
   /** The claimed profile; included by `profileClaimRequests`, loaded otherwise. */
+  @Public()
   @ResolveField(() => Player, { nullable: true })
   async player(@Parent() request: ProfileClaimRequest): Promise<Player | null> {
     if (request.player) return request.player;

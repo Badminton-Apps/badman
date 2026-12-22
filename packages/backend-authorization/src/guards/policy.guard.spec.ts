@@ -95,8 +95,30 @@ describe("PolicyGuard", () => {
       graphqlContext(Resolver.prototype[handler], Resolver, {}, { authPayload: { sub } })
     );
 
-  it("lets queries and field resolvers without a marker through", async () => {
-    await expect(run("unmarked", undefined)).resolves.toBe(true);
+  it("refuses a query without a marker (BAD-486)", async () => {
+    await expect(run("unmarked", player(["edit-any:club"]))).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+  });
+
+  it("refuses a field resolver without a marker (BAD-486)", async () => {
+    const req = { user: player([]), authPayload: { sub: "auth0|1" } };
+    await expect(
+      guard.canActivate(
+        graphqlContext(Resolver.prototype.unmarked, Resolver, {}, req, "phone", "Team")
+      )
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("checks a field resolver's marker like a query's", async () => {
+    const field = (handler: keyof Resolver, user: unknown) =>
+      guard.canActivate(
+        graphqlContext(Resolver.prototype[handler], Resolver, {}, { user }, "phone", "Team")
+      );
+
+    await expect(field("open", undefined)).resolves.toBe(true);
+    await expect(field("own", undefined)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(field("own", player([]))).resolves.toBe(true);
   });
 
   it("refuses a mutation without a marker, also for a player", async () => {
@@ -321,5 +343,74 @@ describe("PolicyGuard", () => {
     await guard.canActivate(graphqlContext(Doc.prototype.act, Doc, {}, req, "second"));
 
     expect(caches[0]).not.toBe(caches[1]);
+  });
+
+  it("gives a field resolver under a mutation a cache of its own", async () => {
+    const caches: Map<string, unknown>[] = [];
+    const record: Policy = {
+      name: "record",
+      async can(context: PolicyContext) {
+        caches.push(context.loaded);
+        return true;
+      },
+    };
+    class Doc {
+      @Authorize(record)
+      act() {
+        return true;
+      }
+    }
+    const req: Request = { user: player([]) };
+    const at = (path: object) => {
+      const info = { path, parentType: { name: "Team" }, operation: { operation: "mutation" } };
+      return {
+        getType: () => "graphql",
+        getHandler: () => Doc.prototype.act,
+        getClass: () => Doc,
+        getArgs: () => [undefined, {}, { req }, info],
+        getArgByIndex: (i: number) => [undefined, {}, { req }, info][i],
+        switchToHttp: () => ({ getRequest: () => undefined }),
+      } as unknown as ExecutionContext;
+    };
+
+    await guard.canActivate(at({ key: "updateTeam", prev: undefined }));
+    await guard.canActivate(at({ key: "club", prev: { key: "updateTeam", prev: undefined } }));
+
+    expect(caches[1]).not.toBe(caches[0]);
+  });
+
+  it("gives a field resolver the cache of the root field it hangs under", async () => {
+    const caches: Map<string, unknown>[] = [];
+    const record: Policy = {
+      name: "record",
+      async can(context: PolicyContext) {
+        caches.push(context.loaded);
+        return true;
+      },
+    };
+    class Doc {
+      @Authorize(record)
+      act() {
+        return true;
+      }
+    }
+    const req: Request = { user: player([]) };
+    const nested = {
+      getType: () => "graphql",
+      getHandler: () => Doc.prototype.act,
+      getClass: () => Doc,
+      getArgs: () => [undefined, {}, { req }, nestedInfo],
+      getArgByIndex: (i: number) => [undefined, {}, { req }, nestedInfo][i],
+      switchToHttp: () => ({ getRequest: () => undefined }),
+    } as unknown as ExecutionContext;
+    const nestedInfo = {
+      path: { key: "phone", prev: { key: 0, prev: { key: "teams", prev: undefined } } },
+      parentType: { name: "Team" },
+    };
+
+    await guard.canActivate(graphqlContext(Doc.prototype.act, Doc, {}, req, "teams"));
+    await guard.canActivate(nested);
+
+    expect(caches[1]).toBe(caches[0]);
   });
 });

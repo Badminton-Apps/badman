@@ -1,5 +1,5 @@
 import { LoggingAction } from "@badman/utils";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawTournament,
@@ -30,6 +30,7 @@ export class RankingGroupsResolver {
     private _pointService: PointsService
   ) {}
 
+  @Public()
   @Query(() => RankingGroup)
   async rankingGroup(@Args("id", { type: () => ID }) id: string): Promise<RankingGroup> {
     const rankingSystemGroup = await RankingGroup.findByPk(id);
@@ -40,11 +41,13 @@ export class RankingGroupsResolver {
     return rankingSystemGroup;
   }
 
+  @Public()
   @Query(() => [RankingGroup])
   async rankingGroups(@Args() listArgs: ListArgs): Promise<RankingGroup[]> {
     return RankingGroup.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [SubEventCompetition])
   async subEventCompetitions(
     @Parent() group: RankingGroup,
@@ -53,6 +56,7 @@ export class RankingGroupsResolver {
     return group.getSubEventCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [SubEventTournament])
   async subEventTournaments(
     @Parent() group: RankingGroup,

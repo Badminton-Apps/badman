@@ -1,11 +1,11 @@
 # Contract: Declaring and Enforcing Authorization
 
 **Audience**: backend developers adding or changing a mutation, query or REST route.
-**Spec**: FR-001 to FR-008, FR-016 to FR-020 | **Research**: R1 to R4, R9
+**Spec**: FR-001 to FR-008 (with FR-001a for reads), FR-016 to FR-020 | **Research**: R1 to R4, R9, R20
 
 ## Markers
 
-Every GraphQL mutation and every REST route carries one of these, on the method or on its class. A method marker replaces the class marker; two markers on the same method or class fail when the module loads. `@AllowAnonymous()` skips token validation, so it never goes with `@Authenticated`, `@LoggedIn` or `@Authorize` (the declaration test checks this); `@Public` routes still reject an invalid token.
+Every GraphQL mutation, query and field resolver, and every REST route, carries one of these, on the method or on its class (reads since BAD-486). A method marker replaces the class marker; two markers on the same method or class fail when the module loads. `@AllowAnonymous()` skips token validation, so it never goes with `@Authenticated`, `@LoggedIn` or `@Authorize` (the declaration test checks this); `@Public` routes still reject an invalid token.
 
 | Marker | Meaning |
 | --- | --- |
@@ -16,7 +16,13 @@ Every GraphQL mutation and every REST route carries one of these, on the method 
 
 **`@LoggedIn()` with the permission decided inside (`holds()`):** when who may call depends on data the operation loads itself (the side of an encounter, the edit window, the game leader), or when a documented error contract must come before the permission error (`CLUB_NOT_FOUND` before `PERMISSION_DENIED`), the operation is `@LoggedIn()` and checks the permission inside with `holds(user, ...grants)`, which takes the same catalog constants as the policies (`Permission.X`, `forClub(clubId, p)`, `forLink(linkId, p)`). The operations that do this are listed in tasks.md (T045). Prefer `@Authorize` when the scope can be read from the arguments.
 
-A query without a marker stays public, as today. A query that returns non-public data gets `@Authorize` or `@LoggedIn`. A public query can still hide data: protected player fields (FR-009) and line-ups of encounters not yet played (FR-040) are filtered when read, not by markers.
+**Reads (FR-001a, BAD-486):** a query or field resolver without a marker is refused, like a mutation. Public data (competitions, draws, encounters with date, place and score, played games, standings, rankings, clubs, teams, locations, FAQ) is `@Public()`. A read that returns non-public data gets `@Authorize` or `@LoggedIn`. There is no exemption for field resolvers that only pass on data of their parent: every resolver method declares its marker.
+
+- **Field resolvers are guarded:** the GraphQL module sets `fieldResolverEnhancers: ["guards"]`, so `PolicyGuard` checks a field resolver's marker on every call. `PermGuard` does its work once per request and returns at once on later calls. Measured cost: about 4 µs per field resolver call.
+- **Refusing a field is an error:** a `@LoggedIn` or `@Authorize` field resolver gives the refused caller an error for that field (a nullable field becomes `null`, a non-null field nulls its parent). To hide a value without an error, keep the field `@Public()` and hide the value inside: field middleware such as `playerAccountField`, or the resolver itself. Protected player fields (FR-009) and line-ups of encounters not yet played (FR-040) work this way.
+- **What a field policy sees:** only the field's own args, never the parent. A scoped check on a field (`clubClaim`, `teamClaim`, `selfPlayer` with a `scopeOf`) has no id to read and refuses everyone, so scoped checks on fields stay inside the resolver with `holds(user, ...)`. On fields, use `@Public()`, `@LoggedIn()` or `globalClaim(...)`.
+- **Scope cache:** under a query, a field resolver's policies share the cache of the root field the field hangs under. Under a mutation, a field resolver runs after the write and gets a cache of its own.
+- **`@AllowAnonymous()` is for REST routes only:** it skips the token check for its own handler, but the field resolvers below a GraphQL operation would still check the token. The declaration test refuses it on GraphQL operations.
 
 ## Policies
 
@@ -97,7 +103,7 @@ await expect(authorizationOutcome(ExportController, "getTeams", { http: true, us
 
 ## Tests every change must keep green
 
-1. **Declaration test** (`apps/api/src/authorization-declarations/`, in the API so it reruns whenever any package with operations changes): every mutation and REST route has a marker.
+1. **Declaration test** (`apps/api/src/authorization-declarations/`, in the API so it reruns whenever any package with operations changes): every mutation, query, field resolver and REST route has a marker.
 2. **Catalog test:** every permission used by a policy exists in `permissions.ts` with a matching scope type. An integration test checks `permissions.ts` against `security."Claims"`.
 3. **Policy unit tests:** allowed and refused per policy.
 4. **Resolver tests:** a call without the right returns `PERMISSION_DENIED` and writes nothing. The constitution's resolver test pattern is updated accordingly.

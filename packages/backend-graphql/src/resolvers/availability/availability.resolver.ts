@@ -1,5 +1,11 @@
 import { clubOfAvailability, clubOfAvailabilityLocation } from "../location/location.policies";
-import { Authorize, clubClaim, globalClaim, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  Permission,
+  Public,
+} from "@badman/backend-authorization";
 import {
   Availability,
   AvailabilityNewInput,
@@ -21,11 +27,13 @@ export class AvailabilitysResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Availability)
   async availability(@Args("id", { type: () => ID }) id: string): Promise<Availability | null> {
     return Availability.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Availability])
   async availabilities(
     @Args() listArgs: ListArgs
@@ -33,6 +41,7 @@ export class AvailabilitysResolver {
     return Availability.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [AvailiblyDayType], { nullable: true })
   async days(@Parent() availability: Availability) {
     return availability.days?.map((day) => ({
@@ -42,6 +51,7 @@ export class AvailabilitysResolver {
     }));
   }
 
+  @Public()
   @ResolveField(() => [ExceptionType], { nullable: true })
   async exceptions(@Parent() availability: Availability) {
     // return availability.exceptions and map the start en end as date

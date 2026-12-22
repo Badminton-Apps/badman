@@ -6,6 +6,7 @@ import {
   holds,
   LoggedIn,
   Permission,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import {
@@ -137,6 +138,7 @@ export class EncounterCompetitionResolver {
     private readonly playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => EncounterCompetition)
   async encounterCompetition(
     @Args("id", { type: () => ID }) id: string
@@ -149,6 +151,7 @@ export class EncounterCompetitionResolver {
     return encounterCompetition;
   }
 
+  @Public()
   @Query(() => [EncounterCompetition])
   async playerEncounterCompetitions(
     @User() user: Player,
@@ -304,6 +307,7 @@ export class EncounterCompetitionResolver {
   //   });
   // }
 
+  @Public()
   @Query(() => PagedEncounterCompetition)
   async encounterCompetitions(
     @Args() listArgs: ListArgs
@@ -378,6 +382,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => DrawCompetition)
   async drawCompetition(
     @Parent() encounter: EncounterCompetition
@@ -393,6 +398,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Location)
   async location(@Parent() encounter: EncounterCompetition): Promise<Location | null> {
     try {
@@ -406,6 +412,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Team)
   async home(@Parent() encounter: EncounterCompetition): Promise<Team | null> {
     try {
@@ -419,6 +426,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Team)
   async away(@Parent() encounter: EncounterCompetition): Promise<Team | null> {
     try {
@@ -432,6 +440,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => [Assembly])
   async assemblies(
     @User() user: Player,
@@ -495,6 +504,7 @@ export class EncounterCompetitionResolver {
     ];
   }
 
+  @Public()
   @ResolveField(() => EncounterChange, { nullable: true })
   async encounterChange(
     @Parent() encounter: EncounterCompetition
@@ -502,6 +512,7 @@ export class EncounterCompetitionResolver {
     return this.encounterLoader.latestChange(encounter.id);
   }
 
+  @Public()
   @ResolveField(() => [EncounterChange], { nullable: true })
   async encounterChanges(@Parent() encounter: EncounterCompetition): Promise<EncounterChange[]> {
     return EncounterChange.findAll({
@@ -510,6 +521,7 @@ export class EncounterCompetitionResolver {
     });
   }
 
+  @Public()
   @ResolveField(() => EncounterChangeViewState, { nullable: true })
   async changeStatus(
     @Parent() encounter: EncounterCompetition,
@@ -565,6 +577,7 @@ export class EncounterCompetitionResolver {
       : EncounterChangeViewState.REJECTED_WAITING;
   }
 
+  @Public()
   @ResolveField(() => Boolean)
   async isPlayerPlayed(
     @User() user: Player,
@@ -596,6 +609,7 @@ export class EncounterCompetitionResolver {
     return placed.some(({ side }) => canSeeSide(access, side));
   }
 
+  @Public()
   @ResolveField(() => [Game])
   async games(@Parent() encounter: EncounterCompetition): Promise<Game[]> {
     try {
@@ -609,6 +623,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Player)
   async gameLeader(@Parent() encounter: EncounterCompetition): Promise<Player | null> {
     try {
@@ -622,56 +637,67 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Player)
   async tempHomeCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
     return this.playerLoader.load(encounter.tempHomeCaptainId) as Promise<Player>;
   }
 
+  @Public()
   @ResolveField(() => Player)
   async tempAwayCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
     return this.playerLoader.load(encounter.tempAwayCaptainId) as Promise<Player>;
   }
 
+  @Public()
   @ResolveField(() => Player)
   async enteredBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
     return encounter.getEnteredBy({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Player)
   async acceptedBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
     return encounter.getAcceptedBy({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async homeComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getHomeComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async awayComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getAwayComments();
   }
 
+  @Public()
   @ResolveField(() => Comment, { nullable: true })
   async gameLeaderComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getGameLeaderComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async homeCommentsChange(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getHomeComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async awayCommentsChange(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getAwayComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async confirmComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getConfirmComments() || [];
   }
 
+  @Public()
   @ResolveField(() => EncounterValidationOutput, {
     description: `Validate the ChangeEncounter`,
   })
