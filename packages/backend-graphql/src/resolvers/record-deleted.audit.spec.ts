@@ -2,7 +2,9 @@ import {
   AuditService,
   Club,
   ClubPlayerMembership,
+  EncounterCompetition,
   EventCompetition,
+  EventEntry,
   EventTournament,
   Faq,
   Game,
@@ -71,7 +73,15 @@ describe("audit entries for deletes (BAD-473)", () => {
       _sequelize: { transaction: jest.fn().mockResolvedValue(transaction) },
       logger: { error: jest.fn(), warn: jest.fn(), log: jest.fn(), debug: jest.fn() },
       rankingSystemService: { invalidate: jest.fn() },
+      // deleteTeam(s) withdraws the entries of teams without encounters (BAD-475).
+      _withdrawEntriesWithoutHistory: (
+        TeamsResolver.prototype as unknown as Record<string, unknown>
+      )["_withdrawEntriesWithoutHistory"],
     };
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([]);
+    jest.spyOn(EventEntry, "findAll").mockResolvedValue([]);
+    // removeClub needs a club without active teams.
+    jest.spyOn(Team, "count").mockResolvedValue(0 as never);
     audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
     for (const model of [Club, Player, Team, Location, EventCompetition, EventTournament]) {
       jest.spyOn(model as typeof Club, "update").mockResolvedValue([1] as never);

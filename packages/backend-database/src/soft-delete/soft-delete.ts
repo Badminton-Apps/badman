@@ -1,6 +1,7 @@
 import { LoggingAction } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 import { Op, Transaction, UniqueConstraintError } from "sequelize";
+import { ModelCtor } from "sequelize-typescript";
 import { AuditService } from "../audit/audit.service";
 import { Club } from "../models/club.model";
 import { EventCompetition } from "../models/event/competition/event-competition.model";
@@ -45,21 +46,33 @@ interface SoftDeletableModel {
   ): Promise<[affectedCount: number]>;
 }
 
-const MODELS: Record<SoftDeletableEntity, SoftDeletableModel> = {
-  Club: Club as unknown as SoftDeletableModel,
-  Player: Player as unknown as SoftDeletableModel,
-  Team: Team as unknown as SoftDeletableModel,
-  Location: Location as unknown as SoftDeletableModel,
-  EventCompetition: EventCompetition as unknown as SoftDeletableModel,
-  EventTournament: EventTournament as unknown as SoftDeletableModel,
-};
+const MODEL_CLASSES = {
+  Club,
+  Player,
+  Team,
+  Location,
+  EventCompetition,
+  EventTournament,
+} satisfies Record<SoftDeletableEntity, unknown>;
+
+const MODELS = MODEL_CLASSES as unknown as Record<SoftDeletableEntity, SoftDeletableModel>;
+
+/**
+ * The model class of a soft-deletable type: the one map from type to model, for code that
+ * lists or restores records by type (BAD-475).
+ */
+export function softDeletableModel<M extends ModelCtor = ModelCtor>(
+  entity: SoftDeletableEntity
+): M {
+  return MODEL_CLASSES[entity] as unknown as M;
+}
 
 /** A restore that would give a key (slug, member id, login, club number) to a second record. */
 export class RestoreConflictError extends Error {
   constructor(
     readonly entity: SoftDeletableEntity,
     readonly id: string,
-    readonly cause: UniqueConstraintError
+    readonly cause?: Error
   ) {
     super(`${entity} ${id} cannot be restored: an active ${entity} has the same key`);
     this.name = "RestoreConflictError";

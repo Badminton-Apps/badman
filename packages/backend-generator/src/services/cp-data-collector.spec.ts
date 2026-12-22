@@ -372,6 +372,32 @@ describe("CpDataCollector", () => {
       expect(payload.clubs).toHaveLength(0);
     });
 
+    it("skips an entry whose team was deleted (BAD-475)", async () => {
+      // The paranoid lookup gives no team for a soft-deleted one.
+      const deletedTeamEntry = mockEntry({
+        id: "entry-deleted",
+        getTeam: jest.fn().mockResolvedValue(null),
+      });
+      const entry = mockEntry({ getTeam: jest.fn().mockResolvedValue(mockTeam()) });
+      const subEvent = mockSubEvent({
+        getEventEntries: jest.fn().mockResolvedValue([deletedTeamEntry, entry]),
+      });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({
+        teams: [],
+      } as any);
+
+      const payload = await collector.collect("event-1");
+
+      expect(payload.teams).toHaveLength(1);
+      expect(payload.clubs).toHaveLength(1);
+    });
+
     it("should map gender correctly", async () => {
       const subEvents = [
         mockSubEvent({ id: "s1", name: "Heren", eventType: "M" }),

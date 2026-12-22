@@ -24,7 +24,16 @@ describe("SoftDeleteResolver (BAD-475)", () => {
   let resolver: SoftDeleteResolver;
   let transaction: { commit: jest.Mock; rollback: jest.Mock };
   let audit: jest.SpyInstance;
-  const admin = { id: "admin-uuid" } as Player;
+  const admin = {
+    id: "admin-uuid",
+    hasAnyPermission: jest.fn().mockResolvedValue(true),
+  } as unknown as Player;
+  /** A global admin who holds only these claims. */
+  const holding = (...claims: string[]) =>
+    ({
+      id: "admin-uuid",
+      hasAnyPermission: jest.fn(async (asked: string[]) => asked.some((c) => claims.includes(c))),
+    }) as unknown as Player;
 
   beforeEach(async () => {
     transaction = { commit: jest.fn(), rollback: jest.fn() };
@@ -46,6 +55,7 @@ describe("SoftDeleteResolver (BAD-475)", () => {
       return {
         id: ID,
         name: "Smash",
+        clubId: 30001,
         deletedAt: DELETED_AT,
         deletedById: "remover-uuid",
         reload: jest.fn().mockResolvedValue(reloaded),
@@ -54,11 +64,18 @@ describe("SoftDeleteResolver (BAD-475)", () => {
 
     it("restores a deleted club with an audit entry and returns it", async () => {
       jest.spyOn(Club, "findByPk").mockResolvedValue(deletedClub());
+      const findActive = jest.spyOn(Club, "findOne").mockResolvedValue(null);
       const update = jest.spyOn(Club, "update").mockResolvedValue([1] as never);
 
       await expect(resolver.restoreClub(admin, ID)).resolves.toEqual({ id: ID, name: "Smash" });
 
       expect(Club.findByPk).toHaveBeenCalledWith(ID, { paranoid: false, transaction });
+      // An active club with the same number is looked for among active clubs only.
+      expect(findActive).toHaveBeenCalledWith({
+        attributes: ["id"],
+        where: { clubId: 30001 },
+        transaction,
+      });
       expect(update).toHaveBeenCalledWith(
         { deletedAt: null, deletedById: null },
         expect.objectContaining({ paranoid: false, transaction, hooks: false })
@@ -94,8 +111,35 @@ describe("SoftDeleteResolver (BAD-475)", () => {
       expect(audit).not.toHaveBeenCalled();
     });
 
+    it("answers RESTORE_CONFLICT when an active club has its number, without a write", async () => {
+      jest.spyOn(Club, "findByPk").mockResolvedValue(deletedClub());
+      jest.spyOn(Club, "findOne").mockResolvedValue({ id: "active-club" } as Club);
+      const update = jest.spyOn(Club, "update");
+
+      const err = await resolver.restoreClub(admin, ID).catch((e) => e);
+
+      expect(err.extensions).toEqual({ code: ErrorCode.RESTORE_CONFLICT, entity: "Club", id: ID });
+      expect(update).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+      expect(transaction.rollback).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a committed restore when reading the record back fails", async () => {
+      const club = deletedClub();
+      (club.reload as jest.Mock).mockRejectedValue(new Error("connection lost"));
+      jest.spyOn(Club, "findByPk").mockResolvedValue(club);
+      jest.spyOn(Club, "findOne").mockResolvedValue(null);
+      jest.spyOn(Club, "update").mockResolvedValue([1] as never);
+
+      await expect(resolver.restoreClub(admin, ID)).rejects.toThrow("connection lost");
+
+      expect(transaction.commit).toHaveBeenCalledTimes(1);
+      expect(transaction.rollback).not.toHaveBeenCalled();
+    });
+
     it("answers RESTORE_CONFLICT when an active club took its key, and rolls back", async () => {
       jest.spyOn(Club, "findByPk").mockResolvedValue(deletedClub());
+      jest.spyOn(Club, "findOne").mockResolvedValue(null);
       jest.spyOn(Club, "update").mockRejectedValue(new UniqueConstraintError({}));
 
       const err = await resolver.restoreClub(admin, ID).catch((e) => e);
@@ -130,6 +174,26 @@ describe("SoftDeleteResolver (BAD-475)", () => {
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ entity, id: ID }), transaction);
   });
 
+  it("restorePlayer answers RESTORE_CONFLICT when an active player has the member id", async () => {
+    jest
+      .spyOn(Player, "findByPk")
+      .mockResolvedValue({ id: ID, memberId: "50001", deletedAt: DELETED_AT } as never);
+    const findActive = jest
+      .spyOn(Player, "findOne")
+      .mockResolvedValue({ id: "active-player" } as Player);
+    const update = jest.spyOn(Player, "update");
+
+    const err = await resolver.restorePlayer(admin, ID).catch((e) => e);
+
+    expect(findActive).toHaveBeenCalledWith({
+      attributes: ["id"],
+      where: { memberId: "50001" },
+      transaction,
+    });
+    expect(err.extensions).toEqual({ code: ErrorCode.RESTORE_CONFLICT, entity: "Player", id: ID });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   describe("deletedRecords", () => {
     it("lists deleted records of one type, most recent first, with what tells them apart", async () => {
       const findAndCountAll = jest.spyOn(Player, "findAndCountAll").mockResolvedValue({
@@ -146,7 +210,7 @@ describe("SoftDeleteResolver (BAD-475)", () => {
         ],
       } as never);
 
-      const page = await resolver.deletedRecords(DeletedRecordEntity.PLAYER, 500, 10);
+      const page = await resolver.deletedRecords(admin, DeletedRecordEntity.PLAYER, 500, 10);
 
       expect(findAndCountAll).toHaveBeenCalledWith({
         where: { deletedAt: { [Op.ne]: null } },
@@ -176,7 +240,7 @@ describe("SoftDeleteResolver (BAD-475)", () => {
         rows: [{ id: ID, name: "Smash", clubId: 30001, deletedAt: DELETED_AT }],
       } as never);
 
-      const page = await resolver.deletedRecords(DeletedRecordEntity.CLUB);
+      const page = await resolver.deletedRecords(admin, DeletedRecordEntity.CLUB);
 
       expect(page.rows[0]).toMatchObject({ name: "Smash", detail: "30001", deletedById: null });
       expect((Club.findAndCountAll as jest.Mock).mock.calls[0][0]).toMatchObject({
@@ -200,7 +264,33 @@ describe("SoftDeleteResolver (BAD-475)", () => {
       });
     });
 
-    it("deletedRecords needs one of the global delete claims", async () => {
+    it.each([
+      [DeletedRecordEntity.CLUB, "remove:club"],
+      [DeletedRecordEntity.PLAYER, "delete:player"],
+      [DeletedRecordEntity.TEAM, "edit-any:club"],
+      [DeletedRecordEntity.LOCATION, "edit-any:club"],
+      [DeletedRecordEntity.EVENT_COMPETITION, "delete:competition"],
+      [DeletedRecordEntity.EVENT_TOURNAMENT, "delete-any:tournament"],
+    ] as const)(
+      "deletedRecords of %s needs %s, the claim that restores them",
+      async (entity, claim) => {
+        const other = claim === "delete:competition" ? "delete:player" : "delete:competition";
+        const err = await resolver.deletedRecords(holding(other), entity).catch((e) => e);
+        expect(err).toBeInstanceOf(GraphQLError);
+        expect(err.extensions).toEqual({ code: ErrorCode.PERMISSION_DENIED });
+
+        const model = { Club, Player, Team, Location, EventCompetition, EventTournament }[
+          entity
+        ] as unknown as typeof Club;
+        jest.spyOn(model, "findAndCountAll").mockResolvedValue({ count: 0, rows: [] } as never);
+        await expect(resolver.deletedRecords(holding(claim), entity)).resolves.toEqual({
+          count: 0,
+          rows: [],
+        });
+      }
+    );
+
+    it("deletedRecords lets any of the global delete claims past the decorator", async () => {
       await expectRequiresAny(
         SoftDeleteResolver,
         "deletedRecords",

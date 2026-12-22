@@ -12,6 +12,7 @@ import {
   ClubPlayerMembershipUpdateInput,
   ClubUpdateInput,
   Player,
+  Team,
 } from "@badman/backend-database";
 import { ErrorCode } from "../../utils";
 import { ClubsResolver } from "./club.resolver";
@@ -299,7 +300,12 @@ describe("ClubsResolver", () => {
 
   // Soft delete (BAD-475): a club with teams is marked deleted; its teams and history stay.
   describe("removeClub — soft delete", () => {
-    it("marks the club deleted by the admin, also when it has teams", async () => {
+    let countTeams: jest.SpyInstance;
+    beforeEach(() => {
+      countTeams = jest.spyOn(Team, "count").mockResolvedValue(0 as never);
+    });
+
+    it("marks a club without active teams deleted by the admin", async () => {
       const user = userWithPermission(true);
       const destroy = jest.fn();
       jest
@@ -309,12 +315,36 @@ describe("ClubsResolver", () => {
 
       await resolver.removeClub(user, CLUB_UUID);
 
+      // Only active teams count: the default (paranoid) count leaves deleted ones out.
+      expect(countTeams).toHaveBeenCalledWith({
+        where: { clubId: CLUB_UUID },
+        transaction: mockTransaction,
+      });
+
       expect(update).toHaveBeenCalledWith(
         { deletedAt: expect.any(Date), deletedById: user.id },
         { where: { id: [CLUB_UUID] }, transaction: mockTransaction, hooks: false }
       );
       expect(destroy).not.toHaveBeenCalled();
       expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a club that still has active teams with CLUB_HAS_ACTIVE_TEAMS", async () => {
+      const user = userWithPermission(true);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID } as unknown as Club);
+      countTeams.mockResolvedValue(3 as never);
+      const update = jest.spyOn(Club, "update");
+      const warnSpy = jest.spyOn(Logger.prototype, "warn");
+
+      await expect(resolver.removeClub(user, CLUB_UUID)).rejects.toMatchObject({
+        extensions: { code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS, activeTeamCount: 3 },
+      });
+      expect(update).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS, activeTeamCount: 3 })
+      );
     });
 
     it("rolls back and logs other failures as errors", async () => {
@@ -331,7 +361,7 @@ describe("ClubsResolver", () => {
 
   describe("createClub — key of a deleted club (BAD-475)", () => {
     it("refuses the club number of a deleted club, so it is restored instead", async () => {
-      jest.spyOn(Club, "findOne").mockResolvedValue({ id: "deleted-1" } as Club);
+      const findOne = jest.spyOn(Club, "findOne").mockResolvedValue({ id: "deleted-1" } as Club);
       const create = jest.spyOn(Club, "create");
 
       await expect(
@@ -344,6 +374,13 @@ describe("ClubsResolver", () => {
           field: "clubId",
         },
       });
+      // It looks among deleted clubs only, so the query must skip the paranoid filter.
+      expect(findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { clubId: 30001, deletedAt: { [Op.ne]: null } },
+          paranoid: false,
+        })
+      );
       expect(create).not.toHaveBeenCalled();
       expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
     });

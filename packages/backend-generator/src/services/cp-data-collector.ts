@@ -61,6 +61,12 @@ export class CpDataCollector {
             include: [{ model: Player, as: "players" }],
           }),
         ]);
+        // A deleted team is no longer enrolled; the default (paranoid) lookup returns null for
+        // it (BAD-475).
+        if (!dbTeam) {
+          this.logger.warn(`Entry ${dbEntry.id} has no active team, skipping`);
+          continue;
+        }
         const dbClub = await dbTeam.getClub();
 
         if (!dbClub) {

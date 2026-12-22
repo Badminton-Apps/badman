@@ -1,4 +1,4 @@
-import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, holds, Permission, User } from "@badman/backend-authorization";
 import {
   AuditService,
   Club,
@@ -9,9 +9,10 @@ import {
   RestoreConflictError,
   restoreDeleted,
   SoftDeletableEntity,
+  softDeletableModel,
   Team,
 } from "@badman/backend-database";
-import { LoggingAction } from "@badman/utils";
+import { GlobalPermission, LoggingAction } from "@badman/utils";
 import { Logger } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
@@ -27,13 +28,26 @@ type SoftDeletedModel = Model & {
   deletedById?: string | null;
 };
 
-const MODELS: Record<SoftDeletableEntity, ModelCtor<SoftDeletedModel>> = {
-  Club: Club as unknown as ModelCtor<SoftDeletedModel>,
-  Player: Player as unknown as ModelCtor<SoftDeletedModel>,
-  Team: Team as unknown as ModelCtor<SoftDeletedModel>,
-  Location: Location as unknown as ModelCtor<SoftDeletedModel>,
-  EventCompetition: EventCompetition as unknown as ModelCtor<SoftDeletedModel>,
-  EventTournament: EventTournament as unknown as ModelCtor<SoftDeletedModel>,
+const model = (entity: SoftDeletableEntity) =>
+  softDeletableModel<ModelCtor<SoftDeletedModel>>(entity);
+
+/** The claim that restores (and so lists) each type: the one that deletes it for any club. */
+const RESTORE_CLAIM: Record<SoftDeletableEntity, GlobalPermission> = {
+  Club: Permission.RemoveClub,
+  Player: Permission.DeletePlayer,
+  Team: Permission.EditAnyClub,
+  Location: Permission.EditAnyClub,
+  EventCompetition: Permission.DeleteCompetition,
+  EventTournament: Permission.DeleteAnyTournament,
+};
+
+/**
+ * A federation key that is unique on its own in practice but only unique together with the
+ * name in the indexes: an active record with the same key blocks the restore (BAD-475).
+ */
+const FEDERATION_KEY: Partial<Record<SoftDeletableEntity, "memberId" | "clubId">> = {
+  Player: "memberId",
+  Club: "clubId",
 };
 
 /** What tells a deleted record apart in the list, next to its name. */
@@ -58,7 +72,8 @@ function summarise(entity: SoftDeletableEntity, record: SoftDeletedModel) {
 /**
  * Soft delete (BAD-475, spec 041 FR-022 to FR-025): global admins list deleted records and
  * restore them. Every restore writes a RecordRestored audit entry. The restore of each type
- * needs the global claim that deletes that type for any club; listing needs one of them.
+ * needs the global claim that deletes that type for any club; listing a type needs that same
+ * claim (the decorator lets any of them in, the query checks the one of the type).
  */
 @Resolver()
 export class SoftDeleteResolver {
@@ -77,12 +92,22 @@ export class SoftDeleteResolver {
     description: "Deleted records of one type, most recently deleted first (global admins).",
   })
   async deletedRecords(
+    @User() user: Player,
     @Args("entity", { type: () => DeletedRecordEntity }) entity: DeletedRecordEntity,
     @Args("take", { type: () => Int, nullable: true }) take?: number,
     @Args("skip", { type: () => Int, nullable: true }) skip?: number
   ): Promise<PagedDeletedRecord> {
     const name = entity as SoftDeletableEntity;
-    const { count, rows } = await MODELS[name].findAndCountAll({
+    if (!(await holds(user, RESTORE_CLAIM[name]))) {
+      this.logger.warn({ code: ErrorCode.PERMISSION_DENIED, entity, userId: user?.id ?? null });
+      throw new GraphQLError(
+        `Listing deleted ${entity} records needs ${RESTORE_CLAIM[name].name}`,
+        {
+          extensions: { code: ErrorCode.PERMISSION_DENIED },
+        }
+      );
+    }
+    const { count, rows } = await model(name).findAndCountAll({
       where: { deletedAt: { [Op.ne]: null } },
       paranoid: false,
       order: [["deletedAt", "DESC"]],
@@ -141,15 +166,34 @@ export class SoftDeleteResolver {
 
   /**
    * Restores one deleted record with an audit entry. NOT_FOUND when there is no deleted record
-   * with this id; RESTORE_CONFLICT when an active record has taken one of its unique keys.
+   * with this id; RESTORE_CONFLICT when an active record has taken one of its unique keys, or
+   * has the same member id or club number. The unique indexes stay the backstop for a race.
    */
   private async restore(entity: SoftDeletableEntity, id: string, user: Player) {
     assertUUID(id, "id", { userId: user?.id ?? null });
 
     const transaction = await this._sequelize.transaction();
+    let record: SoftDeletedModel | null;
     try {
-      const record = await MODELS[entity].findByPk(id, { paranoid: false, transaction });
-      if (!record?.deletedAt || !(await restoreDeleted(entity, id, transaction))) {
+      record = await model(entity).findByPk(id, { paranoid: false, transaction });
+      if (!record?.deletedAt) {
+        throw new GraphQLError(`No deleted ${entity} ${id}`, {
+          extensions: { code: ErrorCode.NOT_FOUND, entity, id },
+        });
+      }
+      const key = FEDERATION_KEY[entity];
+      const value = key ? (record as SoftDeletedModel & Record<string, unknown>)[key] : null;
+      if (key && value !== null && value !== undefined && value !== "") {
+        const active = await model(entity).findOne({
+          attributes: ["id"],
+          where: { [key]: value },
+          transaction,
+        });
+        if (active) {
+          throw new RestoreConflictError(entity, id);
+        }
+      }
+      if (!(await restoreDeleted(entity, id, transaction))) {
         throw new GraphQLError(`No deleted ${entity} ${id}`, {
           extensions: { code: ErrorCode.NOT_FOUND, entity, id },
         });
@@ -165,7 +209,6 @@ export class SoftDeleteResolver {
         transaction
       );
       await transaction.commit();
-      return record.reload();
     } catch (error) {
       await transaction.rollback();
       if (error instanceof RestoreConflictError) {
@@ -176,5 +219,7 @@ export class SoftDeleteResolver {
       }
       throw error;
     }
+    // After the commit: a failing reload is not a failed restore, and must not roll it back.
+    return record.reload();
   }
 }

@@ -251,7 +251,23 @@ export class ClubsResolver {
         throw new NotFoundException(`${Club.name}: ${id}`);
       }
 
-      // Soft delete (BAD-475): the club's teams, locations, memberships and history stay.
+      // A club with active teams is refused: its teams would stay active under a deleted club,
+      // still editable through the club's roles (BAD-475). Delete the teams first.
+      const activeTeamCount = await Team.count({ where: { clubId: clubDb.id }, transaction });
+      if (activeTeamCount > 0) {
+        this.logger.warn({
+          code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS,
+          clubId: id,
+          activeTeamCount,
+          userId,
+        });
+        throw new GraphQLError(
+          `Club ${id} still has ${activeTeamCount} active teams; delete them first`,
+          { extensions: { code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS, activeTeamCount } }
+        );
+      }
+
+      // Soft delete (BAD-475): the club's locations, memberships and history stay.
       await softDelete("Club", [clubDb.id], user.id, transaction);
       await AuditService.record(
         {
