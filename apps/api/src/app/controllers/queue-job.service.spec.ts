@@ -1,4 +1,4 @@
-import { RankingQueue, SyncQueue } from "@badman/backend-queue";
+import { jobOptions, Ranking, RankingQueue, Sync, SyncQueue } from "@badman/backend-queue";
 import { HttpException } from "@nestjs/common";
 import { QueueJobService } from "./queue-job.service";
 
@@ -24,14 +24,21 @@ describe("QueueJobService", () => {
     );
   });
 
-  it("adds a ranking job with the default retention", async () => {
-    const { service, rankingQueue } = setup();
-    await service.add("player-1", { job: "UpdateRanking", queue: RankingQueue } as never);
-    expect(rankingQueue.add).toHaveBeenCalledWith(
-      "UpdateRanking",
-      { userId: "player-1" },
-      { removeOnComplete: true, removeOnFail: 50 }
-    );
+  it.each([
+    [SyncQueue, Sync.SyncEvents, "syncQueue"],
+    [RankingQueue, Ranking.UpdateRanking, "rankingQueue"],
+  ] as const)("adds a %s job with its policy (spec 041, FR-031)", async (queue, job, key) => {
+    const built = setup();
+    await built.service.add("player-1", { job, queue, jobArgs: {} });
+    expect(built[key].add).toHaveBeenCalledWith(job, { userId: "player-1" }, jobOptions(job));
+  });
+
+  it("fails when the queue does not accept the job (spec 041, FR-034)", async () => {
+    const { service, syncQueue } = setup();
+    syncQueue.add.mockRejectedValue(new Error("redis down"));
+    await expect(
+      service.add("player-1", { job: Sync.SyncEvents, queue: SyncQueue, jobArgs: {} })
+    ).rejects.toThrow("redis down");
   });
 
   it("refuses an unknown queue", async () => {

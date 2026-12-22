@@ -17,7 +17,7 @@ import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nest
 import { Sequelize } from "sequelize-typescript";
 import { SubEventCompetitionLoaderService } from "../../../loaders";
 import { ListArgs } from "../../../utils";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
 
@@ -237,10 +237,7 @@ export class DrawCompetitionResolver {
       {
         drawId: draw.id,
       },
-      {
-        removeOnComplete: true,
-        removeOnFail: 1,
-      }
+      jobOptions(Sync.ScheduleRecalculateStandingCompetitionDraw)
     );
 
     return true;

@@ -6,6 +6,7 @@ import {
   requestEnterScores,
 } from "./enter-scores-request";
 import { Sync } from "./events";
+import { jobOptions } from "./job-policy";
 
 function makeExistingJob(state: string, failedReason?: string, finishedOn?: number) {
   return {
@@ -60,7 +61,7 @@ describe("isGameNotEntered", () => {
 });
 
 describe("requestEnterScores", () => {
-  it("adds a job with the sync retry options when the encounter has none", async () => {
+  it("adds a job with the EnterScores policy when the encounter has none", async () => {
     const queue = makeQueue();
 
     await expect(requestEnterScores(queue as unknown as Queue, "enc-1")).resolves.toEqual({
@@ -71,13 +72,7 @@ describe("requestEnterScores", () => {
     expect(queue.add).toHaveBeenCalledWith(
       Sync.EnterScores,
       { encounterId: "enc-1" },
-      expect.objectContaining({
-        jobId: "enter-scores-enc-1",
-        attempts: 3,
-        backoff: { type: "exponential", delay: 60000 },
-        removeOnComplete: true,
-        removeOnFail: false,
-      })
+      { ...jobOptions(Sync.EnterScores), jobId: "enter-scores-enc-1" }
     );
   });
 

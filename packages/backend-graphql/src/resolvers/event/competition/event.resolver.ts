@@ -15,7 +15,7 @@ import {
   SubEventCompetition,
   EventEntry,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
   PointsService,
   RankingSystemService,
@@ -593,10 +593,7 @@ export class EventCompetitionResolver {
       {
         eventId: event.id,
       },
-      {
-        removeOnComplete: true,
-        removeOnFail: 1,
-      }
+      jobOptions(Sync.ScheduleRecalculateStandingCompetitionEvent)
     );
 
     return true;

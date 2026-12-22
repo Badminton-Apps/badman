@@ -11,7 +11,7 @@ import {
   SubEventTournament,
   EventEntry,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
   PointsService,
   RankingSystemService,
@@ -442,16 +442,14 @@ export class EventTournamentResolver {
       throw new Error("EventId or eventCode must be provided");
     }
 
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentEvent,
       {
         eventId,
         eventCode,
         options,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentEvent)
     );
 
     return true;

@@ -1,0 +1,106 @@
+import { jobRequestId, RequestContext } from "@badman/backend-logging";
+import { OnQueueFailed } from "@nestjs/bull";
+import { Logger } from "@nestjs/common";
+import * as Sentry from "@sentry/nestjs";
+import { Job } from "bull";
+
+/** Keys that name an id or a code (`id`, `encounterId`, `playerIds`, `eventCode`). */
+const ID_KEY = /^(id|.+Id|.+Ids|.+Code)$/;
+
+const isIdValue = (value: unknown): value is string | number =>
+  typeof value === "string" || typeof value === "number";
+
+/**
+ * The ids in a job's data: top-level keys that name an id or a code, with a string, number or
+ * array of those as value. Names, emails, nested models and options are left out, so the result
+ * can go to logs, Sentry and the admin queue view (spec 041, FR-037).
+ */
+export function jobDataIds(data: unknown): Record<string, unknown> | undefined {
+  if (data == null || typeof data !== "object" || Array.isArray(data)) {
+    return undefined;
+  }
+  const ids: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!ID_KEY.test(key)) continue;
+    if (isIdValue(value) || (Array.isArray(value) && value.every(isIdValue))) {
+      ids[key] = value;
+    }
+  }
+  return ids;
+}
+
+/** Bull counts the failed attempt before it emits `failed`, so the last one has made them all. */
+export function isFinalAttempt(job: Pick<Job, "attemptsMade" | "opts">): boolean {
+  return (job.attemptsMade ?? 0) >= (job.opts?.attempts ?? 1);
+}
+
+/** A stable key for Sentry grouping, so different errors become different issues. */
+export function getErrorIdentifier(err: Error | undefined): string {
+  if (err == null) return "unknown";
+  const withCode = err as Error & { code?: unknown };
+  if (typeof withCode.code === "string") return `${err.name}:${withCode.code}`;
+  if (err.name && err.name !== "Error") return err.name;
+  return "Error";
+}
+
+/**
+ * Logs a failed job under its request id, and reports it to Sentry once Bull will not retry it
+ * (spec 041, FR-032). An attempt that will be retried is only a warning: the retry may succeed,
+ * and if it does not, the last attempt is reported. Sentry gets the job's ids, never its data.
+ */
+export function reportJobFailure(logger: Logger, job: Job, err: Error | undefined): void {
+  const requestId = jobRequestId(job);
+  RequestContext.run(requestId, () => {
+    const queue = job.queue?.name ?? "unknown";
+    const jobName = job.name ?? "unknown";
+    const attemptsMade = job.attemptsMade ?? 0;
+    const attemptsTotal = job.opts?.attempts ?? 1;
+    const errorMessage =
+      err instanceof Error ? err.message : err != null ? String(err) : "unknown error";
+    const summary =
+      `Job ${job.id} (${jobName}) failed [attempt ${attemptsMade}/${attemptsTotal}]` +
+      ` — ids: ${JSON.stringify(jobDataIds(job.data) ?? {})} — error: ${errorMessage}`;
+
+    if (!isFinalAttempt(job)) {
+      logger.warn(`${summary} — will retry`);
+      return;
+    }
+
+    logger.error(summary, err instanceof Error ? err.stack : undefined);
+
+    const errorIdentifier = getErrorIdentifier(err);
+    Sentry.withScope((scope) => {
+      scope.setFingerprint([`${queue}-job-failed`, jobName, errorIdentifier]);
+      scope.setTag("queue", queue);
+      scope.setTag("job_name", jobName);
+      scope.setTag("error_identifier", errorIdentifier);
+      scope.setTag("request_id", requestId);
+      scope.setContext("bullJob", {
+        jobId: `${job.id}`,
+        jobName,
+        attemptsMade: String(attemptsMade),
+        attemptsTotal: String(attemptsTotal),
+      });
+      if (err instanceof Error) {
+        Sentry.captureException(err);
+      } else {
+        Sentry.captureMessage(`Job ${job.id} (${jobName}) failed: ${errorMessage}`, "error");
+      }
+    });
+  });
+}
+
+/**
+ * Base class for the one processor per queue and worker that reports failed jobs (spec 041,
+ * FR-032). `@OnQueueFailed` listens to the worker's own queue, so each failure is reported once,
+ * by the worker that ran the job. Extend it from exactly one `@Processor` class per queue in a
+ * worker: every class that extends it adds a listener of its own.
+ */
+export abstract class FailedJobReporter {
+  private readonly failedJobLogger = new Logger(this.constructor.name);
+
+  @OnQueueFailed()
+  onJobFailed(job: Job, err: Error | undefined): void {
+    reportJobFailure(this.failedJobLogger, job, err);
+  }
+}

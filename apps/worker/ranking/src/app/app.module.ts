@@ -7,11 +7,14 @@ import { EventsGateway, SocketModule } from "@badman/backend-websockets";
 import { EVENTS, configSchema, load } from "@badman/utils";
 import { Logger, Module, OnApplicationBootstrap } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
+import { SentryGlobalFilter, SentryModule } from "@sentry/nestjs/setup";
+import { APP_FILTER } from "@nestjs/core";
 import versionPackage from "../version.json";
 import { RankingProcessor } from "./processors";
 
 @Module({
   imports: [
+    SentryModule.forRoot(),
     ConfigModule.forRoot({
       cache: true,
       // Resolve .env at the workspace root via an absolute path: this file
@@ -31,7 +34,7 @@ import { RankingProcessor } from "./processors";
     RankingModule,
     SocketModule,
   ],
-  providers: [RankingProcessor],
+  providers: [{ provide: APP_FILTER, useClass: SentryGlobalFilter }, RankingProcessor],
 })
 export class WorkerRankingModule implements OnApplicationBootstrap {
   protected logger = new Logger(WorkerRankingModule.name);

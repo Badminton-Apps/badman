@@ -30,8 +30,8 @@ export class QueueStats {
 /**
  * A single Bull job, flattened for transport.
  *
- * Bull keeps only a small window of finished jobs (see `removeOnComplete` /
- * `removeOnFail` in `@badman/backend-queue`), so this is a live view, not a history.
+ * Bull keeps finished jobs for a set time (completed 7 days, failed 30 days; `job-policy.ts` in
+ * `@badman/backend-queue`), so this is a live view, not a history.
  */
 @ObjectType()
 export class QueueJob {
@@ -47,9 +47,16 @@ export class QueueJob {
   @Field(() => String)
   declare state: string;
 
-  /** `job.data`, JSON-stringified — the shape differs per job name. */
+  /**
+   * The ids in `job.data` (keys like `id`, `encounterId`, `eventCode`), JSON-stringified. Other
+   * data is left out, since it can hold personal data. The shape differs per job name.
+   */
   @Field(() => String, { nullable: true })
   declare data?: string;
+
+  /** `<queue>:<job id>`: the id on every log line and Sentry event of the job. */
+  @Field(() => String)
+  declare requestId: string;
 
   @Field(() => String, { nullable: true })
   declare failedReason?: string;

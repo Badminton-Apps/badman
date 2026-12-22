@@ -1,5 +1,7 @@
 import { CronJob, RankingSystem } from "@badman/backend-database";
+import { jobOptions, Sync } from "@badman/backend-queue";
 import { RankingSystems } from "@badman/utils";
+import { Logger } from "@nestjs/common";
 import { CronService } from "./cron";
 
 /**
@@ -65,5 +67,80 @@ describe("CronService ranking jobs (BAD-405)", () => {
     expect(existing.active).toBe(false);
     expect(existing.save).toHaveBeenCalled();
     expect(jobs).toEqual([]);
+  });
+});
+
+describe("CronService queueing (spec 041, FR-031 and FR-034)", () => {
+  const syncJob = {
+    name: "Sync events",
+    cronTime: "0 * * * *",
+    meta: { queueName: "sync", jobName: Sync.SyncEvents, arguments: { date: "x" } },
+  } as unknown as CronJob;
+
+  function build(queue: { getJobs: jest.Mock; add: jest.Mock }) {
+    const registry = { addCronJob: jest.fn() };
+    const service = new CronService(queue as never, {} as never, registry as never, {} as never);
+    return { service, registry };
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("queues a manual run with the job's policy and waits for the queue", async () => {
+    const queue = { getJobs: jest.fn().mockResolvedValue([]), add: jest.fn() };
+    jest.spyOn(Logger.prototype, "log").mockImplementation();
+
+    await build(queue).service.runJob(syncJob);
+
+    expect(queue.add).toHaveBeenCalledWith(
+      Sync.SyncEvents,
+      { date: "x" },
+      jobOptions(Sync.SyncEvents)
+    );
+  });
+
+  it("fails a manual run when the queue does not accept the job", async () => {
+    const queue = {
+      getJobs: jest.fn().mockResolvedValue([]),
+      add: jest.fn().mockRejectedValue(new Error("redis down")),
+    };
+    jest.spyOn(Logger.prototype, "log").mockImplementation();
+
+    await expect(build(queue).service.runJob(syncJob)).rejects.toThrow("redis down");
+  });
+
+  it("does not queue a job that is waiting for a retry", async () => {
+    const queue = {
+      getJobs: jest.fn().mockResolvedValue([{ name: Sync.SyncEvents }]),
+      add: jest.fn(),
+    };
+    jest.spyOn(Logger.prototype, "log").mockImplementation();
+
+    await build(queue).service.runJob(syncJob);
+
+    expect(queue.getJobs).toHaveBeenCalledWith(["active", "waiting", "delayed"]);
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it("logs a scheduled tick that could not queue its job", async () => {
+    const queue = {
+      getJobs: jest.fn().mockResolvedValue([]),
+      add: jest.fn().mockRejectedValue(new Error("redis down")),
+    };
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation();
+    jest.spyOn(Logger.prototype, "verbose").mockImplementation();
+    const { service, registry } = build(queue);
+
+    (service as unknown as { _queueSyncJob: (job: CronJob) => void })._queueSyncJob(syncJob);
+    const cron = registry.addCronJob.mock.calls[0][1];
+    cron.stop();
+    await cron.fireOnTick();
+    // Cron does not wait for an async tick; let its rejection reach the error handler.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(queue.add).toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      "Cron Sync events failed to queue its job",
+      expect.stringContaining("redis down")
+    );
   });
 });

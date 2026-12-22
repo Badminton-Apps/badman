@@ -23,7 +23,7 @@ import { ListArgs } from "../../../utils";
 import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
-import { SyncQueue, Sync } from "@badman/backend-queue";
+import { SyncQueue, Sync, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
 import { SyncDrawOptions } from "./draw.resolver";
@@ -171,7 +171,7 @@ export class SubEventTournamentResolver {
       throw new Error("Invalid arguments");
     }
 
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentSubEvent,
       {
         subEventId,
@@ -179,9 +179,7 @@ export class SubEventTournamentResolver {
 
         options,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentSubEvent)
     );
 
     return true;

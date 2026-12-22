@@ -1,6 +1,6 @@
 import { expectRequiresAny } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
-import { RankingQueue, SyncQueue } from "@badman/backend-queue";
+import { Badminton, RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { getQueueToken } from "@nestjs/bull";
 import { Test, TestingModule } from "@nestjs/testing";
 import { GraphQLError } from "graphql";
@@ -43,16 +43,22 @@ describe("QueueResolver", () => {
   let resolver: QueueResolver;
   let syncQueue: MockQueue;
   let rankingQueue: MockQueue;
+  let pointsQueue: MockQueue;
+  let placesQueue: MockQueue;
 
   beforeEach(async () => {
     syncQueue = buildQueue(1);
     rankingQueue = buildQueue(2);
+    pointsQueue = buildQueue(3);
+    placesQueue = buildQueue(4);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         QueueResolver,
         { provide: getQueueToken(SyncQueue), useValue: syncQueue },
         { provide: getQueueToken(RankingQueue), useValue: rankingQueue },
+        { provide: getQueueToken(Badminton.Belgium.Flanders.Points), useValue: pointsQueue },
+        { provide: getQueueToken(Badminton.Belgium.Flanders.Places), useValue: placesQueue },
       ],
     }).compile();
 
@@ -62,12 +68,28 @@ describe("QueueResolver", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("queueStats (query)", () => {
-    it("aggregates counters for both queues", async () => {
+    it("aggregates counters for every queue (spec 041, FR-033)", async () => {
       const result = await resolver.queueStats();
 
       expect(result).toEqual([
         { name: "sync", waiting: 1, active: 1, completed: 1, failed: 1, delayed: 1 },
         { name: "ranking", waiting: 2, active: 2, completed: 2, failed: 2, delayed: 2 },
+        {
+          name: "badminton-belgium-flanders-points",
+          waiting: 3,
+          active: 3,
+          completed: 3,
+          failed: 3,
+          delayed: 3,
+        },
+        {
+          name: "badminton-belgium-flanders-places",
+          waiting: 4,
+          active: 4,
+          completed: 4,
+          failed: 4,
+          delayed: 4,
+        },
       ]);
     });
   });
@@ -78,6 +100,7 @@ describe("QueueResolver", () => {
         {
           id: 42,
           name: "SyncEvents",
+          queue: { name: "sync" },
           data: { id: "abc" },
           failedReason: "boom",
           attemptsMade: 2,
@@ -95,11 +118,53 @@ describe("QueueResolver", () => {
         name: "SyncEvents",
         state: "failed",
         data: JSON.stringify({ id: "abc" }),
+        requestId: "sync:42",
         failedReason: "boom",
         attemptsMade: 2,
         attemptsTotal: 3,
         processedOn: new Date(1_700_000_000_000),
         finishedOn: new Date(1_700_000_060_000),
+      });
+    });
+
+    it.each([
+      ["points", Badminton.Belgium.Flanders.Points, () => pointsQueue],
+      ["places", Badminton.Belgium.Flanders.Places, () => placesQueue],
+    ])("lists the failed jobs of the %s queue (spec 041, FR-033)", async (_, name, queue) => {
+      queue().getFailed.mockResolvedValue([
+        { id: 7, name: "CalculatePlace", queue: { name }, data: {}, opts: { attempts: 1 } },
+      ]);
+
+      const result = await resolver.queueJobs(buildUser(true), name, "failed", 50);
+
+      expect(queue().getFailed).toHaveBeenCalledWith(0, 49);
+      expect(result).toEqual([
+        expect.objectContaining({ id: "7", queue: name, state: "failed", requestId: `${name}:7` }),
+      ]);
+    });
+
+    it("returns only the ids of a job's data, never personal data (spec 041, FR-037)", async () => {
+      syncQueue.getFailed.mockResolvedValue([
+        {
+          id: 8,
+          name: "ProcessSyncTournamentSubEvent",
+          data: {
+            transactionId: "t-1",
+            eventId: "e-1",
+            subEventCode: "12",
+            draws: [{ id: "d-1", name: "A-reeks" }],
+            fullName: "Jan Janssens",
+          },
+          opts: {},
+        },
+      ]);
+
+      const [job] = await resolver.queueJobs(buildUser(true), "sync", "failed", 50);
+
+      expect(JSON.parse(job.data as string)).toEqual({
+        transactionId: "t-1",
+        eventId: "e-1",
+        subEventCode: "12",
       });
     });
 

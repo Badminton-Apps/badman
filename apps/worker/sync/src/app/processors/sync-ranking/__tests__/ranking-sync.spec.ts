@@ -18,6 +18,7 @@ jest.mock("@badman/backend-database", () => {
   }
   class RankingPlace extends FakeModel {
     static bulkCreate = jest.fn().mockResolvedValue(undefined);
+    static findAll = jest.fn();
   }
   return {
     Player,
@@ -29,6 +30,7 @@ jest.mock("@badman/backend-database", () => {
 
 jest.mock("@badman/backend-queue", () => ({
   Sync: { CheckRanking: "check-ranking" },
+  jobOptions: (name: string, overrides: object) => ({ policyOf: name, ...overrides }),
 }));
 
 jest.mock("../../../utils", () => ({
@@ -258,5 +260,51 @@ describe("RankingSyncer publications step (BAD-406)", () => {
 
   it("does not for the system with an evaluation every two months", async () => {
     expect(await usedForUpdate(2)).toEqual([false]);
+  });
+});
+
+describe("RankingSyncer queue step (spec 041, FR-034)", () => {
+  function queueStep(rankingQ: { addBulk: jest.Mock }) {
+    const syncer = new RankingSyncer({} as never, rankingQ as never, {} as never);
+    jest.spyOn(syncer.processor, "getData").mockReturnValue({
+      system: { id: "system-1" },
+      visiblePublications: [{ date: new Date("2026-10-26") }],
+    } as never);
+    return (
+      syncer as unknown as {
+        queueMissingRankingPlayers: () => { execute: (args: unknown) => Promise<unknown> };
+      }
+    ).queueMissingRankingPlayers();
+  }
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, "log").mockImplementation();
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    jest.restoreAllMocks();
+  });
+
+  it("queues a ranking check per player in one awaited bulk add", async () => {
+    (RankingPlace.findAll as jest.Mock).mockResolvedValue([{ id: "p-1" }, { id: "p-2" }]);
+    const rankingQ = { addBulk: jest.fn().mockResolvedValue([]) };
+
+    await queueStep(rankingQ).execute({ transaction: {} });
+
+    expect(rankingQ.addBulk).toHaveBeenCalledWith(
+      ["p-1", "p-2"].map((playerId) => ({
+        name: "check-ranking",
+        data: { playerId },
+        opts: { policyOf: "check-ranking", priority: 9999, removeOnComplete: true },
+      }))
+    );
+  });
+
+  it("fails the step when the queue rejects the jobs", async () => {
+    (RankingPlace.findAll as jest.Mock).mockResolvedValue([{ id: "p-1" }]);
+    const rankingQ = { addBulk: jest.fn().mockRejectedValue(new Error("redis down")) };
+
+    await expect(queueStep(rankingQ).execute({ transaction: {} })).rejects.toThrow("redis down");
   });
 });

@@ -21,7 +21,7 @@ import {
   RankingPoint,
   RankingSystem,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { GameLinkType, getRankingProtected } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
@@ -534,16 +534,14 @@ export class GamesResolver {
     @Args("drawId", { type: () => ID, nullable: true }) drawId: string,
     @Args("gameCode", { type: () => ID, nullable: true }) gameCode: string
   ): Promise<boolean> {
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentGame,
       {
         gameId,
         drawId,
         gameCode,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentGame)
     );
 
     return true;

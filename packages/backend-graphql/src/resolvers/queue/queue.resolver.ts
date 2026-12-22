@@ -1,6 +1,7 @@
 import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
-import { RankingQueue, SyncQueue } from "@badman/backend-queue";
+import { jobRequestId } from "@badman/backend-logging";
+import { Badminton, jobDataIds, RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
@@ -22,7 +23,9 @@ export class QueueResolver {
 
   constructor(
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue,
-    @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue
+    @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue,
+    @InjectQueue(Badminton.Belgium.Flanders.Points) private readonly _pointsQueue: Queue,
+    @InjectQueue(Badminton.Belgium.Flanders.Places) private readonly _placesQueue: Queue
   ) {}
 
   @Authorize(JOB_ADMIN)
@@ -66,7 +69,7 @@ export class QueueResolver {
     const job = await queue.getJob(id);
 
     if (!job) {
-      // Bull evicts finished jobs on a small window (removeOnComplete / removeOnFail),
+      // Bull evicts finished jobs after their retention (job-policy.ts in backend-queue),
       // so a job disappearing is routine rather than exceptional. Give clients a code
       // they can distinguish from a genuine failure.
       throw new GraphQLError(`Job ${id} not found in queue ${queueName}`, {
@@ -115,10 +118,13 @@ export class QueueResolver {
     return error;
   }
 
+  /** Every queue a worker processes, so failed jobs of each are visible (spec 041, FR-033). */
   private _allQueues(): [string, Queue][] {
     return [
       [SyncQueue, this._syncQueue],
       [RankingQueue, this._rankingQueue],
+      [Badminton.Belgium.Flanders.Points, this._pointsQueue],
+      [Badminton.Belgium.Flanders.Places, this._placesQueue],
     ];
   }
 
@@ -178,7 +184,9 @@ export class QueueResolver {
       queue: queueName,
       name: job.name,
       state,
-      data: job.data === undefined ? undefined : JSON.stringify(job.data),
+      // Job data can hold names and emails (a sub-event job carries its draws): ids only (FR-037).
+      data: job.data === undefined ? undefined : JSON.stringify(jobDataIds(job.data) ?? {}),
+      requestId: jobRequestId({ id: job.id, queue: { name: queueName } }),
       failedReason: job.failedReason ?? undefined,
       attemptsMade: job.attemptsMade ?? 0,
       attemptsTotal: job.opts?.attempts ?? 1,

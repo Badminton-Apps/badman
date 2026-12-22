@@ -7,7 +7,7 @@ import {
   RankingPoint,
   RankingSystem,
 } from "@badman/backend-database";
-import { Badminton, Simulation } from "@badman/backend-queue";
+import { Badminton, Simulation, jobOptions } from "@badman/backend-queue";
 import { BelgiumFlandersPointsService } from "@badman/belgium-flanders-points";
 import { InjectQueue } from "@nestjs/bull";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
@@ -100,10 +100,14 @@ export class PointsService {
       const jobs = [];
       const chunk = games.slice(i, i + chunkSize);
       for (const game of chunk) {
-        const newJob = await this.pointsQueue.add(Simulation.CalculatePoint, {
-          systemId: system.id,
-          gameId: game.id,
-        });
+        const newJob = await this.pointsQueue.add(
+          Simulation.CalculatePoint,
+          {
+            systemId: system.id,
+            gameId: game.id,
+          },
+          jobOptions(Simulation.CalculatePoint)
+        );
 
         jobs.push(newJob);
       }

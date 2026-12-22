@@ -1,6 +1,6 @@
 import { Op, Sequelize } from "sequelize";
 import { CronJob, EncounterCompetition } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { jobOptions, Sync, SyncQueue } from "@badman/backend-queue";
 import { Logger } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { getQueueToken } from "@nestjs/bull";
@@ -180,12 +180,7 @@ describe("RetryFailedEncounterSyncProcessor", () => {
       expect(syncQueue.add).toHaveBeenCalledWith(
         Sync.EnterScores,
         { encounterId: "enc-1" },
-        expect.objectContaining({
-          jobId: "enter-scores-enc-1",
-          attempts: 3,
-          removeOnComplete: true,
-          removeOnFail: false,
-        })
+        { ...jobOptions(Sync.EnterScores), jobId: "enter-scores-enc-1" }
       );
       expect(syncQueue.add).toHaveBeenCalledWith(
         Sync.EnterScores,

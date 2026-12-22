@@ -1,4 +1,5 @@
 import { RankingPlace, RankingSystem } from "@badman/backend-database";
+import { jobOptions, Simulation } from "@badman/backend-queue";
 import { RankingSystems } from "@badman/utils";
 import { PlaceService } from "./place.service";
 
@@ -47,5 +48,32 @@ describe("PlaceService.createUpdateRanking (BAD-405)", () => {
     });
     expect(count).toHaveBeenCalled();
     expect(system.save).toHaveBeenCalled();
+  });
+
+  it("queues one place calculation per player, run once (spec 041, FR-031)", async () => {
+    jest.spyOn(RankingPlace, "count").mockResolvedValue(0 as never);
+    jest
+      .spyOn(service as unknown as { _getPlayers: () => Promise<unknown[]> }, "_getPlayers")
+      .mockResolvedValue([{ id: "player-1" }]);
+    const job = { finished: jest.fn().mockResolvedValue(undefined), remove: jest.fn() };
+    queue.add.mockResolvedValue(job);
+    const system = {
+      id: "system-2",
+      name: "Simulation",
+      rankingSystem: RankingSystems.BVL,
+      save: jest.fn(),
+    };
+
+    await service.createUpdateRanking({
+      system: system as unknown as RankingSystem,
+      calcDate: "2026-11-02",
+    });
+
+    expect(queue.add).toHaveBeenCalledWith(
+      Simulation.CalculatePlace,
+      expect.objectContaining({ systemId: "system-2", playerId: "player-1" }),
+      jobOptions(Simulation.CalculatePlace)
+    );
+    expect(jobOptions(Simulation.CalculatePlace).attempts).toBe(1);
   });
 });

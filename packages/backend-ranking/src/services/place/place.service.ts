@@ -1,5 +1,5 @@
 import { Player, RankingPlace, RankingSystem } from "@badman/backend-database";
-import { Badminton, Simulation } from "@badman/backend-queue";
+import { Badminton, Simulation, jobOptions } from "@badman/backend-queue";
 import { BelgiumFlandersPlacesService } from "@badman/belgium-flanders-places";
 import { isFederationRankingSystem } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
@@ -77,14 +77,18 @@ export class PlaceService {
       const jobs = [];
       const chunk = players.slice(i, i + chunkSize);
       for (const player of chunk) {
-        const newJob = await this.placesQueue.add(Simulation.CalculatePlace, {
-          systemId: system.id,
-          playerId: player.id,
-          calcDate,
-          start: start.toISOString(),
-          stop: stop.toISOString(),
-          updateRanking: options?.updateRanking ?? false,
-        });
+        const newJob = await this.placesQueue.add(
+          Simulation.CalculatePlace,
+          {
+            systemId: system.id,
+            playerId: player.id,
+            calcDate,
+            start: start.toISOString(),
+            stop: stop.toISOString(),
+            updateRanking: options?.updateRanking ?? false,
+          },
+          jobOptions(Simulation.CalculatePlace)
+        );
 
         jobs.push(newJob);
       }

@@ -1,5 +1,11 @@
 import { Player, RankingSystem } from "@badman/backend-database";
-import { Badminton, Simulation, SimulationPlaceJob, ProcessJob } from "@badman/backend-queue";
+import {
+  Badminton,
+  Simulation,
+  SimulationPlaceJob,
+  ProcessJob,
+  FailedJobReporter,
+} from "@badman/backend-queue";
 import { BelgiumFlandersPlacesService } from "@badman/belgium-flanders-places";
 import { isFederationRankingSystem } from "@badman/utils";
 import { Processor } from "@nestjs/bull";
@@ -9,10 +15,13 @@ import { Job } from "bull";
 @Processor({
   name: Badminton.Belgium.Flanders.Places,
 })
-export class PlacesProcessor {
+/** Also the worker's one reporter of failed jobs on this queue (spec 041, FR-032). */
+export class PlacesProcessor extends FailedJobReporter {
   private readonly logger = new Logger(PlacesProcessor.name);
 
-  constructor(private readonly placesService: BelgiumFlandersPlacesService) {}
+  constructor(private readonly placesService: BelgiumFlandersPlacesService) {
+    super();
+  }
 
   @ProcessJob({
     name: Simulation.CalculatePlace,

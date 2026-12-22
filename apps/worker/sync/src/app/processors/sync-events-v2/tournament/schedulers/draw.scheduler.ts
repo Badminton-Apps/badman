@@ -1,5 +1,5 @@
 import { RankingSystem } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
@@ -38,10 +38,14 @@ export class DrawTournamentScheduler {
       ).id;
     }
 
-    const executor = await this._syncQueue.add(Sync.ProcessSyncTournamentDraw, {
-      transactionId,
-      ...job.data,
-    });
+    const executor = await this._syncQueue.add(
+      Sync.ProcessSyncTournamentDraw,
+      {
+        transactionId,
+        ...job.data,
+      },
+      jobOptions(Sync.ProcessSyncTournamentDraw)
+    );
 
     try {
       this._transactionManager.addJob(transactionId, executor);

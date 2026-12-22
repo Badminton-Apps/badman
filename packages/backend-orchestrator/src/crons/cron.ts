@@ -1,5 +1,11 @@
 import { CronJob, RankingSystem } from "@badman/backend-database";
-import { RankingQueue, Ranking, SyncQueue, UpdateRankingJob } from "@badman/backend-queue";
+import {
+  jobOptions,
+  RankingQueue,
+  Ranking,
+  SyncQueue,
+  UpdateRankingJob,
+} from "@badman/backend-queue";
 import { ConfigType, getRankingPeriods, isFederationRankingSystem } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
@@ -63,23 +69,40 @@ export class CronService implements OnModuleInit {
       throw new Error(`Job ${job.name} is missing queueName or jobName in meta`);
     }
 
-    const queue = this._getQueue(job.meta.queueName);
+    this.logger.log(`Manually triggering job ${job.name}`);
+    await this._addUnlessQueued(job);
+  }
 
-    // if the job is already running, don't queue it again
-    const runningJobs = await queue.getJobs(["active", "waiting"]);
-    const running = runningJobs.find((j) => j?.name === job.meta?.jobName);
-    if (running) {
-      this.logger.verbose(`Job ${job.name} already running, skipping manual trigger`);
+  /**
+   * Queues the cron job's job with its policy from `jobOptions` (spec 041, FR-031), unless one is
+   * already waiting, running or waiting for a retry. Waits for the queue, so a Redis error reaches
+   * the caller (FR-034).
+   */
+  private async _addUnlessQueued(job: CronJob): Promise<void> {
+    const meta = job.meta;
+    if (!meta?.queueName || !meta.jobName) {
+      throw new Error(`Job ${job.name} is missing queueName or jobName in meta`);
+    }
+
+    const queue = this._getQueue(meta.queueName);
+
+    // A job in its retry backoff is delayed: count it, or the next tick queues a second one.
+    const queuedJobs = await queue.getJobs(["active", "waiting", "delayed"]);
+    if (queuedJobs.some((j) => j?.name === meta.jobName)) {
+      this.logger.verbose(`Job ${job.name} already queued or running`);
       return;
     }
 
-    this.logger.log(`Manually triggering job ${job.name}`);
-    await queue.add(job.meta.jobName, job.meta?.arguments, {
-      removeOnFail: 5,
-      removeOnComplete: 5,
-      attempts: 3,
-      backoff: { type: "exponential", delay: 30000 },
-    });
+    await queue.add(meta.jobName, meta.arguments, jobOptions(meta.jobName));
+  }
+
+  /** Cron swallows a failed tick, so log it ourselves with the job it was for. */
+  private _onTickError(job: CronJob) {
+    return (error: unknown) =>
+      this.logger.error(
+        `Cron ${job.name} failed to queue its job`,
+        error instanceof Error ? error.stack : String(error)
+      );
   }
 
   private _getQueue(queueName: string) {
@@ -126,23 +149,9 @@ export class CronService implements OnModuleInit {
           throw new Error(`Meta not found for job ${job.name}`);
         }
 
-        const queue = this._getQueue(job.meta.queueName);
-
-        // if the job is already running, don't queue it again
-        const runningJobs = await queue.getJobs(["active", "waiting"]);
-        const running = runningJobs.find((j) => j?.name === job.meta?.jobName);
-        if (running) {
-          this.logger.verbose(`Job ${job.name} already running`);
-          return;
-        }
-
-        queue.add(job.meta.jobName, job.meta?.arguments, {
-          removeOnFail: 5,
-          removeOnComplete: 5,
-          attempts: 3,
-          backoff: { type: "exponential", delay: 30000 },
-        });
+        await this._addUnlessQueued(job);
       },
+      errorHandler: this._onTickError(job),
       timeZone: "Europe/Brussels",
     });
 
@@ -256,21 +265,9 @@ export class CronService implements OnModuleInit {
           return;
         }
 
-        const queue = this._getQueue(job.meta.queueName);
-
-        // if the job is already running, don't queue it again
-        const runningJobs = await queue.getJobs(["active", "waiting"]);
-        const running = runningJobs.find((j) => j.name === job.meta?.jobName);
-        if (running) {
-          this.logger.verbose(`Job ${job.name} already running`);
-          return;
-        }
-
-        queue.add(job.meta.jobName, job.meta?.arguments, {
-          removeOnFail: 5,
-          removeOnComplete: 5,
-        });
+        await this._addUnlessQueued(job);
       },
+      errorHandler: this._onTickError(job),
       timeZone: "Europe/Brussels",
     });
 
