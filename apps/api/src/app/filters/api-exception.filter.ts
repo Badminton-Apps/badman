@@ -4,6 +4,7 @@ import {
   httpExceptionMessage,
   refusedPolicies,
 } from "@badman/backend-graphql";
+import { RequestContext } from "@badman/backend-logging";
 import {
   ArgumentsHost,
   Catch,
@@ -30,6 +31,12 @@ function getCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/** The request id for an error body, so a report can be found in the logs (BAD-473). */
+function requestIdField(): { requestId?: string } {
+  const requestId = RequestContext.currentRequestId();
+  return requestId ? { requestId } : {};
+}
+
 /**
  * The API's global exception filter, on top of SentryGlobalFilter.
  *
@@ -39,7 +46,7 @@ function getCode(err: unknown): string | undefined {
  *   which logs them and gives them a code. Logging them here too would log
  *   every error twice.
  * - REST errors get the same registry codes as GraphQL, as
- *   `{ statusCode, code, message }` plus `policies` for a refusal
+ *   `{ statusCode, code, message, requestId }` plus `policies` for a refusal
  *   (specs/041-s4-authorization-hygiene, contracts/authorization.md).
  */
 @Catch()
@@ -75,6 +82,7 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
         code: errorCode,
         message: httpExceptionMessage(exception),
         ...(errorCode === ErrorCode.PERMISSION_DENIED && policies?.length ? { policies } : {}),
+        ...requestIdField(),
       };
       return super.catch(new HttpException(body, status), host);
     }
@@ -93,6 +101,7 @@ export class ApiExceptionFilter extends SentryGlobalFilter {
       statusCode,
       code: errorCodeForStatus(statusCode) ?? ErrorCode.INTERNAL_ERROR,
       message: httpError ? httpError.message : "Internal server error",
+      ...requestIdField(),
     };
     const response = host.getArgByIndex(1);
 

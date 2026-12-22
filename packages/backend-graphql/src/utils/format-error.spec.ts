@@ -10,6 +10,7 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { GraphQLError, GraphQLFormattedError } from "graphql";
+import { RequestContext } from "@badman/backend-logging";
 import { ErrorCode } from "./error-codes";
 import { createFormatError, errorCodeForStatus } from "./format-error";
 
@@ -47,8 +48,9 @@ describe("errorCodeForStatus", () => {
 
 describe("formatError", () => {
   const logger = { error: jest.fn() };
-  const format = createFormatError({ hideInternalMessages: false, logger });
-  const hiding = createFormatError({ hideInternalMessages: true, logger });
+  const captureException = jest.fn();
+  const format = createFormatError({ hideInternalMessages: false, logger, captureException });
+  const hiding = createFormatError({ hideInternalMessages: true, logger, captureException });
 
   afterEach(() => jest.clearAllMocks());
 
@@ -178,5 +180,54 @@ describe("formatError", () => {
     const { error, formatted } = resolverError(new NotFoundException("Club not found"));
 
     expect(hiding(formatted, error).message).toBe("Club not found");
+  });
+
+  describe("request id and Sentry (BAD-473)", () => {
+    it("adds the request id to an internal error", () => {
+      const { error, formatted } = resolverError(new Error("relation does not exist"));
+
+      const result = RequestContext.run("req-1", () => format(formatted, error));
+
+      expect(result.extensions?.["requestId"]).toBe("req-1");
+    });
+
+    it("adds the request id when hiding the message", () => {
+      const { error, formatted } = resolverError(new Error("relation does not exist"));
+
+      const result = RequestContext.run("req-2", () => hiding(formatted, error));
+
+      expect(result.extensions).toEqual({ code: ErrorCode.INTERNAL_ERROR, requestId: "req-2" });
+    });
+
+    it("leaves the request id out outside a request", () => {
+      const { error, formatted } = resolverError(new Error("relation does not exist"));
+
+      expect(format(formatted, error).extensions).not.toHaveProperty("requestId");
+    });
+
+    it("sends an unclassified error to Sentry", () => {
+      const thrown = new Error("relation does not exist");
+      const { error, formatted } = resolverError(thrown);
+
+      format(formatted, error);
+
+      expect(captureException).toHaveBeenCalledWith(thrown);
+    });
+
+    it("does not send a classified error to Sentry", () => {
+      const { error, formatted } = resolverError(new NotFoundException("Club not found"));
+
+      format(formatted, error);
+
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it("does not add a request id to a classified error", () => {
+      const { error, formatted } = resolverError(new NotFoundException("Club not found"));
+
+      const result = RequestContext.run("req-3", () => format(formatted, error));
+
+      expect(result.extensions).toEqual({ code: ErrorCode.NOT_FOUND });
+    });
   });
 });

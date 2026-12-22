@@ -1,7 +1,7 @@
 import { RankingSystem } from "@badman/backend-database";
-import { Ranking, RankingQueue, UpdateRankingJob } from "@badman/backend-queue";
+import { Ranking, RankingQueue, UpdateRankingJob, ProcessJob } from "@badman/backend-queue";
 import { CalculationService } from "@badman/backend-ranking";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 
@@ -15,7 +15,7 @@ export class RankingProcessor {
     this._logger.debug("SyncRanking");
   }
 
-  @Process(Ranking.UpdateRanking)
+  @ProcessJob(Ranking.UpdateRanking)
   async startSimulation(job: Job<UpdateRankingJob>): Promise<void> {
     this._logger.log("Start update ranking");
 

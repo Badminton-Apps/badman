@@ -6,8 +6,29 @@ import { utilities as nestWinstonModuleUtilities, WinstonModule } from "nest-win
 import { format, transports } from "winston";
 import { ILoggingConfig } from "./interfaces/logging.config";
 import { ConfigType } from "@badman/utils";
+import { RequestContext } from "./request-context";
 
 const { combine, timestamp, errors, ms, json } = format;
+
+/** Adds the current request or job id to every log line (spec 041, FR-036). */
+export const addRequestIdFormat: ReturnType<typeof format> = format((info) => {
+  const requestId = RequestContext.currentRequestId();
+  if (requestId) {
+    info["requestId"] = requestId;
+  }
+  return info;
+});
+
+/**
+ * The log level: `LOG_LEVEL` when set, otherwise `info` in production and `debug` elsewhere
+ * (spec 041, FR-038).
+ */
+export function resolveLogLevel(nodeEnv: string | undefined, configured?: string): string {
+  if (configured) {
+    return configured;
+  }
+  return nodeEnv === "production" ? "info" : "debug";
+}
 
 @Module({
   imports: [],
@@ -41,6 +62,10 @@ export class LoggingModule {
         WinstonModule.forRootAsync({
           imports: [ConfigModule],
           useFactory: (configService: ConfigService<ConfigType>) => {
+            const level = resolveLogLevel(
+              configService.get("NODE_ENV"),
+              config?.level ?? configService.get("LOG_LEVEL")
+            );
             if (configService.get("NODE_ENV") === "production") {
               const token = configService.get("LOGTAIL_TOKEN");
               if (!token) {
@@ -51,8 +76,9 @@ export class LoggingModule {
                 endpoint: "https://in.logtail.com",
               });
               return {
-                level: "debug",
+                level,
                 format: combine(
+                  addRequestIdFormat(),
                   addAppNameFormat(),
                   addVersionNumberFormat(),
                   errors({ stack: true }),
@@ -72,8 +98,9 @@ export class LoggingModule {
               };
             } else {
               return {
-                level: "silly",
+                level,
                 format: combine(
+                  addRequestIdFormat(),
                   errors({ stack: true }),
                   nestWinstonModuleUtilities.format.nestLike("Badman", {
                     colors: true,
@@ -84,7 +111,7 @@ export class LoggingModule {
                   new transports.Console(),
                   new transports.File({
                     filename: `info-${config?.name}.log`,
-                    level: "silly",
+                    level,
                     format: combine(timestamp(), logFileFormat),
                     options: { flags: "w" },
                   }),

@@ -23,6 +23,9 @@ const prefetchedVisual = { prefetched: true };
 
 jest.mock("@sentry/nestjs", () => ({
   __esModule: true,
+  // @ProcessJob runs every job in its own Sentry scope.
+  withIsolationScope: (callback: (scope: { setTag: jest.Mock }) => unknown) =>
+    callback({ setTag: jest.fn() }),
   withScope: jest.fn((cb: (scope: any) => void) => {
     cb({
       setLevel: jest.fn(),

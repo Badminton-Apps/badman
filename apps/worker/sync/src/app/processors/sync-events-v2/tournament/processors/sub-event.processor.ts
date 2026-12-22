@@ -5,7 +5,7 @@ import {
   SubEventTournament,
   EventEntry,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import {
   VisualService,
   XmlGameTypeID,
@@ -13,7 +13,7 @@ import {
   XmlTournamentEvent,
 } from "@badman/backend-visual";
 import { GameType, SubEventTypeEnum } from "@badman/utils";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -29,7 +29,7 @@ export class SubEventTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentSubEvent)
+  @ProcessJob(Sync.ProcessSyncTournamentSubEvent)
   async ProcessSyncTournamentSubEvent(
     job: Job<{
       // transaction

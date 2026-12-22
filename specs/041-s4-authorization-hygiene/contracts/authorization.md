@@ -65,9 +65,9 @@ All GraphQL errors pass through one `formatError`:
 | `NotFoundException` | `NOT_FOUND` (new registry code) |
 | `BadRequestException`, other 4xx | `BAD_USER_INPUT` (validation messages joined with `; `) |
 | `GraphQLError` with any other code set by the thrower (domain codes, Apollo request errors) | Unchanged |
-| Anything else, including 5xx | `INTERNAL_ERROR`. The original is logged once, by `formatError`. Errors of root resolvers (not `HttpException`s) also go to Sentry through the API's exception filter; field resolver errors are logged only, until BAD-473. Nest's `originalError` and `status` extensions are dropped. The message is replaced by "Something went wrong" once BAD-477 has classified the remaining plain errors (`hideInternalMessages`); until then it stays visible. `extensions.requestId` follows with the request id (BAD-473). |
+| Anything else, including 5xx | `INTERNAL_ERROR`. The original is logged once and sent to Sentry, both by `formatError` (field resolver errors skip the exception filter; Sentry ignores an error the filter already sent). Nest's `originalError` and `status` extensions are dropped. The message is replaced by "Something went wrong" once BAD-477 has classified the remaining plain errors (`hideInternalMessages`); until then it stays visible. `extensions.requestId` carries the request id, also returned in the `x-request-id` response header, so a report can be found in the logs. |
 
-REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. Messages of 5xx `HttpException`s pass through on both sides until BAD-477. `requestId` follows in BAD-473.
+REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message, requestId }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. Messages of 5xx `HttpException`s pass through on both sides until BAD-477.
 
 ## Testing a declaration
 

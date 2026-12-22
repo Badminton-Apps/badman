@@ -9,9 +9,9 @@ import {
   Team,
   Logging,
 } from "@badman/backend-database";
-import { SyncQueue, Sync, TransactionManager } from "@badman/backend-queue";
+import { SyncQueue, Sync, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { MailingService } from "@badman/backend-mailing";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Job } from "bull";
@@ -774,7 +774,7 @@ export class EnterScoresProcessor {
     }
   }
 
-  @Process({
+  @ProcessJob({
     name: Sync.EnterScores,
     concurrency: 1,
   })

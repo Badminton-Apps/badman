@@ -96,6 +96,14 @@ module.exports = [
       ],
     },
   })),
+  // Production code logs through the Nest Logger (the shared winston logger), so log lines carry
+  // the request id and the configured level (BAD-473). Code that runs in a browser page
+  // (puppeteer `evaluate`) disables this per line.
+  {
+    files: ["**/src/**/*.ts"],
+    ignores: ["**/*.spec.ts", "**/_testing/**", "**/__tests__/**"],
+    rules: { "no-console": "error" },
+  },
   ...compat.config({ env: { jest: true, node: true } }).map((config) => ({
     ...config,
     files: ["**/*.spec.ts", "**/*.spec.tsx", "**/*.spec.js", "**/*.spec.jsx"],

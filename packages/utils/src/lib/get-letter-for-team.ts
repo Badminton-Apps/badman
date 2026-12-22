@@ -1,13 +1,16 @@
+import { Logger } from "@nestjs/common";
 import { SubEventTypeEnum } from "./enums";
+
+const logger = new Logger("getLetterForRegion");
 
 export const getLetterForRegion = (type?: SubEventTypeEnum, region?: "vl" | "wl") => {
   if (!type) {
-    console.warn("getLetterForRegion: type is undefined");
+    logger.warn("type is undefined");
     return "";
   }
 
   if (!region) {
-    console.warn("getLetterForRegion: region is undefined");
+    logger.warn("region is undefined");
     return "";
   }
 

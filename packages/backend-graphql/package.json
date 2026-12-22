@@ -5,6 +5,7 @@
     "@badman/backend-authorization": "workspace:*",
     "@badman/utils": "workspace:*",
     "@badman/backend-database": "workspace:*",
+    "@badman/backend-logging": "workspace:*",
     "@badman/backend-notifications": "workspace:*",
     "@badman/backend-assembly": "workspace:*",
     "@badman/backend-cache": "workspace:*",

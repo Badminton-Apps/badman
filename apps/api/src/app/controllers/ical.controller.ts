@@ -1,6 +1,6 @@
 import { Public } from "@badman/backend-authorization";
 import { EncounterCompetition, Location, Team } from "@badman/backend-database";
-import { Controller, Get, Query, Res } from "@nestjs/common";
+import { Controller, Get, Logger, Query, Res } from "@nestjs/common";
 import { FastifyReply } from "fastify";
 import { ICalCalendar } from "ical-generator";
 import moment from "moment";
@@ -10,6 +10,8 @@ import { Op } from "sequelize";
 @Public()
 @Controller("calendar")
 export class CalendarController {
+  private readonly logger = new Logger(CalendarController.name);
+
   @Get("team")
   async generateCalendarLink(
     @Query() query: { teamId: string; linkId: string },
@@ -50,7 +52,7 @@ export class CalendarController {
       ],
     });
 
-    console.log(`found ${encounters.length} encounters`);
+    this.logger.debug(`found ${encounters.length} encounters`);
 
     const events = encounters.map((enc) => ({
       title: `${enc.home.name} vs ${enc.away.name}`,

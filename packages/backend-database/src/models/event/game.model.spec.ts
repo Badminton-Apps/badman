@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { LoggingAction } from "@badman/utils";
+import { Logger } from "@nestjs/common";
 import { Transaction } from "sequelize";
 import { Logging } from "../system/logging.model";
 import { GamePlayerMembership } from "./game-player.model";
@@ -145,7 +146,7 @@ describe("Encounter score (C320 art. 29)", () => {
       update: jest.fn().mockResolvedValue(undefined),
     }) as unknown as EncounterCompetition & { update: jest.Mock };
 
-  beforeEach(() => jest.spyOn(console, "log").mockImplementation(() => undefined));
+  beforeEach(() => jest.spyOn(Logger.prototype, "debug").mockImplementation(() => undefined));
   afterEach(() => jest.restoreAllMocks());
 
   it("counts wins, forfeits, absent players and disqualifications for the right team", async () => {

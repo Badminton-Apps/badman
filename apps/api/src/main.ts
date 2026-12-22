@@ -12,6 +12,7 @@ import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app";
 import { corsOriginCheck } from "./cors";
+import { registerRequestContext } from "./request-context";
 
 import fmp from "@fastify/multipart";
 import { RedisIoAdapter } from "@badman/backend-websockets";
@@ -49,6 +50,9 @@ async function bootstrap() {
       process.exit(1);
     }
   }
+
+  registerRequestContext(app.getHttpAdapter().getInstance());
+  Logger.debug("Request ids enabled");
 
   app.setGlobalPrefix("api");
   Logger.debug("Set global prefix");

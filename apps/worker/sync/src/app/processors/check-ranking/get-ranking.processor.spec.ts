@@ -26,6 +26,7 @@ jest.mock("@badman/backend-pupeteer", () => ({
 jest.mock("@badman/backend-queue", () => ({
   SyncQueue: "sync",
   Sync: { CheckRanking: "check-ranking" },
+  ProcessJob: () => () => {},
 }));
 
 jest.mock("@nestjs/bull", () => ({

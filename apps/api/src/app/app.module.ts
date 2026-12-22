@@ -1,8 +1,9 @@
 import { Logger, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { APP_FILTER } from "@nestjs/core";
+import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { SentryModule } from "@sentry/nestjs/setup";
 import { ApiExceptionFilter } from "./filters/api-exception.filter";
+import { SentryUserInterceptor } from "./interceptors/sentry-user.interceptor";
 import { AppController } from "./controllers";
 import { CpController } from "./controllers/cp.controller";
 import { ExportController } from "./controllers/export.controller";
@@ -111,6 +112,7 @@ const envFilePath = join(projectRoot, envFileName);
     EnrollmentService,
     AvgLevelService,
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
+    { provide: APP_INTERCEPTOR, useClass: SentryUserInterceptor },
   ],
 })
 export class AppModule {

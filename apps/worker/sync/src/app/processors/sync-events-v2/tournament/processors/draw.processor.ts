@@ -4,10 +4,10 @@ import {
   RankingSystem,
   SubEventTournament,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { VisualService, XmlDrawTypeID } from "@badman/backend-visual";
 import { DrawType } from "@badman/utils";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -23,7 +23,7 @@ export class DrawTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentDraw)
+  @ProcessJob(Sync.ProcessSyncTournamentDraw)
   async ProcessSyncTournamentDraw(
     job: Job<{
       // transaction

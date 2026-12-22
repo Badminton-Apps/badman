@@ -6,11 +6,11 @@ import {
   RankingSystem,
   SubEventTournament,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { PointsService } from "@badman/backend-ranking";
 import { VisualService, XmlMatch, XmlPlayer, XmlScoreStatus } from "@badman/backend-visual";
 import { GameLinkType, GameStatus, getRankingProtected } from "@badman/utils";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 import { fromZonedTime } from "date-fns-tz";
@@ -29,7 +29,7 @@ export class GameTournamentProcessor {
     private readonly _pointService: PointsService
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentGame)
+  @ProcessJob(Sync.ProcessSyncTournamentGame)
   async ProcessSyncTournamentGame(
     job: Job<{
       // transaction

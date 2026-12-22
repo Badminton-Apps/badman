@@ -7,6 +7,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import { RequestContext } from "@badman/backend-logging";
 import { captureException } from "@sentry/nestjs";
 import { ApiExceptionFilter } from "./api-exception.filter";
 
@@ -129,5 +130,38 @@ describe("ApiExceptionFilter", () => {
     expect(() => filter.catch(exception, host)).toThrow(exception);
     expect(captureException).toHaveBeenCalledWith(exception, expect.anything());
     expect(Logger.prototype.error).not.toHaveBeenCalled();
+  });
+
+  describe("request id (BAD-473)", () => {
+    it("adds the request id to a classified error", () => {
+      const { filter, host, response, applicationRef } = setup();
+
+      RequestContext.run("req-1", () =>
+        filter.catch(new NotFoundException("Team not found"), host)
+      );
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        { statusCode: 404, code: "NOT_FOUND", message: "Team not found", requestId: "req-1" },
+        404
+      );
+    });
+
+    it("adds the request id to an internal error", () => {
+      const { filter, host, response, applicationRef } = setup();
+
+      RequestContext.run("req-2", () => filter.catch(new Error("relation does not exist"), host));
+
+      expect(applicationRef.reply).toHaveBeenCalledWith(
+        response,
+        {
+          statusCode: 500,
+          code: "INTERNAL_ERROR",
+          message: "Internal server error",
+          requestId: "req-2",
+        },
+        500
+      );
+    });
   });
 });

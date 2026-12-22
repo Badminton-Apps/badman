@@ -28,7 +28,6 @@ describe("SequelizeConfigProvider", () => {
     jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, "debug").mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
-    jest.spyOn(console, "log").mockImplementation(() => undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -85,7 +84,6 @@ describe("SequelizeConfigProvider", () => {
     const logged = JSON.stringify([
       ...(Logger.prototype.log as jest.Mock).mock.calls,
       ...(Logger.prototype.debug as jest.Mock).mock.calls,
-      ...(console.log as jest.Mock).mock.calls,
     ]);
     expect(logged).not.toContain("s3cret-password");
   });

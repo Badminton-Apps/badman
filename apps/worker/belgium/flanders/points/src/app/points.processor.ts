@@ -1,7 +1,7 @@
 import { Game, Player, RankingSystem } from "@badman/backend-database";
-import { Badminton, Simulation, SimulationPointsJob } from "@badman/backend-queue";
+import { Badminton, Simulation, SimulationPointsJob, ProcessJob } from "@badman/backend-queue";
 import { BelgiumFlandersPointsService } from "@badman/belgium-flanders-points";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 
@@ -13,7 +13,7 @@ export class PointProcessor {
 
   constructor(private readonly pointService: BelgiumFlandersPointsService) {}
 
-  @Process({
+  @ProcessJob({
     name: Simulation.CalculatePoint,
   })
   async calulatePlace(job: Job<SimulationPointsJob>) {

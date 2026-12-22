@@ -1,6 +1,6 @@
 import { DrawCompetition, SubEventCompetition } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -15,7 +15,7 @@ export class ScheduleRecalculateStandingCompetitionSubEvent {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ScheduleRecalculateStandingCompetitionSubEvent)
+  @ProcessJob(Sync.ScheduleRecalculateStandingCompetitionSubEvent)
   async ScheduleRecalculateStandingCompetitionSubEvent(
     job: Job<{
       eventId: string;

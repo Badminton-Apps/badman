@@ -24,6 +24,17 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sentry-scrub": {
+      "types": "./dist/sentry-scrub.d.ts",
+      "default": "./dist/sentry-scrub.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "sentry-scrub": [
+        "./dist/sentry-scrub.d.ts"
+      ]
     }
   }
 }

@@ -13,8 +13,9 @@ import {
   requestEnterScores,
   Sync,
   SyncQueue,
+  ProcessJob,
 } from "@badman/backend-queue";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 import { Op, Sequelize } from "sequelize";
@@ -111,7 +112,7 @@ export class RetryFailedEncounterSyncProcessor {
     }
   }
 
-  @Process({ name: Sync.RetryFailedEncounterSync, concurrency: 1 })
+  @ProcessJob({ name: Sync.RetryFailedEncounterSync, concurrency: 1 })
   async retryFailedEncounters(job: Job) {
     this.logger.log("Starting retry of failed encounter score syncs");
 

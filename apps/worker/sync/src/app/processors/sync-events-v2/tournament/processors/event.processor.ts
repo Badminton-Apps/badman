@@ -1,7 +1,7 @@
 import { EventTournament, SubEventTournament } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 import { addDays, differenceInDays } from "date-fns";
@@ -20,7 +20,7 @@ export class EventTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentEvent)
+  @ProcessJob(Sync.ProcessSyncTournamentEvent)
   async ProcessSyncTournamentEvent(
     job: Job<{
       // transcation

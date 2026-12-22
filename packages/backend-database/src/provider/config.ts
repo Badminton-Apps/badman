@@ -29,7 +29,7 @@ export class SequelizeConfigProvider implements SequelizeOptionsFactory {
         slowLogger.warn(`slow query (${timingMs}ms): ${sql.slice(0, 500)}`);
       }
     };
-    const logging = dbLogging ? console.log : slowQueryLog;
+    const logging = dbLogging ? (sql: string) => slowLogger.debug(sql) : slowQueryLog;
 
     const dialect = this.configService.get("DB_DIALECT");
 
