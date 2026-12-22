@@ -82,7 +82,7 @@ Two refusals happen before any resolver or handler runs, so no marker or policy 
 | GraphQL query nested deeper than `GRAPHQL_MAX_DEPTH`, or costing more than `GRAPHQL_MAX_COST` | 400 | `QUERY_TOO_COMPLEX`, `extensions { limit: "depth" \| "cost", max, actual }` (`actual` is missing when the query is too large to measure) |
 | More requests from one caller than `RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW_MS`, GraphQL and REST together, with `RATE_LIMIT_MODE=enforce` | 429 | On `/graphql` a GraphQL response `{ errors: [{ message, extensions: { code: "RATE_LIMITED", retryAfter } }] }` as `application/graphql-response+json`, so Apollo Client reads it; on REST the usual body `{ statusCode, code: "RATE_LIMITED", message, retryAfter, requestId }`. Both with a `Retry-After` header in seconds, which browsers may read. In the default `log` mode nothing is refused; the API only logs a warning. |
 
-`__typename` is free. `__schema` and `__type` count for cost like any field and have their own depth limit of 15 instead of `GRAPHQL_MAX_DEPTH`; the introspection query type generation sends is 15 deep and costs about 16,400. The cost model, the caller key and the exempt routes are in contracts/graphql-changes.md.
+`__typename` is free. `__schema` and `__type` count for cost like any field and have their own depth limit of 20 instead of `GRAPHQL_MAX_DEPTH`; the introspection query type generation sends is 15 deep and costs about 16,400. The cost model, the caller key and the exempt routes are in contracts/graphql-changes.md.
 
 ## Testing a declaration
 

@@ -38,10 +38,12 @@ export const DEFAULT_QUERY_MAX_COST = 400_000;
 export const DEFAULT_LIST_SIZE = 10;
 
 /**
- * Depth limit for `__schema` and `__type`. The standard introspection query, which
- * type generation sends, is 13 levels deep; deeper nesting only multiplies the answer.
+ * Depth limit for `__schema` and `__type`. The introspection query type generation
+ * sends is 15 levels deep; the limit leaves room for a graphql version that nests
+ * `ofType` deeper. Deeper nesting only multiplies the answer, which the cost limit
+ * stops.
  */
-export const INTROSPECTION_MAX_DEPTH = 15;
+export const INTROSPECTION_MAX_DEPTH = 20;
 
 export interface QueryLimits {
   maxDepth: number;
