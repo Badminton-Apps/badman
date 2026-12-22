@@ -2,6 +2,34 @@ import { Rule, Team } from "@badman/backend-database";
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { ValidationRule } from "./_rule.base";
 
+/**
+ * The settings of a rule, stored in `system.Rules.meta`. `activated` on the row switches a rule
+ * on or off for everyone; these lists switch it for one user, team or club. A switch-off for a
+ * user, team or club wins over everything else (BAD-452).
+ *
+ * `blocking`: the rule's errors block saving instead of only being reported (BAD-452). Off by
+ * default. `notBlockingForClubs`: clubs for which a blocking rule only reports its errors, so
+ * Badminton Vlaanderen can lift a block for one club while its data is being corrected.
+ */
+export type RuleMeta = {
+  activatedForUsers: string[];
+  activatedForTeams: string[];
+  activatedForClubs: string[];
+
+  deactivatedForUsers: string[];
+  deactivatedForTeams: string[];
+  deactivatedForClubs: string[];
+
+  blocking?: boolean;
+  notBlockingForClubs?: string[];
+};
+
+export type ValidationRunFor = {
+  playerId?: string;
+  teamId?: string;
+  clubId?: string;
+};
+
 type ruleType<T, V> = new () => ValidationRule<
   T,
   Partial<{
@@ -82,6 +110,9 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
           deactivatedForUsers: [],
           deactivatedForTeams: [],
           deactivatedForClubs: [],
+
+          blocking: false,
+          notBlockingForClubs: [],
           ...(args?.meta ?? {}),
         },
       },
@@ -184,19 +215,75 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
     return configuredRules;
   }
 
+  /**
+   * Whether any rule of this group blocks for the user, team or club, without fetching data or
+   * validating. Lets a save skip the validation when nothing can block it.
+   */
+  async anyRuleBlocks(runFor?: ValidationRunFor): Promise<boolean> {
+    const configuredRules = await this.getCachedRules();
+    const resolved = await this.withClub(runFor);
+    return this.rulesFor(configuredRules, resolved).some(
+      (r) => this.rules.has(`${this.group}_${r.name}`) && this.blocksFor(r, resolved)
+    );
+  }
+
+  /** Fills in the club of the team when only the team is given. */
+  private async withClub(runFor?: ValidationRunFor): Promise<ValidationRunFor | undefined> {
+    if (!runFor?.teamId || runFor.clubId) return runFor;
+    const team = await Team.findByPk(runFor.teamId, { attributes: ["clubId"] });
+    return { ...runFor, clubId: team?.clubId };
+  }
+
+  /**
+   * The rules that run for this user, team or club: the active ones and the ones switched on
+   * for them, minus the ones switched off for them (BAD-452: the switch-off used to apply to
+   * inactive rules only, so an active rule could not be switched off for one club).
+   */
+  private rulesFor(configuredRules: Rule[], runFor?: ValidationRunFor): Rule[] {
+    return configuredRules.filter((r) => {
+      const meta = ruleMeta(r);
+      const switchedOn =
+        (runFor?.playerId && meta.activatedForUsers.includes(runFor.playerId)) ||
+        (runFor?.teamId && meta.activatedForTeams.includes(runFor.teamId)) ||
+        (runFor?.clubId && meta.activatedForClubs.includes(runFor.clubId));
+      const switchedOff =
+        (runFor?.playerId && meta.deactivatedForUsers.includes(runFor.playerId)) ||
+        (runFor?.teamId && meta.deactivatedForTeams.includes(runFor.teamId)) ||
+        (runFor?.clubId && meta.deactivatedForClubs.includes(runFor.clubId));
+
+      return (r.activated || !!switchedOn) && !switchedOff;
+    });
+  }
+
+  /** The rules this service registered, for the admin screen (BAD-452). */
+  registeredRules(): { name: string; description: string; canBlock: boolean }[] {
+    return [...this.rules.values()].map((rule) => ({
+      name: rule.name,
+      description: (rule as unknown as typeof ValidationRule).description,
+      canBlock: (rule as unknown as typeof ValidationRule).canBlock !== false,
+    }));
+  }
+
+  private blocksFor(rule: Rule, runFor?: ValidationRunFor): boolean {
+    const meta = ruleMeta(rule);
+    if (meta.blocking !== true) return false;
+    const ruleClass = this.rules.get(`${this.group}_${rule.name}`) as
+      | (typeof ValidationRule & { canBlock?: boolean })
+      | undefined;
+    if (ruleClass?.canBlock === false) return false;
+    return !(runFor?.clubId && meta.notBlockingForClubs?.includes(runFor.clubId));
+  }
+
   async validate(
     args: unknown,
-    runFor?: {
-      playerId?: string;
-      teamId?: string;
-      clubId?: string;
-    }
+    runFor?: ValidationRunFor
   ): Promise<
     Partial<{
       valid: boolean;
       errors?: V[];
       warnings?: V[];
       validators?: string[];
+      blocked?: boolean;
     }> &
       Partial<T>
   > {
@@ -211,62 +298,23 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
 
     const configuredRules = await this.getCachedRules();
 
-    // if we provide a team but no club we can fetch it
-    if (runFor?.teamId && !runFor.clubId) {
-      const team = await Team.findByPk(runFor.teamId, {
-        attributes: ["clubId"],
-      });
-      runFor.clubId = team?.clubId;
-    }
+    runFor = await this.withClub(runFor);
 
-    const activatedRules = configuredRules.filter((r) => r.activated);
-
-    for (const r of configuredRules
-      .filter((r) => !r.activated)
-      .filter((r) => {
-        const meta = r.meta as {
-          activatedForUsers: string[];
-          activatedForTeams: string[];
-          activatedForClubs: string[];
-
-          deactivatedForUsers: string[];
-          deactivatedForTeams: string[];
-          deactivatedForClubs: string[];
-        };
-
-        const containsId =
-          ((runFor?.playerId && meta.activatedForUsers.includes(runFor.playerId)) ||
-            (runFor?.teamId && meta.activatedForTeams.includes(runFor.teamId)) ||
-            (runFor?.clubId && meta.activatedForClubs.includes(runFor.clubId))) ??
-          false;
-
-        const doesntContainsId =
-          ((runFor?.playerId && meta.deactivatedForUsers.includes(runFor.playerId)) ||
-            (runFor?.teamId && meta.deactivatedForTeams.includes(runFor.teamId)) ||
-            (runFor?.clubId && meta.deactivatedForClubs.includes(runFor.clubId))) ??
-          false;
-
-        return containsId && !doesntContainsId;
-      })) {
-      this.logger.debug(`Activating rule ${r.name}`);
-
-      activatedRules.push(r);
-    }
+    const activatedRules = this.rulesFor(configuredRules, runFor);
 
     this.logger.debug(`Found ${activatedRules.length} rules for group ${this.group}`);
 
     // fetch all rules for the group
-    const validators = activatedRules
-      .filter((r) => this.rules.has(`${this.group}_${r.name}`))
-      .map((r) => {
-        const rule = this.rules.get(`${this.group}_${r.name}`);
+    const runnable = activatedRules.filter((r) => this.rules.has(`${this.group}_${r.name}`));
+    const validators = runnable.map((r) => {
+      const rule = this.rules.get(`${this.group}_${r.name}`);
 
-        if (!rule) {
-          throw new Error(`Rule ${r.name} not found`);
-        }
+      if (!rule) {
+        throw new Error(`Rule ${r.name} not found`);
+      }
 
-        return new rule();
-      });
+      return new rule();
+    });
 
     // fetch data using cache
     const data = await this.getCachedData(args);
@@ -274,10 +322,14 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
     // get all errors and warnings from the validators in parallel
     const results = await Promise.all(validators.map((v) => v.validate(data)));
 
-    const errors = results
-      ?.map((r) => r.errors)
-      ?.flat(1)
-      ?.filter((e) => !!e) as V[];
+    // The errors of a rule that blocks for this club carry `blocking: true`; the others are
+    // left as the rule returned them. Warnings never block.
+    const errors = results.flatMap((r, i) => {
+      const ruleErrors = (r.errors ?? []).filter((e) => !!e);
+      return this.blocksFor(runnable[i], runFor)
+        ? ruleErrors.map((e) => ({ ...e, blocking: true }) as V)
+        : ruleErrors;
+    }) as V[];
     const warnings = results
       ?.map((r) => r.warnings)
       ?.flat(1)
@@ -285,6 +337,7 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
 
     const result = {
       valid: errors.length === 0,
+      blocked: errors.some((e) => (e as { blocking?: boolean }).blocking === true),
       errors: errors,
       warnings: warnings,
       validators: validators?.map((v) => v.constructor.name),
@@ -301,3 +354,16 @@ export abstract class ValidationService<T, V> implements OnApplicationBootstrap 
     return result;
   }
 }
+
+const ruleMeta = (rule: Rule): RuleMeta => {
+  const meta = (rule.meta ?? {}) as Partial<RuleMeta>;
+  return {
+    ...meta,
+    activatedForUsers: meta.activatedForUsers ?? [],
+    activatedForTeams: meta.activatedForTeams ?? [],
+    activatedForClubs: meta.activatedForClubs ?? [],
+    deactivatedForUsers: meta.deactivatedForUsers ?? [],
+    deactivatedForTeams: meta.deactivatedForTeams ?? [],
+    deactivatedForClubs: meta.deactivatedForClubs ?? [],
+  };
+};

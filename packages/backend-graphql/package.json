@@ -13,6 +13,7 @@
     "@badman/backend-ranking": "workspace:*",
     "@badman/backend-change-encounter": "workspace:*",
     "@badman/backend-encounter-games": "workspace:*",
+    "@badman/backend-validation": "workspace:*",
     "@badman/backend-orchestrator": "workspace:*",
     "tslib": "^2.8.1",
     "@nestjs/graphql": "^13.0.0",
