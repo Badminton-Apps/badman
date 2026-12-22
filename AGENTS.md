@@ -106,7 +106,7 @@ Each package is a compiled workspace library: `tsc` emits to `<pkg>/dist`, consu
 
 - `@badman/backend-database` — All Sequelize models + `DatabaseModule`, and `findLatestRankingPlaces` (`src/queries/`): the one lookup for "a player's ranking place on or before date X for ranking system Y". Use it instead of a `RankingPlace` include or raw query.
 - `@badman/backend-graphql` — All resolvers + `GrapqhlModule` + scalars + query utilities
-- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` / `@Authenticated` markers and policy helpers, `@Login()` decorator, `Auth0UserinfoService`, `@User()` decorator, `@AllowAnonymous()`, test helper `authorizationOutcome`
+- `@badman/backend-authorization` — JWT/Auth0 guard (`PermGuard`), `PolicyGuard` with the `@Authorize` / `@Public` / `@LoggedIn` / `@Authenticated` markers and policy helpers, `@Login()` decorator, `Auth0UserinfoService`, `@User()` decorator, `@AllowAnonymous()`, test helpers `authorizationOutcome` and `expectRequiresAny`
 - `@badman/backend-queue` — Bull queue setup, queue name constants
 - `@badman/backend-translate` — `nestjs-i18n` module, i18n JSON files (assets ship inside the package's `dist`)
 - `@badman/backend-enrollment` — Enrollment validation rule engine
@@ -270,7 +270,7 @@ Pattern:
 
 1. **Module setup** — use `Test.createTestingModule` with the resolver as a provider and mock `Sequelize` (fake `transaction()` returning `{ commit, rollback }` stubs).
 2. **Model mocks** — use `jest.spyOn(Model, 'staticMethod')` (e.g. `findOne`, `findAll`) to mock Sequelize model statics. Do NOT import the real database.
-3. **Auth** — test the declared marker with `authorizationOutcome(Resolver, "method", { user })` and `testPlayer([...permissions])` from `@badman/backend-authorization` (`{ http: true }` for REST handlers); reference: [`faq.resolver.spec.ts`](packages/backend-graphql/src/resolvers/faq/faq.resolver.spec.ts). A decision made inside with `holds()` is tested on the resolver with `testPlayer([...])` as the user.
+3. **Auth** — test the declared marker with `expectRequiresAny(Resolver, "method", [...permissions])`, or `authorizationOutcome(Resolver, "method", { user })` and `testPlayer([...permissions])` for other cases, from `@badman/backend-authorization` (`{ http: true }` for REST handlers); reference: [`faq.resolver.spec.ts`](packages/backend-graphql/src/resolvers/faq/faq.resolver.spec.ts). A decision made inside with `holds()` is tested on the resolver with `testPlayer([...])` as the user.
 4. **Cleanup** — `afterEach(() => jest.restoreAllMocks())` for isolation.
 5. **Cases to cover for a standard CRUD resolver:**
    - Query returns data
@@ -316,7 +316,7 @@ Long-form internal docs live under [`docs/`](docs/). Skim the relevant ones befo
 
 - [`docs/tech-debt.md`](docs/tech-debt.md) — registry of knowing compromises. Read before introducing one; update in the same commit. Versioned at the top.
 - [`docs/enrollment-old-vs-new.md`](docs/enrollment-old-vs-new.md) — side-by-side comparison of the legacy Angular enrollment wizard vs the new Next.js implementation, with backend cross-references (`createEnrollment`, `createTeam`, `createTeams`, ranking-snapshot logic, validation rules). Read before touching enrollment, team-create, or the new frontend's submit flow.
-- [`docs/admin-permissions.md`](docs/admin-permissions.md) — permission catalog and `${entityId}_edit:*` conventions used by `user.hasAnyPermission(...)` in resolvers.
+- [`docs/admin-permissions.md`](docs/admin-permissions.md) — permission catalog (the `Permission` constants) and the `${entityId}_edit:*` conventions behind the policies and `holds()`.
 - [`docs/ranking-sync.md`](docs/ranking-sync.md), [`docs/ranking-sync-improvements.md`](docs/ranking-sync-improvements.md), [`docs/ranking-sync-recovery.md`](docs/ranking-sync-recovery.md) — federation-sync architecture and operational playbooks for the worker-sync app.
 - [`docs/sync-process.md`](docs/sync-process.md) — overall sync pipeline.
 - [`docs/settings-api-guide.md`](docs/settings-api-guide.md), [`docs/enrollment-settings-frontend.md`](docs/enrollment-settings-frontend.md) — enrollment-settings API + FE guidance.

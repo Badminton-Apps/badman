@@ -1,4 +1,4 @@
-import { expectRequiresAny } from "@badman/backend-authorization";
+import { authorizationOutcome, expectRequiresAny, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";

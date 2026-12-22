@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
@@ -37,6 +38,8 @@ export const POLICY_CACHE_KEY = "badmanPolicyCache";
  */
 @Injectable()
 export class PolicyGuard implements CanActivate {
+  private readonly logger = new Logger(PolicyGuard.name);
+
   constructor(private readonly reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -47,6 +50,10 @@ export class PolicyGuard implements CanActivate {
 
     if (!meta) {
       if (needsMarker(context)) {
+        // A missing marker is a bug, not a caller error: name the handler so it can be fixed.
+        this.logger.error(
+          `${context.getClass().name}.${context.getHandler().name} declares no authorization marker; refused`
+        );
         throw new ForbiddenException("This operation declares no authorization");
       }
       return true;

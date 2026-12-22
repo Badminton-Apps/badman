@@ -14,6 +14,8 @@ Every GraphQL mutation and every REST route carries one of these, on the method 
 | `@LoggedIn()` | Any caller linked to a player. Use when the operation touches only the caller's own rows (own notifications, own push subscription), or returns data any member may see but anonymous callers may not (the team assembly PDF). |
 | `@Authorize(...policies)` | Passes when at least one policy passes. |
 
+**`@LoggedIn()` with the permission decided inside (`holds()`):** when who may call depends on data the operation loads itself (the side of an encounter, the edit window, the game leader), or when a documented error contract must come before the permission error (`CLUB_NOT_FOUND` before `PERMISSION_DENIED`), the operation is `@LoggedIn()` and checks the permission inside with `holds(user, ...grants)`, which takes the same catalog constants as the policies (`Permission.X`, `forClub(clubId, p)`, `forLink(linkId, p)`). The operations that do this are listed in tasks.md (T045). Prefer `@Authorize` when the scope can be read from the arguments.
+
 A query without a marker stays public, as today. A query that returns non-public data gets `@Authorize` or `@LoggedIn`. A public query can still hide data: protected player fields (FR-009) and line-ups of encounters not yet played (FR-040) are filtered when read, not by markers.
 
 ## Policies
@@ -40,7 +42,7 @@ async updateClub(@User() user: Player, @Args("data") data: ClubUpdateInput) { â€
 - **Scope comes from the target:** `scopeOf` derives the scope from the entity the operation changes: its id, or a lookup of that entity (a team's club, an encounter's competition). It never trusts a scope field the client sends next to it, such as a `clubId` in an update input; a different scope is a separate operation with its own policy (slice 3). Where an update input keeps such a field because the frontend sends it back with every save, the resolver checks it only when the value changes and applies the stricter policy then (for example a team's `clubId` only for `edit-any:club`; contracts/graphql-changes.md). Policies see the raw GraphQL args, before pipes run.
 - **Scope loaders:** `scopeOf(args, ctx)` may return an id or a promise. Loaders that read an entity put it in `ctx.loaded`, a cache per operation field: each root field of a GraphQL document gets its own, so a second mutation is never checked against an entity the first one loaded. Use cached entities for checks only, not for writes inside the resolver's transaction.
 - **Uploads:** guards run before interceptors, so on multipart routes the body is still empty when policies run. Scope those routes by params or query.
-- **Constants only (from slice 6, BAD-474):** `Permission` constants come from `@badman/backend-authorization`. Until then the helpers take the claim name as a string.
+- **Constants only (from slice 6, BAD-474):** policy helpers and `holds()` only take `Permission` constants from `@badman/backend-authorization` (defined in `@badman/utils`); a string or a claim of the wrong type throws when the policy is built.
 - **Location:** named policies live next to the domain they protect, for example `packages/backend-graphql/src/resolvers/event/competition/policies/`. They must be pure functions of user, args and loaded entities, with unit tests.
 
 ## Outcomes
@@ -80,7 +82,7 @@ await expect(authorizationOutcome(FaqResolver, "createFaq", { user: testPlayer([
 await expect(authorizationOutcome(ExportController, "getTeams", { http: true, user: testPlayer(["export-teams:competition"]) })).resolves.toBe("allowed");
 ```
 
-`authorizationOutcome` runs the real `PolicyGuard` on the handler's marker and throws when the handler has none.
+`authorizationOutcome` runs the real `PolicyGuard` on the handler's marker and throws when the handler has none. `expectRequiresAny(Target, method, permissions, { refused })` checks the usual table in one call: anonymous is `UNAUTHENTICATED`, a player without permissions (or with only `refused`) is `PERMISSION_DENIED`, and each listed permission is let in.
 
 ## Tests every change must keep green
 

@@ -259,7 +259,7 @@ npm run seed:admin
 
 1. `PermGuard` (global `APP_GUARD`) validates the Bearer JWT via Auth0 JWKS, with the signing key named by the token's `kid`, puts the payload on `request.authPayload` and loads the `Player` row into `request.user`. A login without a player leaves `request.user` empty. Does **not** block requests without a token — access control is left to the operation's marker (`PolicyGuard`) or the resolver.
 2. The `@User()` decorator returns `request.user`, or an `AnonymousUser` that fails every permission check in every environment (BAD-471).
-3. Resolver calls `await user.hasAnyPermission([...])` — a simple `Array.includes` over a flat string array.
+3. `PolicyGuard` checks the operation's marker (`@Authorize(...)` policies, or `@LoggedIn()` with `holds()` inside, BAD-474). Policies and `holds()` call `user.hasAnyPermission([...])`, a simple `Array.includes` over a flat string array, with strings built from the `Permission` constants. Resolvers no longer call it themselves.
 4. That array is built by `getPermissions()` on the Player model:
    - Direct claims → their `.name` verbatim (e.g. `"edit:claims"`)
    - Role claims → prefixed with the role's `linkId` (e.g. `"<club-uuid>_edit:club"`)
@@ -277,11 +277,9 @@ Permission string conventions:
 
 #### 🔴 Critical
 
-**No permission name constants.**
-Claim strings are hardcoded across ~30 resolver files (`"edit:claims"`, `"edit:ranking"`, `"change:enrollment"`, …). A typo silently grants no access with no error. A single `permissions.ts` constants file would catch this at compile time.
+**~~No permission name constants.~~** Fixed in BAD-474: every claim is a `Permission` constant, policies and `holds()` only accept those, and a test compares them with the database.
 
-**`canExecute` utility exists but is never used.**
-`libs/backend/graphql/src/utils/can-exexcute.ts` defines a structured permission-check helper. Zero imports. Every resolver re-implements the same inline `if (!(await user.hasAnyPermission([...]))) throw new UnauthorizedException(...)` pattern. Either adopt it everywhere or delete it.
+**~~`canExecute` utility exists but is never used.~~** Fixed in BAD-474: deleted; checks are declared with `@Authorize` or made with `holds()`.
 
 **~~Dev mode grants all permissions automatically.~~** Fixed in BAD-471: the anonymous user fails every check in every environment.
 
@@ -292,7 +290,7 @@ Claim strings are hardcoded across ~30 resolver files (`"edit:claims"`, `"edit:r
 
 **~~`Role.locked` is not enforced.~~** Fixed in BAD-471: a locked role (a predefined system role) is only changed or deleted by `edit:claims` holders; club admins may add and remove members, but not the last one.
 
-**Inconsistent fallback patterns.**
+**Inconsistent fallback patterns.** (BAD-474 kept each operation's grants as they were; the rule is still open.)
 Some resolvers check `[scoped, edit-any:X]` (correct), others check only the scoped form (incomplete). `claim.resolver.ts` has no `edit-any` fallback at all. No documented rule for when a global override should exist.
 
 **Frontend wildcard matching, backend has none.**
@@ -311,8 +309,7 @@ Claim grants and role assignments have no history beyond `createdAt`/`updatedAt`
 **Backwards-compat seeder code should be a migration.**
 `database/seeders/utils/permissions.ts` — `ensureRole()` checks at runtime whether the old `clubId` column exists. This belongs in a one-time migration, not in code that runs on every seed.
 
-**Mixed null-check patterns before permission calls.**
-Some resolvers: `if (!user || !(await user.hasAnyPermission(...)))`. Others assume `user` is always defined. No consistent guard contract.
+**~~Mixed null-check patterns before permission calls.~~** Fixed in BAD-474: the marker decides who may call, and `holds()` refuses a missing or anonymous user.
 
 ---
 

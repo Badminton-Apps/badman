@@ -1,4 +1,9 @@
-import { ExecutionContext, ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import {
+  ExecutionContext,
+  ForbiddenException,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { Authenticated, Authorize, LoggedIn, Public } from "../decorators/authorize.decorator";
 import { Permission } from "../permissions";
@@ -107,6 +112,17 @@ describe("PolicyGuard", () => {
     await expect(
       guard.canActivate(httpContext(Resolver.prototype.unmarked, Resolver, {}))
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("logs the class and handler of an unmarked operation before refusing it", async () => {
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    await expect(
+      guard.canActivate(httpContext(Resolver.prototype.unmarked, Resolver, {}))
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(error).toHaveBeenCalledWith(
+      "Resolver.unmarked declares no authorization marker; refused"
+    );
+    error.mockRestore();
   });
 
   it("lets anyone call a public operation", async () => {

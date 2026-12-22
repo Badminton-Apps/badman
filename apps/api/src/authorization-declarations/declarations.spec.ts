@@ -29,12 +29,20 @@ describe("authorization declarations", () => {
   });
 
   /**
-   * Resolvers and controllers declare permissions with policies or check them
-   * with `holds()`, both of which only take catalog constants (BAD-474).
+   * Resolvers, controllers, services and policies declare permissions with
+   * policies or check them with `holds()`, both of which only take catalog
+   * constants (BAD-474). Only the authorization package calls
+   * `hasAnyPermission` itself, plus the player field visibility in the database
+   * package, which cannot depend on it and builds its strings from the
+   * constants with `globalPermission`.
    */
-  it("no resolver or controller checks a permission string itself", () => {
+  it("no code outside the authorization package checks a permission string itself", () => {
+    const allowed = [
+      /^packages\/backend-authorization\/src\//,
+      /^packages\/backend-database\/src\/player-field-visibility\.ts$/,
+    ];
     const direct = repositorySources(root)
-      .filter(({ source }) => /@(Resolver|Controller)\(/.test(source))
+      .filter(({ path }) => !allowed.some((pattern) => pattern.test(path)))
       .filter(({ source }) => /\.has(Any|All)Permissions?\(/.test(source))
       .map(({ path }) => path);
 

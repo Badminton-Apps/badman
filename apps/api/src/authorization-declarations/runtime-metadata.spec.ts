@@ -20,20 +20,29 @@ type ModuleRef =
   | Promise<unknown>
   | undefined;
 
-function collect() {
+/**
+ * Walks the module graph from `AppModule`. An import may be a promise of a
+ * dynamic module (for example `ConfigModule.forRoot`); it is awaited, so its
+ * controllers and providers are checked too. A promise that rejects fails the
+ * test instead of skipping that module.
+ */
+async function collect() {
   const seen = new Set<unknown>();
   const classes = new Set<Klass>();
 
   const addClasses = (items: unknown[] | undefined) => {
     for (const item of items ?? []) {
-      const provider = item as { useClass?: Klass } | Klass;
-      const klass = typeof provider === "function" ? provider : provider?.useClass;
+      const klass =
+        typeof item === "function" ? (item as Klass) : (item as { useClass?: Klass })?.useClass;
       if (klass) classes.add(klass as Klass);
     }
   };
 
-  const visit = (ref: ModuleRef) => {
-    if (!ref || ref instanceof Promise) return;
+  const visit = async (ref: ModuleRef): Promise<void> => {
+    if (!ref) return;
+    if (ref instanceof Promise) {
+      return visit((await ref) as ModuleRef);
+    }
     if ("forwardRef" in ref && typeof ref.forwardRef === "function") {
       return visit(ref.forwardRef() as ModuleRef);
     }
@@ -48,11 +57,11 @@ function collect() {
     addClasses(dynamic?.controllers);
     addClasses(dynamic?.providers);
     for (const child of [...(meta(MODULE_METADATA.IMPORTS) ?? []), ...(dynamic?.imports ?? [])]) {
-      visit(child as ModuleRef);
+      await visit(child as ModuleRef);
     }
   };
 
-  visit(AppModule);
+  await visit(AppModule);
   return classes;
 }
 
@@ -92,7 +101,11 @@ function findDescriptor(proto: object | null, name: string): PropertyDescriptor 
 }
 
 describe("authorization markers at runtime", () => {
-  const found = operations(collect());
+  let found: { key: string; marked: boolean }[] = [];
+
+  beforeAll(async () => {
+    found = operations(await collect());
+  });
 
   it("finds the API's routes and mutations", () => {
     expect(found.length).toBeGreaterThan(150);
