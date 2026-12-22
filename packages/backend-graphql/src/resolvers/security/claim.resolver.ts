@@ -5,7 +5,7 @@ import { Args, Field, ID, InputType, Mutation, Query, Resolver } from "@nestjs/g
 import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { User } from "@badman/backend-authorization";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 import { ListArgs } from "../../utils";
 
 @InputType()

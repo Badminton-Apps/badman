@@ -164,7 +164,7 @@ Bull 4's `KeepJobsOptions` supports age-based retention.
 
 ## R16. Audit entries (FR-035)
 
-**Decision**: reuse `system."Logs"` (the `Logging` model) with new `LoggingAction` values: `RoleChanged`, `RoleMembersChanged`, `RoleDeleted`, `ClaimChanged`, `RecordDeleted`, `RecordRestored`, `ProfileClaimed`, `ProfileClaimDecided`. `meta` holds `{ entity, id, actorId, before, after, requestId }`. `playerId` (the actor) becomes `SET NULL` (R10), so entries outlive the player; `meta.actorId` keeps who it was. Entries are written in the transaction of the change. A deleted profile keeps only its member id in the entry. The claim changes that are already logged to Logtail also get an audit row.
+**Decision**: reuse `system."Logs"` (the `Logging` model) with new `LoggingAction` values: `RoleChanged`, `RoleMembersChanged`, `RoleDeleted`, `ClaimChanged`, `RecordDeleted`, `RecordRestored`, `ProfileClaimed`, `ProfileClaimDecided`, `ProfileUnlinked`. `meta` holds `{ entity, id, actorId, before, after, requestId }` (see data-model.md). Entries are written through one service in `@badman/backend-database`, so the API and the workers write the same shape. `playerId` (the actor) becomes `SET NULL` (R10), so entries outlive the player; `meta.actorId` keeps who it was. Entries are written in the transaction of the change. A deleted profile keeps only its member id in the entry (to confirm with Badminton Vlaanderen). The claim changes that are already logged to Logtail also get an audit row.
 
 **Alternatives rejected**: a new audit table. `Logs` already serves this purpose for encounter changes and game deletes.
 

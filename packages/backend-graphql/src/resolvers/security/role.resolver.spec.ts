@@ -4,7 +4,7 @@ import { Sequelize } from "sequelize-typescript";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Club, Player, Role } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 import { RoleResolver } from "./role.resolver";
 
 describe("RoleResolver", () => {
@@ -29,7 +29,8 @@ describe("RoleResolver", () => {
     addPlayers: jest.fn(),
     removePlayer: jest.fn(),
     getClaims: jest.fn().mockResolvedValue([]),
-    getPlayers: jest.fn(),
+    getPlayers: jest.fn().mockResolvedValue([]),
+    hasPlayer: jest.fn().mockResolvedValue(false),
   } as unknown as Role;
 
   beforeEach(async () => {
@@ -241,6 +242,7 @@ describe("RoleResolver", () => {
         update: jest.fn().mockResolvedValue(undefined),
         setClaims: jest.fn().mockResolvedValue(undefined),
         getClaims: jest.fn().mockResolvedValue([]),
+        getPlayers: jest.fn().mockResolvedValue([]),
         destroy: jest.fn().mockResolvedValue(undefined),
         addPlayer: jest.fn().mockResolvedValue(undefined),
         removePlayer: jest.fn().mockResolvedValue(undefined),
@@ -575,6 +577,9 @@ describe("RoleResolver", () => {
         }),
         setClaims: jest.fn(),
         getClaims: jest.fn().mockResolvedValue([{ id: "c-old" }]),
+        getPlayers: jest.fn().mockResolvedValue([{ id: "m-1" }]),
+        hasPlayer: jest.fn().mockResolvedValue(false),
+        players: [{ id: "m-1" }],
         destroy: jest.fn(),
         addPlayer: jest.fn(),
         addPlayers: jest.fn(),
@@ -695,7 +700,12 @@ describe("RoleResolver", () => {
           action: LoggingAction.RoleDeleted,
           entity: "Role",
           id: "role-uuid",
-          before: expect.objectContaining({ name: "Admins", linkId: "club-uuid" }),
+          before: expect.objectContaining({
+            name: "Admins",
+            linkId: "club-uuid",
+            claimIds: ["c-old"],
+            memberIds: ["m-1"],
+          }),
         }),
         mockTransaction
       );
@@ -721,21 +731,44 @@ describe("RoleResolver", () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(role());
       jest
         .spyOn(Player, "findAll")
-        .mockResolvedValue([{ id: "p1" }, { id: "p2" }] as unknown as Player[]);
+        .mockResolvedValue([{ id: "m-1" }, { id: "p2" }] as unknown as Player[]);
 
-      await resolver.updateRolePlayers(user, "role-uuid", ["p1", "p2"]);
+      await resolver.updateRolePlayers(user, "role-uuid", ["m-1", "p2"]);
 
+      // m-1 was a member already: only p2 is added.
       expect(audit).toHaveBeenCalledWith(
         expect.objectContaining({
           action: LoggingAction.RoleMembersChanged,
-          after: { added: ["p1", "p2"] },
+          after: { added: ["p2"] },
         }),
         mockTransaction
       );
     });
 
-    it("records a removed member", async () => {
+    it("records nothing when the player is a member already", async () => {
+      const dbRole = role();
+      (dbRole.hasPlayer as jest.Mock).mockResolvedValue(true);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await resolver.addPlayerToRole(user, "role-uuid", "p1");
+
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("records nothing when the player was not a member", async () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await resolver.removePlayerFromRole(user, "role-uuid", "p1");
+
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("records a removed member", async () => {
+      const dbRole = role();
+      (dbRole.hasPlayer as jest.Mock).mockResolvedValue(true);
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
       jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
 
       await resolver.removePlayerFromRole(user, "role-uuid", "p1");

@@ -10,7 +10,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Op, Transaction, UniqueConstraintError } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { AuditService } from "../../../services";
+import { AuditService } from "@badman/backend-database";
 import { activeMembershipWhere, ErrorCode } from "../../../utils";
 import { ProfileClaimResult, ProfileClaimStatus } from "./profile-claim.types";
 
@@ -83,7 +83,7 @@ export class ProfileClaimService {
     const { email, emailVerified } = await this.userinfo.emailOf(login.accessToken);
     const profileEmail = normalisedEmail(player.email);
     if (emailVerified && profileEmail && normalisedEmail(email) === profileEmail) {
-      const linked = await this.link(login.sub, playerId);
+      const linked = await this.link(login.sub, playerId, { recordClaim: true });
       this.logger.log(`Profile ${playerId} linked to a login by verified email`);
       return { status: ProfileClaimStatus.LINKED, player: linked };
     }
@@ -189,7 +189,7 @@ export class ProfileClaimService {
           entity: "ProfileClaimRequest",
           id: request.id,
           before: { status: ProfileClaimRequestStatus.PENDING },
-          after: { status, playerId: request.playerId },
+          after: { status, playerId: request.playerId, sub: request.sub },
         },
         transaction
       );
@@ -227,7 +227,13 @@ export class ProfileClaimService {
     {
       transaction: outer,
       keepRequestId,
-    }: { transaction?: Transaction; keepRequestId?: string } = {}
+      recordClaim = false,
+    }: {
+      transaction?: Transaction;
+      keepRequestId?: string;
+      /** Write a `ProfileClaimed` entry: the self-service link. An approval records its decision. */
+      recordClaim?: boolean;
+    } = {}
   ): Promise<Player> {
     const run = async (transaction: Transaction) => {
       if (!outer) {
@@ -271,16 +277,14 @@ export class ProfileClaimService {
       if (!player) {
         throw notFound("Player", playerId);
       }
-      // Without an outer transaction this is the self-service link by verified email; an
-      // approval records its decision instead.
-      if (!outer) {
+      if (recordClaim) {
         await AuditService.record(
           {
             action: LoggingAction.ProfileClaimed,
             actorId: player.id,
             entity: "Player",
             id: player.id,
-            after: { linkedBy: "verified email" },
+            after: { linkedBy: "verified email", sub },
           },
           transaction
         );

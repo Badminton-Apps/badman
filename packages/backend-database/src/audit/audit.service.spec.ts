@@ -1,20 +1,22 @@
-import { Logging } from "@badman/backend-database";
 import { RequestContext } from "@badman/backend-logging";
 import { LoggingAction } from "@badman/utils";
 import { Transaction } from "sequelize";
+import { Logging } from "../models/system/logging.model";
 import { AuditService } from "./audit.service";
 
 describe("AuditService (BAD-473)", () => {
   const transaction = {} as Transaction;
   let create: jest.SpyInstance;
+  let bulkCreate: jest.SpyInstance;
 
   beforeEach(() => {
     create = jest.spyOn(Logging, "create").mockResolvedValue({} as Logging);
+    bulkCreate = jest.spyOn(Logging, "bulkCreate").mockResolvedValue([]);
   });
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("writes the entry in the change's transaction", async () => {
+  it("writes the entry in the change's transaction, keeping the actor in meta", async () => {
     await AuditService.record(
       {
         action: LoggingAction.RoleChanged,
@@ -42,15 +44,6 @@ describe("AuditService (BAD-473)", () => {
       },
       { transaction }
     );
-  });
-
-  it("keeps the actor in meta, so the entry still names them after their profile is removed", async () => {
-    await AuditService.record(
-      { action: LoggingAction.ClaimChanged, actorId: "actor-1", entity: "Player", id: "p-2" },
-      transaction
-    );
-
-    expect(create.mock.calls[0][0].meta).toMatchObject({ actorId: "actor-1" });
   });
 
   it("adds the request id", async () => {
@@ -97,7 +90,28 @@ describe("AuditService (BAD-473)", () => {
     });
   });
 
-  it("has the actions BAD-475 needs", () => {
-    expect(LoggingAction.RecordRestored).toBe("RecordRestored");
+  it("writes several entries in one insert", async () => {
+    await RequestContext.run("req-8", () =>
+      AuditService.recordMany(
+        [
+          { action: LoggingAction.RecordDeleted, actorId: "a", entity: "Team", id: "t-1" },
+          { action: LoggingAction.RecordDeleted, actorId: "a", entity: "Team", id: "t-2" },
+        ],
+        transaction
+      )
+    );
+
+    expect(create).not.toHaveBeenCalled();
+    expect(bulkCreate).toHaveBeenCalledTimes(1);
+    const [rows, options] = bulkCreate.mock.calls[0];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ playerId: "a", meta: { id: "t-2", requestId: "req-8" } });
+    expect(options).toEqual({ transaction });
+  });
+
+  it("writes nothing for an empty list", async () => {
+    await AuditService.recordMany([], transaction);
+
+    expect(bulkCreate).not.toHaveBeenCalled();
   });
 });

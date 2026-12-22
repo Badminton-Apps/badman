@@ -23,4 +23,5 @@ export enum LoggingAction {
   RecordRestored = "RecordRestored",
   ProfileClaimed = "ProfileClaimed",
   ProfileClaimDecided = "ProfileClaimDecided",
+  ProfileUnlinked = "ProfileUnlinked",
 }

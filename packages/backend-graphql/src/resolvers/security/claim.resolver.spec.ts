@@ -3,7 +3,7 @@ import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Claim, Player } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 import { ClaimResolver } from "./claim.resolver";
 
 describe("ClaimResolver", () => {

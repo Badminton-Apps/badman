@@ -61,8 +61,20 @@ Rules: at most one `PENDING` request per `sub` (partial unique index `WHERE stat
 ### Logging (`system."Logs"`)
 
 - `playerId` foreign key: `CASCADE` → `SET NULL`.
-- New `LoggingAction` values: `RoleChanged`, `RoleMembersChanged`, `RoleDeleted`, `ClaimChanged`, `RecordDeleted`, `RecordRestored`, `ProfileClaimed`, `ProfileClaimDecided`.
-- `meta` for these: `{ entity, id, before, after, requestId }`.
+- New `LoggingAction` values: `RoleChanged`, `RoleMembersChanged`, `RoleDeleted`, `ClaimChanged`, `RecordDeleted`, `RecordRestored`, `ProfileClaimed`, `ProfileClaimDecided`, `ProfileUnlinked`.
+- `playerId` is the actor. It is left empty when the actor deletes their own player record, so the entry does not point at the removed row.
+- `meta` for these:
+
+  | Field | Meaning |
+  | --- | --- |
+  | `entity` | Kind of record changed: one of a fixed list (`Club`, `ClubPlayerMembership`, `EventCompetition`, `EventTournament`, `Faq`, `Location`, `Player`, `ProfileClaimRequest`, `RankingGroup`, `RankingPlace`, `RankingPoint`, `RankingSystem`, `Role`, `Team`). |
+  | `id` | Id of that record; for link rows, the id of the owning record. |
+  | `actorId` | Who made the change, or `null` for system changes. Kept after the actor is removed. |
+  | `before` | The values that changed or were removed, or `null` for a create. |
+  | `after` | The new values, or `null` for a delete. |
+  | `requestId` | Id of the request or job that made the change, or `null`. |
+
+- Removing link rows (club memberships, team players, ranking group links, ranking points of sub-events) is recorded as `RecordDeleted` on the owning record with the link's keys in `before`. Removing a game's players while entering a result is part of the result and is not recorded here.
 
 ## Foreign key actions
 

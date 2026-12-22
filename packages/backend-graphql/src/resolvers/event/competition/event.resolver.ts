@@ -40,7 +40,7 @@ import { Queue } from "bull";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
-import { AuditService } from "../../../services";
+import { AuditService } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedEventCompetition {
@@ -204,7 +204,8 @@ export class EventCompetitionResolver {
               await this.removeGamePointsForSubEvents(
                 group,
                 subEvents?.map((s) => s.id),
-                transaction
+                transaction,
+                user.id
               );
             }
           }
@@ -459,9 +460,20 @@ export class EventCompetitionResolver {
   async removeGamePointsForSubEvents(
     group: RankingGroup,
     subEvents: string[],
-    transaction: Transaction
+    transaction: Transaction,
+    actorId?: string
   ) {
     const systems = await group.getRankingSystems({ transaction });
+    await AuditService.record(
+      {
+        action: LoggingAction.RecordDeleted,
+        actorId: actorId,
+        entity: "RankingPoint",
+        id: group.id,
+        before: { rankingGroupId: group.id, subEventIds: subEvents },
+      },
+      transaction
+    );
 
     for (const system of systems) {
       const games = await Game.findAll({

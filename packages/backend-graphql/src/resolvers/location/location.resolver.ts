@@ -30,7 +30,7 @@ import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID, loadOnce } from "../../utils";
 import { IsUUID, LoggingAction } from "@badman/utils";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 
 @ObjectType()
 export class Coordinates {

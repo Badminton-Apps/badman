@@ -1018,6 +1018,9 @@ importers:
       '@badman/backend-cache':
         specifier: workspace:*
         version: link:../backend-cache
+      '@badman/backend-logging':
+        specifier: workspace:*
+        version: link:../backend-logging
       '@badman/backend-queue':
         specifier: workspace:*
         version: link:../backend-queue

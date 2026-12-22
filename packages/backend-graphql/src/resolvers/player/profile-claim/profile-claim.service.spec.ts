@@ -9,7 +9,7 @@ import { GraphQLError } from "graphql";
 import { Op, UniqueConstraintError } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { LoggingAction } from "@badman/utils";
-import { AuditService } from "../../../services";
+import { AuditService } from "@badman/backend-database";
 import { ProfileClaimService } from "./profile-claim.service";
 import { ProfileClaimStatus } from "./profile-claim.types";
 
@@ -106,7 +106,7 @@ describe("ProfileClaimService", () => {
           actorId: P1,
           entity: "Player",
           id: P1,
-          after: { linkedBy: "verified email" },
+          after: { linkedBy: "verified email", sub: "auth0|new" },
         },
         transaction
       );
@@ -298,7 +298,7 @@ describe("ProfileClaimService", () => {
             entity: "ProfileClaimRequest",
             id: R1,
             before: { status: ProfileClaimRequestStatus.PENDING },
-            after: { status, playerId: P1 },
+            after: { status, playerId: P1, sub: "auth0|new" },
           },
           transaction
         );

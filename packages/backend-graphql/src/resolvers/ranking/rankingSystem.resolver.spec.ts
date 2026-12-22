@@ -3,7 +3,7 @@ import { BadRequestException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Player, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 import { copiedSystemValues, RankingSystemResolver } from "./rankingSystem.resolver";
 
 describe("RankingSystemResolver — invalidation hook", () => {

@@ -56,7 +56,7 @@ import { ErrorCode, ListArgs, WhereArgs, queryFixer } from "../../utils";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerAssociationService } from "./player-association.service";
 import { canSeeSide, getGameLineupAccess } from "../event/competition/lineup-visibility";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 
 const PLAYERS_DEFAULT_TAKE = 25;
 const PLAYERS_MAX_TAKE = 200;
@@ -419,7 +419,7 @@ export class PlayersResolver {
 
   @Authorize(globalClaim("edit-any:player"))
   @Mutation(() => Player)
-  async updatePlayer(@Args("data") data: PlayerUpdateInput) {
+  async updatePlayer(@User() user: Player, @Args("data") data: PlayerUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -430,10 +430,23 @@ export class PlayersResolver {
       }
 
       const { sub, ...changes } = data;
-      const result = await player.update(
-        { ...changes, ...loginSubChange(player.sub, sub) },
-        { transaction }
-      );
+      const storedSub = player.sub;
+      const subChange = loginSubChange(storedSub, sub);
+      const result = await player.update({ ...changes, ...subChange }, { transaction });
+      if ("sub" in subChange) {
+        // The reverse of a profile claim: the login no longer opens this profile.
+        await AuditService.record(
+          {
+            action: LoggingAction.ProfileUnlinked,
+            actorId: user.id,
+            entity: "Player",
+            id: player.id,
+            before: { sub: storedSub },
+            after: { sub: null },
+          },
+          transaction
+        );
+      }
 
       // Commit transaction
       await transaction.commit();

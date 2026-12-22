@@ -20,7 +20,7 @@ import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nest
 import { Sequelize } from "sequelize-typescript";
 import { Authorize, globalClaim, User } from "@badman/backend-authorization";
 import { GraphQLError } from "graphql";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
 
 /** What an audit entry keeps of a role (BAD-473). */
@@ -224,6 +224,13 @@ export class RoleResolver {
     await assertLockedRoleEditable(user, dbRole);
     const transaction = await this._sequelize.transaction();
     try {
+      // What the role granted and to whom, read before the delete removes the links.
+      const claimIds = (await dbRole.getClaims({ attributes: ["id"], transaction })).map(
+        (c) => c.id
+      );
+      const memberIds = (await dbRole.getPlayers({ attributes: ["id"], transaction })).map(
+        (p) => p.id
+      );
       await dbRole.destroy({ transaction });
       await AuditService.record(
         {
@@ -231,7 +238,7 @@ export class RoleResolver {
           actorId: user.id,
           entity: "Role",
           id: dbRole.id,
-          before: roleFields(dbRole),
+          before: { ...roleFields(dbRole), claimIds, memberIds },
         },
         transaction
       );
@@ -330,19 +337,22 @@ export class RoleResolver {
         throw new NotFoundException(`${Player.name}: ${playerId}`);
       }
 
+      const alreadyMember = await dbRole.hasPlayer(dbPlayer, { transaction });
       await dbRole.addPlayer(dbPlayer, {
         transaction,
       });
-      await AuditService.record(
-        {
-          action: LoggingAction.RoleMembersChanged,
-          actorId: user.id,
-          entity: "Role",
-          id: dbRole.id,
-          after: { added: [dbPlayer.id] },
-        },
-        transaction
-      );
+      if (!alreadyMember) {
+        await AuditService.record(
+          {
+            action: LoggingAction.RoleMembersChanged,
+            actorId: user.id,
+            entity: "Role",
+            id: dbRole.id,
+            after: { added: [dbPlayer.id] },
+          },
+          transaction
+        );
+      }
 
       // Commit transaction
       await transaction.commit();
@@ -390,17 +400,21 @@ export class RoleResolver {
       }
 
       // Update role players
+      const memberIds = new Set((dbRole.players ?? []).map((p) => p.id));
+      const added = dbPlayers.map((p) => p.id).filter((id) => !memberIds.has(id));
       await dbRole.addPlayers(dbPlayers, { transaction });
-      await AuditService.record(
-        {
-          action: LoggingAction.RoleMembersChanged,
-          actorId: user.id,
-          entity: "Role",
-          id: dbRole.id,
-          after: { added: dbPlayers.map((p) => p.id) },
-        },
-        transaction
-      );
+      if (added.length > 0) {
+        await AuditService.record(
+          {
+            action: LoggingAction.RoleMembersChanged,
+            actorId: user.id,
+            entity: "Role",
+            id: dbRole.id,
+            after: { added },
+          },
+          transaction
+        );
+      }
 
       // Commit transaction
       await transaction.commit();
@@ -461,19 +475,22 @@ export class RoleResolver {
         }
       }
 
+      const wasMember = await dbRole.hasPlayer(dbPlayer, { transaction });
       await dbRole.removePlayer(dbPlayer, {
         transaction,
       });
-      await AuditService.record(
-        {
-          action: LoggingAction.RoleMembersChanged,
-          actorId: user.id,
-          entity: "Role",
-          id: dbRole.id,
-          after: { removed: [dbPlayer.id] },
-        },
-        transaction
-      );
+      if (wasMember) {
+        await AuditService.record(
+          {
+            action: LoggingAction.RoleMembersChanged,
+            actorId: user.id,
+            entity: "Role",
+            id: dbRole.id,
+            after: { removed: [dbPlayer.id] },
+          },
+          transaction
+        );
+      }
 
       // Commit transaction
       await transaction.commit();

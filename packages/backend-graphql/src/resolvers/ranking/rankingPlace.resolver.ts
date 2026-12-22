@@ -4,6 +4,7 @@ import {
   RankingPlaceNewInput,
   RankingPlaceUpdateInput,
   RankingSystem,
+  AuditService,
 } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
@@ -11,7 +12,7 @@ import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nest
 import { Sequelize } from "sequelize-typescript";
 import { User } from "@badman/backend-authorization";
 import { ListArgs } from "../../utils";
-import { getRankingProtected } from "@badman/utils";
+import { getRankingProtected, LoggingAction } from "@badman/utils";
 
 /**
  * Only Badminton Vlaanderen's ranking administrator corrects rankings
@@ -164,10 +165,23 @@ export class RankingPlaceResolver {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
-      // Update rankingPlace
       await rankingPlace.destroy({
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingPlace",
+          id: rankingPlace.id,
+          before: {
+            playerId: rankingPlace.playerId,
+            systemId: rankingPlace.systemId,
+            rankingDate: rankingPlace.rankingDate,
+          },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

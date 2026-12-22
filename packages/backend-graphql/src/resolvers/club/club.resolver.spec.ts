@@ -5,6 +5,7 @@ import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
 import { FindOptions, ForeignKeyConstraintError, Op } from "sequelize";
 import {
+  AuditService,
   Club,
   ClubPlayerMembership,
   ClubPlayerMembershipNewInput,
@@ -72,6 +73,7 @@ describe("ClubsResolver", () => {
     }) as ClubPlayerMembershipUpdateInput;
 
   beforeEach(async () => {
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
     mockTransaction = {
       commit: jest.fn().mockResolvedValue(undefined),
       rollback: jest.fn().mockResolvedValue(undefined),

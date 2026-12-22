@@ -1,4 +1,4 @@
-import { UseForTeamName } from "@badman/utils";
+import { LoggingAction, UseForTeamName } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToManyAddAssociationMixin,
@@ -46,6 +46,7 @@ import {
   Unique,
 } from "sequelize-typescript";
 import { PlayerWithClubMembershipType } from "../_interception";
+import { AuditEntry, AuditService } from "../audit/audit.service";
 import { Slugify } from "../types";
 import { Relation } from "../wrapper";
 import { ClubPlayerMembership } from "./club-player-membership.model";
@@ -206,6 +207,19 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
 
       await dbRole.setClub(instance, { transaction: options.transaction });
       await dbRole.setClaims(claims, { transaction: options.transaction });
+
+      const entry: AuditEntry = {
+        action: LoggingAction.RoleChanged,
+        entity: "Role",
+        id: dbRole.id,
+        before: null,
+        after: { name: "Admin", linkId: instance.id, claimIds: claims.map((claim) => claim.id) },
+      };
+      if (options.transaction) {
+        await AuditService.record(entry, options.transaction);
+      } else {
+        await Role.sequelize?.transaction((transaction) => AuditService.record(entry, transaction));
+      }
     }
   }
 

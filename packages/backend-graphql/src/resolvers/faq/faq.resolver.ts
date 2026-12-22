@@ -5,7 +5,7 @@ import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../utils";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 
 @Resolver(() => Faq)
 export class FaqResolver {

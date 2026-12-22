@@ -24,7 +24,7 @@ import { ListArgs } from "../../utils";
 import { CacheControl } from "../../decorators";
 import { Op, Transaction } from "sequelize";
 import moment from "moment";
-import { AuditService } from "../../services";
+import { AuditService } from "@badman/backend-database";
 
 /**
  * The values of a copy of a ranking system. A copy is Badman's own system,
@@ -310,6 +310,16 @@ export class RankingSystemResolver {
       await dbSystem.removeRankingGroup(dbGroup, {
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingSystem",
+          id: dbSystem.id,
+          before: { rankingGroupId: dbGroup.id },
+        },
+        transaction
+      );
 
       const dbEvent = await RankingSystem.findByPk(rankingSystemId, {
         transaction,
