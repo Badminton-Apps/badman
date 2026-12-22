@@ -4,13 +4,16 @@ import { Assembly, EncounterCompetition, Player, Team } from "@badman/backend-da
 import { AssemblyValidationService } from "@badman/backend-assembly";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { AssemblyResolver } from "./assembly.resolver";
+import * as Sentry from "@sentry/nestjs";
+import { AssemblyResolver, mergeLineUp } from "./assembly.resolver";
 import { ErrorCode } from "../../../utils/error-codes";
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 
+jest.mock("@sentry/nestjs", () => ({ captureException: jest.fn() }));
+
 describe("AssemblyResolver", () => {
   let resolver: AssemblyResolver;
-  let mockAssemblyService: { validate: jest.Mock };
+  let mockAssemblyService: { validate: jest.Mock; anyRuleBlocks: jest.Mock };
   let mockRankingSystemService: { getPrimary: jest.Mock; getById: jest.Mock };
   let mockEncounterGamesService: { generateGames: jest.Mock };
 
@@ -22,7 +25,10 @@ describe("AssemblyResolver", () => {
     }) as unknown as Player;
 
   beforeEach(async () => {
-    mockAssemblyService = { validate: jest.fn() };
+    mockAssemblyService = {
+      validate: jest.fn(),
+      anyRuleBlocks: jest.fn().mockResolvedValue(false),
+    };
     mockRankingSystemService = { getPrimary: jest.fn(), getById: jest.fn() };
     mockEncounterGamesService = { generateGames: jest.fn().mockResolvedValue([]) };
 
@@ -570,6 +576,172 @@ describe("AssemblyResolver", () => {
       });
     });
 
+    describe("blocking line-up rules (BAD-452)", () => {
+      // 20:00 in Brussels, written with its offset so the test does not depend on the server timezone.
+      const date = new Date("2026-11-14T20:00:00+01:00");
+      const at = (time: string) => new Date(`2026-11-14T${time}:00+01:00`);
+      const captain = () =>
+        ({
+          id: "captain-uuid",
+          fullName: "Captain",
+          hasAnyPermission: jest.fn().mockResolvedValue(false),
+        }) as unknown as Player;
+      const gameLeader = () =>
+        ({
+          id: "leader-uuid",
+          fullName: "Game Leader",
+          hasAnyPermission: jest.fn().mockResolvedValue(false),
+        }) as unknown as Player;
+
+      const blockingError = {
+        message: "all.competition.team-assembly.errors.comp-status-html",
+        params: { player: { id: "p1", fullName: "Jan" } },
+        blocking: true,
+      };
+      const reportedError = {
+        message: "all.competition.team-assembly.errors.player-order-highest",
+        params: { game: "single1" },
+      };
+
+      beforeEach(() => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+          id: "enc-uuid",
+          date,
+          gameLeaderId: "leader-uuid",
+          homeTeamId: "t-uuid",
+          awayTeamId: "other-team-uuid",
+        } as unknown as EncounterCompetition);
+      });
+
+      afterEach(() => jest.useRealTimers());
+
+      it("refuses a line-up a blocking rule fails before the start, without saving", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({
+          valid: false,
+          blocked: true,
+          errors: [blockingError, reportedError],
+          warnings: [{ message: "all.competition.team-assembly.warnings.player-club" }],
+        });
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(
+          resolver.createAssembly(captain(), { ...input, single1: "p1" })
+        ).rejects.toMatchObject({
+          extensions: {
+            code: ErrorCode.VALIDATION_FAILED,
+            issue: "line-up-rules",
+            errors: [{ message: blockingError.message, params: blockingError.params }],
+          },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+        expect(mockEncounterGamesService.generateGames).not.toHaveBeenCalled();
+      });
+
+      it("decides from the errors, also when the result carries no blocked flag", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({ valid: false, errors: [blockingError] });
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const findOrCreate = jest.spyOn(Assembly, "findOrCreate");
+
+        await expect(resolver.createAssembly(captain(), input)).rejects.toMatchObject({
+          extensions: { code: ErrorCode.VALIDATION_FAILED, issue: "line-up-rules" },
+        });
+        expect(findOrCreate).not.toHaveBeenCalled();
+      });
+
+      it("saves when the check itself fails, and reports it", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        const failure = new Error("No sub event found");
+        mockAssemblyService.validate.mockRejectedValue(failure);
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const logged = jest.spyOn(resolver["logger"], "error").mockImplementation();
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(captain(), input)).resolves.toBe(saved);
+        expect(Sentry.captureException).toHaveBeenCalledWith(failure);
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining("saving anyway"), failure);
+      });
+
+      it("checks the line-up as it will be saved, with the club of the team", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({ valid: true, blocked: false, errors: [] });
+        jest.spyOn(Assembly, "findOne").mockResolvedValue({
+          assembly: { single1: "p1", single2: "p2", double1: ["p1", "p3"], subtitudes: ["p4"] },
+        } as unknown as Assembly);
+        jest
+          .spyOn(Assembly, "findOrCreate")
+          .mockResolvedValue([{ id: "a-new" } as unknown as Assembly, true]);
+
+        await resolver.createAssembly(captain(), { ...input, single2: "p5", subtitudes: [] });
+
+        expect(mockAssemblyService.anyRuleBlocks).toHaveBeenCalledWith({
+          playerId: "captain-uuid",
+          teamId: "t-uuid",
+          clubId: "club-uuid",
+        });
+        expect(mockAssemblyService.validate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            encounterId: "enc-uuid",
+            teamId: "t-uuid",
+            single1: "p1",
+            single2: "p5",
+            double1: ["p1", "p3"],
+            subtitudes: [],
+          }),
+          { playerId: "captain-uuid", teamId: "t-uuid", clubId: "club-uuid" }
+        );
+        expect(Assembly.findOrCreate).toHaveBeenCalled();
+      });
+
+      it("saves when the failing rules only report their errors", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({
+          valid: false,
+          blocked: false,
+          errors: [reportedError],
+        });
+        jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(captain(), input)).resolves.toBe(saved);
+      });
+
+      it("does not validate when no rule blocks", async () => {
+        jest.useFakeTimers({ now: at("19:30") });
+        jest
+          .spyOn(Assembly, "findOrCreate")
+          .mockResolvedValue([{ id: "a-new" } as unknown as Assembly, true]);
+
+        await resolver.createAssembly(captain(), input);
+
+        expect(mockAssemblyService.validate).not.toHaveBeenCalled();
+      });
+
+      it("never blocks the game leader's changes after the start", async () => {
+        jest.useFakeTimers({ now: at("20:30") });
+        mockAssemblyService.anyRuleBlocks.mockResolvedValue(true);
+        mockAssemblyService.validate.mockResolvedValue({
+          valid: false,
+          blocked: true,
+          errors: [blockingError],
+        });
+        const saved = { id: "a-new" } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([saved, true]);
+
+        await expect(resolver.createAssembly(gameLeader(), input)).resolves.toBe(saved);
+        expect(mockAssemblyService.validate).not.toHaveBeenCalled();
+      });
+    });
+
     it("throws Error when assembly input is null", async () => {
       await expect(resolver.createAssembly(buildUser(), null as any)).rejects.toThrow(
         "Assembly is required"
@@ -733,6 +905,58 @@ describe("AssemblyResolver", () => {
       expect(result).toEqual([
         expect.objectContaining({ id: "p1", fullName: "A", single: 5, double: 7, mix: 7 }),
       ]);
+    });
+  });
+});
+
+describe("mergeLineUp", () => {
+  const stored = {
+    single1: "p1",
+    single2: "p2",
+    double1: ["p1", "p3"],
+    double2: ["p2", "p4"],
+    subtitudes: ["p5"],
+  };
+
+  it("keeps the stored fields the input leaves out", () => {
+    expect(mergeLineUp(stored, { encounterId: "e", teamId: "t", single2: "p6" })).toEqual({
+      single1: "p1",
+      single2: "p6",
+      single3: undefined,
+      single4: undefined,
+      double1: ["p1", "p3"],
+      double2: ["p2", "p4"],
+      double3: [],
+      double4: [],
+      subtitudes: ["p5"],
+    });
+  });
+
+  it("replaces a field the input clears, and drops empty places in the doubles", () => {
+    const merged = mergeLineUp(stored, {
+      encounterId: "e",
+      teamId: "t",
+      single1: null as unknown as string,
+      double1: ["p7", null as unknown as string],
+      subtitudes: [],
+    });
+
+    expect(merged.single1).toBeNull();
+    expect(merged.double1).toEqual(["p7"]);
+    expect(merged.subtitudes).toEqual([]);
+  });
+
+  it("builds a full line-up from the input alone for a new line-up", () => {
+    expect(mergeLineUp(undefined, { encounterId: "e", teamId: "t", single1: "p1" })).toEqual({
+      single1: "p1",
+      single2: undefined,
+      single3: undefined,
+      single4: undefined,
+      double1: [],
+      double2: [],
+      double3: [],
+      double4: [],
+      subtitudes: [],
     });
   });
 });

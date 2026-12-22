@@ -11,4 +11,6 @@ export enum LoggingAction {
   ResultPushSkipped = "ResultPushSkipped",
 
   GameDeleted = "GameDeleted",
+
+  LineUpRuleChanged = "LineUpRuleChanged",
 }

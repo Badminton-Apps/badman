@@ -42,6 +42,7 @@ export const ErrorCode = {
 
   // Atomic enrollment submission (packages/backend-graphql/src/resolvers/event/competition/submit-enrollment.resolver.ts),
   // and an impossible game score with `issue: "game-score"` (packages/backend-graphql/src/resolvers/game/game-score.ts, docs/result-entry-rules.md)
+  // and a line-up a blocking rule refuses with `issue: "line-up-rules"` (packages/backend-graphql/src/resolvers/event/competition/assembly.resolver.ts, docs/line-up-rules.md)
   VALIDATION_FAILED: "VALIDATION_FAILED",
 
   // Queue introspection (packages/backend-graphql/src/resolvers/queue/queue.resolver.ts)

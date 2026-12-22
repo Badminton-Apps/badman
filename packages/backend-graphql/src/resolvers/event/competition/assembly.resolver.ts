@@ -22,7 +22,9 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
+import { ErrorCode } from "../../../utils/error-codes";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
@@ -132,6 +134,13 @@ export class AssemblyResolver {
       throw new UnauthorizedException(`You do not have permission to edit this team's assembly`);
     }
 
+    // Rules Badminton Vlaanderen made blocking refuse the line-up before the start (BAD-452).
+    // From the start the game leader records what was played, so nothing blocks then (S4-V2).
+    // Checked outside the try below: its catch swallows errors and returns null.
+    if (!started) {
+      await this._assertNoBlockingRules(user, assembly, team);
+    }
+
     this.logger.debug(
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
@@ -157,17 +166,7 @@ export class AssemblyResolver {
           rankingDate,
           // Saved for the first time after the start: there is no line-up from the start to keep.
           changedAfterStartAt: started ? now : undefined,
-          assembly: {
-            single1: assembly?.single1 || undefined,
-            single2: assembly?.single2 || undefined,
-            single3: assembly?.single3 || undefined,
-            single4: assembly?.single4 || undefined,
-            double1: (assembly?.double1 || []).filter((id) => id != null),
-            double2: (assembly?.double2 || []).filter((id) => id != null),
-            double3: (assembly?.double3 || []).filter((id) => id != null),
-            double4: (assembly?.double4 || []).filter((id) => id != null),
-            subtitudes: assembly?.subtitudes || [],
-          },
+          assembly: mergeLineUp(undefined, assembly),
         } as Assembly,
       });
 
@@ -203,37 +202,7 @@ export class AssemblyResolver {
           updateData.rankingDate = assemblyDb.rankingDate ?? rankingDate;
         }
 
-        // Handle assembly data - ensure all keys are always present
-        const currentAssembly = assemblyDb.assembly || {};
-
-        // Start with a complete structure with all required keys
-        const updatedAssembly = {
-          single1: currentAssembly.single1 || undefined,
-          single2: currentAssembly.single2 || undefined,
-          single3: currentAssembly.single3 || undefined,
-          single4: currentAssembly.single4 || undefined,
-          double1: currentAssembly.double1 || [],
-          double2: currentAssembly.double2 || [],
-          double3: currentAssembly.double3 || [],
-          double4: currentAssembly.double4 || [],
-          subtitudes: currentAssembly.subtitudes || [],
-        };
-
-        // Only update fields that are explicitly provided
-        if (assembly.single1 !== undefined) updatedAssembly.single1 = assembly.single1;
-        if (assembly.single2 !== undefined) updatedAssembly.single2 = assembly.single2;
-        if (assembly.single3 !== undefined) updatedAssembly.single3 = assembly.single3;
-        if (assembly.single4 !== undefined) updatedAssembly.single4 = assembly.single4;
-        if (assembly.double1 !== undefined)
-          updatedAssembly.double1 = (assembly.double1 || []).filter((id) => id != null);
-        if (assembly.double2 !== undefined)
-          updatedAssembly.double2 = (assembly.double2 || []).filter((id) => id != null);
-        if (assembly.double3 !== undefined)
-          updatedAssembly.double3 = (assembly.double3 || []).filter((id) => id != null);
-        if (assembly.double4 !== undefined)
-          updatedAssembly.double4 = (assembly.double4 || []).filter((id) => id != null);
-        if (assembly.subtitudes !== undefined)
-          updatedAssembly.subtitudes = assembly.subtitudes || [];
+        const updatedAssembly = mergeLineUp(assemblyDb.assembly, assembly);
 
         updateData.assembly = updatedAssembly;
 
@@ -251,6 +220,58 @@ export class AssemblyResolver {
       this.logger.error(error);
       return null;
     }
+  }
+
+  /**
+   * Refuses the line-up with `VALIDATION_FAILED` (issue `line-up-rules`) when a rule Badminton
+   * Vlaanderen set to blocking fails for it, before anything is written (BAD-452, S4-V1). Checks
+   * the line-up as it will be saved: the stored one with the input's changes. Skips the check
+   * when no rule blocks for this club, which is the default.
+   */
+  private async _assertNoBlockingRules(user: Player, input: AssemblyInput, team: Team) {
+    const runFor = { playerId: user.id, teamId: team.id, clubId: team.clubId };
+    if (!(await this.assemblyService.anyRuleBlocks(runFor))) return;
+
+    const stored = await Assembly.findOne({
+      where: { encounterId: input.encounterId, teamId: input.teamId },
+      attributes: ["assembly"],
+    });
+    const lineUp = mergeLineUp(stored?.assembly, input);
+
+    let result: AssemblyOutput;
+    try {
+      result = await this.assemblyService.validate(
+        {
+          encounterId: input.encounterId,
+          teamId: input.teamId,
+          systemId: input.systemId,
+          ...lineUp,
+        },
+        runFor
+      );
+    } catch (error) {
+      // A data problem (for example a missing season or sub-event) must not block a club that
+      // may well be in order: save, and let us know (BAD-452).
+      this.logger.error(
+        `Could not check the blocking line-up rules for team ${team.id} in encounter ${input.encounterId}; saving anyway`,
+        error
+      );
+      Sentry.captureException(error);
+      return;
+    }
+
+    // Decided from the errors themselves, not from a summary flag.
+    const errors = (result.errors ?? [])
+      .filter((error) => error.blocking === true)
+      .map(({ message, params }) => ({ message, params }));
+    if (errors.length === 0) return;
+
+    this.logger.warn(
+      `User ${user.id} refused to save the assembly of team ${team.id} in encounter ${input.encounterId}: ${ErrorCode.VALIDATION_FAILED} (${errors.map((e) => e.message).join(", ")})`
+    );
+    throw new GraphQLError("The line-up breaks a blocking rule", {
+      extensions: { code: ErrorCode.VALIDATION_FAILED, issue: "line-up-rules", errors },
+    });
   }
 
   /**
@@ -319,4 +340,27 @@ export class AssemblyResolver {
       );
     }
   }
+}
+
+type LineUp = NonNullable<Assembly["assembly"]>;
+
+/**
+ * The line-up after a save: the stored one, with every field the input gives replaced. Empty
+ * entries in the doubles are dropped. Every key is present, so the stored JSON keeps its shape.
+ */
+export function mergeLineUp(current: Assembly["assembly"] | undefined, input: AssemblyInput) {
+  const stored: Partial<LineUp> = current ?? {};
+  const doubles = (players: string[] | undefined) => (players || []).filter((id) => id != null);
+
+  return {
+    single1: input.single1 !== undefined ? input.single1 : stored.single1 || undefined,
+    single2: input.single2 !== undefined ? input.single2 : stored.single2 || undefined,
+    single3: input.single3 !== undefined ? input.single3 : stored.single3 || undefined,
+    single4: input.single4 !== undefined ? input.single4 : stored.single4 || undefined,
+    double1: input.double1 !== undefined ? doubles(input.double1) : stored.double1 || [],
+    double2: input.double2 !== undefined ? doubles(input.double2) : stored.double2 || [],
+    double3: input.double3 !== undefined ? doubles(input.double3) : stored.double3 || [],
+    double4: input.double4 !== undefined ? doubles(input.double4) : stored.double4 || [],
+    subtitudes: input.subtitudes !== undefined ? input.subtitudes || [] : stored.subtitudes || [],
+  };
 }

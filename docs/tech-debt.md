@@ -2,6 +2,7 @@
 
 <!--
 Versions (newest first):
+- v1.19 — 2026-12-22 — Add "Line-up rules: blocking check and save are not one transaction" (BAD-452).
 - v1.18 — 2026-12-21 — Add "Line-up visibility: lists are filtered after paging" (BAD-485).
 - v1.17 — 2026-12-21 — Add "GraphQL: older update inputs still use OmitType"
   from S4 slice 3 (BAD-469).
@@ -239,6 +240,14 @@ Versions (newest first):
 - **What**: games without a result that the caller may not see are removed after the database applied `take` / `skip`. A page can hold fewer rows than `take`, and the next page does not make up for them. `EncounterCompetition.assemblies` has the opposite effect when called with arguments: the status rows of hidden line-ups are added after the paged query, so `take`, `skip` and `order` do not apply to them and the list can be longer than `take`.
 - **Why we shipped it**: fix for BAD-485. Who may see a line-up depends on the caller and the encounter, which the list query does not join. No current client pages through unplayed games.
 - **Fix**: move the condition into the query (played games, plus the encounters the caller has access to), or give these lists a count that matches.
+- **Status**: open. **Owner**: unowned.
+
+### Line-up rules: blocking check and save are not one transaction
+
+- **Where**: `createAssembly` in `packages/backend-graphql/src/resolvers/event/competition/assembly.resolver.ts`. Rule: [`docs/line-up-rules.md`](line-up-rules.md).
+- **What**: the blocking line-up rules are checked on the stored line-up merged with the input, and the line-up is saved afterwards without a transaction or lock. Two saves for the same team and encounter at the same moment can each pass the check on their own and together store a line-up that a blocking rule would have refused. The rule settings themselves are changed in a locked transaction.
+- **Why we shipped it**: the line-up save has never been transactional; making the check and save one locked transaction means reworking the whole save path. Two people saving the same line-up within the same second is rare, and the errors stay visible on the form and the PDF.
+- **Fix**: run the check and the save in one transaction that locks the `Assembly` row (or the encounter) first.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend

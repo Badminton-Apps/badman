@@ -20,6 +20,9 @@ export type PlayerClubRuleParams = {
  */
 export class PlayerClubRule extends Rule {
   static override readonly description = "all.rules.team-assembly.player-club";
+  // Only warns until memberships come from Twizzit (BAD-460, docs/tech-debt.md); it can be made
+  // blocking once it reports errors (BAD-453).
+  static override readonly canBlock = false;
 
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
     const { club, encounter, memberships } = assembly;

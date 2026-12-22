@@ -25,6 +25,8 @@ const pairKey = (ids: unknown[] | undefined) =>
  */
 export class SamePairsRule extends Rule {
   static override readonly description = "all.rules.team-assembly.same-pairs";
+  // Only warns, so it can never block (BAD-452).
+  static override readonly canBlock = false;
 
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
     const { type, opponentDoubles } = assembly;

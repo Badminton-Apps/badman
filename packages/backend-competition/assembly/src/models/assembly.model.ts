@@ -75,6 +75,13 @@ export class AssemblyOutput {
   @Field(() => Boolean, { nullable: true })
   valid!: boolean;
 
+  /**
+   * True when an error comes from a rule that blocks saving for this club: `createAssembly`
+   * then refuses the line-up before the start (BAD-452). `valid` stays false for any error.
+   */
+  @Field(() => Boolean, { nullable: true })
+  blocked?: boolean;
+
   @Field(() => [String], { nullable: "itemsAndList" })
   validators?: string[];
 

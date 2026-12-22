@@ -769,6 +769,7 @@ export class AssemblyValidationService
 
     return {
       valid: national ? true : data.valid,
+      blocked: national ? false : data.blocked,
       errors: national ? [] : data.errors,
       warnings: national ? [] : data.warnings,
       validators: data.validators,

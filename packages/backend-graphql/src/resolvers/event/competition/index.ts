@@ -4,6 +4,7 @@ export * from "./encounter-change.resolver";
 export * from "./event.resolver";
 export * from "./subevent.resolver";
 export * from "./assembly.resolver";
+export * from "./line-up-rule.resolver";
 export * from "./enrollment.resolver";
 export * from "./enrollment-entry.service";
 export * from "./calculate-index";
