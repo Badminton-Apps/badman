@@ -2175,7 +2175,8 @@
         "S": "Single",
         "unknown": "Unknown"
       },
-      "points": "points"
+      "points": "points",
+      "playersNotKnownYet": "Players not known yet"
     },
     "rankingPage": {
       "title": "Ranking systems",
@@ -3725,7 +3726,8 @@
         "confirmationUpdated": "{position} confirmation updated",
         "encounterUpdated": "Encounter successfully updated",
         "gameCreated": "Game successfully created",
-        "gameUpdated": "Game successfully updated"
+        "gameUpdated": "Game successfully updated",
+        "lineupNotVisible": "Line-up not visible yet"
       },
       "buttons": {
         "back": "Back",

@@ -2194,6 +2194,7 @@ export type I18nTranslations = {
                     "unknown": string;
                 };
                 "points": string;
+                "playersNotKnownYet": string;
             };
             "rankingPage": {
                 "title": string;
@@ -3809,6 +3810,7 @@ export type I18nTranslations = {
                     "encounterUpdated": string;
                     "gameCreated": string;
                     "gameUpdated": string;
+                    "lineupNotVisible": string;
                 };
                 "buttons": {
                     "back": string;

@@ -2351,6 +2351,9 @@
         "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
         "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
         "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération."
+      },
+      "messages": {
+        "lineupNotVisible": "Composition pas encore visible"
       }
     },
     "player": {
@@ -2402,7 +2405,8 @@
             }
           }
         }
-      }
+      },
+      "playersNotKnownYet": "Joueurs pas encore connus"
     },
     "profileClaims": {
       "title": "Demandes de revendication de profil",

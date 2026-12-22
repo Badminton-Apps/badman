@@ -1894,7 +1894,8 @@
         "S": "Enkel",
         "unknown": "Onbekend"
       },
-      "points": "punten"
+      "points": "punten",
+      "playersNotKnownYet": "Spelers nog niet gekend"
     },
     "rankingPage": {
       "title": "Rangschikkingssystemen",
@@ -3504,7 +3505,8 @@
         "gameUpdated": "Wedstrijd bijgewerkt",
         "presenceUpdated": "Aanwezigheid van {position} bijgewerkt",
         "confirmationUpdated": "Bevestiging van {position} bijgewerkt",
-        "encounterUpdated": "Ontmoeting bijgewerkt"
+        "encounterUpdated": "Ontmoeting bijgewerkt",
+        "lineupNotVisible": "Opstelling nog niet zichtbaar"
       },
       "inputs": {
         "present": "Aanwezig",
