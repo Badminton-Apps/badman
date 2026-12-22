@@ -1,10 +1,4 @@
-import {
-  isoWeek,
-  LevelType,
-  WeekCompetition,
-  weekCompetition,
-  weekCompetitionOfEventType,
-} from "@badman/utils";
+import { encounterWeekCompetition, isoWeek, WeekCompetition, weekCompetition } from "@badman/utils";
 import {
   EncounterValidationData,
   EncounterValidationError,
@@ -22,9 +16,6 @@ export type CompetitionWeekRuleParams = {
   /** The competition the encounter belongs to */
   encounterCompetition: WeekCompetition;
 };
-
-/** The event levels of the Flemish competition, which C320 art. 26§6 is about. */
-const FLEMISH_LEVELS: (LevelType | null | undefined)[] = [LevelType.PROV, LevelType.LIGA];
 
 /**
  * Warns when a proposed date falls in a week of the other competition: the
@@ -50,10 +41,10 @@ export class CompetitionWeekRule extends Rule {
     const warnings = [] as EncounterValidationError<CompetitionWeekRuleParams>[];
     const { encounter, suggestedDates, draw, season } = changeEncounter;
 
-    const level = draw?.subEventCompetition?.eventCompetition?.type;
-    const encounterCompetition = FLEMISH_LEVELS.includes(level)
-      ? weekCompetitionOfEventType(draw?.subEventCompetition?.eventType)
-      : null;
+    const encounterCompetition = encounterWeekCompetition(
+      draw?.subEventCompetition?.eventCompetition?.type,
+      draw?.subEventCompetition?.eventType
+    );
     if (!encounterCompetition) {
       return { valid: true, errors, warnings };
     }
