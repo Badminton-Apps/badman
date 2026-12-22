@@ -3499,7 +3499,6 @@ export type I18nTranslations = {
                     "export": string;
                     "setRisersFallers": string;
                     "openCloseDate": string;
-                    "openCloseEncounterChangeDate": string;
                     "makeOfficial": string;
                     "makeUnofficial": string;
                     "sync": string;
@@ -3559,24 +3558,6 @@ export type I18nTranslations = {
                     "form": {
                         "openDate": string;
                         "closeDate": string;
-                    };
-                    "buttons": {
-                        "cancel": string;
-                        "save": string;
-                    };
-                    "messages": {
-                        "success": string;
-                        "error": string;
-                    };
-                };
-                "openCloseEncounterChangeDateDialog": {
-                    "title": string;
-                    "form": {
-                        "changeOpenDate": string;
-                        "changeCloseRequestDatePeriod1": string;
-                        "changeCloseDatePeriod1": string;
-                        "changeCloseRequestDatePeriod2": string;
-                        "changeCloseDatePeriod2": string;
                     };
                     "buttons": {
                         "cancel": string;
@@ -3969,6 +3950,10 @@ export type I18nTranslations = {
                     "title": string;
                     "message": string;
                 };
+                "closedWindow": {
+                    "opensOn": string;
+                    "closedOn": string;
+                };
                 "encounterNotFound": string;
                 "proposals": {
                     "title": string;
@@ -4060,7 +4045,6 @@ export type I18nTranslations = {
                                 "success": string;
                                 "error": string;
                                 "duplicateDate": string;
-                                "deadlinePassed": string;
                                 "outsideCompetitionSeason": string;
                                 "dateNotEndorsed": string;
                                 "validationFailed": string;
@@ -4360,7 +4344,6 @@ export type I18nTranslations = {
                 "export": string;
                 "setRisersFallers": string;
                 "openCloseDate": string;
-                "openCloseEncounterChangeDate": string;
                 "makeOfficial": string;
                 "makeUnofficial": string;
                 "sync": string;
