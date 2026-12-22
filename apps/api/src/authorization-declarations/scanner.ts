@@ -5,6 +5,7 @@ import ts from "typescript";
 /**
  * Finds every operation that must declare who may call it:
  * - GraphQL mutations (`@Mutation` from `@nestjs/graphql`);
+ * - GraphQL queries (`@Query`) and field resolvers (`@ResolveField`), BAD-486;
  * - REST handlers (`@Get`, `@Post`, … from `@nestjs/common`) in a `@Controller`.
  *
  * Decorators are resolved through the file's imports, so aliases count and a
@@ -19,10 +20,12 @@ import ts from "typescript";
  */
 export type Marker = "Authorize" | "Public" | "LoggedIn" | "Authenticated";
 
+export type OperationKind = "mutation" | "query" | "field" | "rest";
+
 export interface Operation {
   /** `<path from repo root>#<Class>.<method>` */
   key: string;
-  kind: "mutation" | "rest";
+  kind: OperationKind;
   marked: boolean;
   /** The effective marker: the method's, else the class's. */
   marker?: Marker;
@@ -35,6 +38,8 @@ const MARKERS = new Set<string>(["Authorize", "Public", "LoggedIn", "Authenticat
 const ALLOW_ANONYMOUS = new Set(["AllowAnonymous"]);
 const CONTROLLER = new Set(["Controller"]);
 const MUTATION = new Set(["Mutation"]);
+const QUERY = new Set(["Query"]);
+const RESOLVE_FIELD = new Set(["ResolveField"]);
 const REST_METHODS = new Set([
   "Get",
   "Post",
@@ -108,6 +113,16 @@ function namesFrom(decorators: Imported[], module: string, names: Set<string>): 
   return decorators.filter((d) => d.module === module && names.has(d.name)).map((d) => d.name);
 }
 
+function kindOf(onMethod: Imported[], isController: boolean): OperationKind | undefined {
+  if (namesFrom(onMethod, "@nestjs/graphql", MUTATION).length > 0) return "mutation";
+  if (namesFrom(onMethod, "@nestjs/graphql", QUERY).length > 0) return "query";
+  if (namesFrom(onMethod, "@nestjs/graphql", RESOLVE_FIELD).length > 0) return "field";
+  if (isController && namesFrom(onMethod, "@nestjs/common", REST_METHODS).length > 0) {
+    return "rest";
+  }
+  return undefined;
+}
+
 export function scanSource(path: string, source: string): Operation[] {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const imports = importsOf(file);
@@ -123,12 +138,7 @@ export function scanSource(path: string, source: string): Operation[] {
       for (const member of node.members) {
         if (!ts.isMethodDeclaration(member) || !member.name) continue;
         const onMethod = decoratorsOf(member, imports);
-        const kind =
-          namesFrom(onMethod, "@nestjs/graphql", MUTATION).length > 0
-            ? "mutation"
-            : isController && namesFrom(onMethod, "@nestjs/common", REST_METHODS).length > 0
-              ? "rest"
-              : undefined;
+        const kind = kindOf(onMethod, isController);
         if (!kind) continue;
 
         const marker = (namesFrom(onMethod, AUTHORIZATION_MODULE, MARKERS)[0] ?? classMarker) as

@@ -2,9 +2,10 @@ import { resolve } from "node:path";
 import { repositorySources, scanRepository } from "./scanner";
 
 /**
- * Every GraphQL mutation and REST handler declares who may call it with
- * `@Authorize`, `@Public`, `@LoggedIn` or `@Authenticated` (specs/041-s4-authorization-hygiene,
- * FR-001/FR-002). The guard refuses a mutation or REST handler without one;
+ * Every GraphQL mutation, query and field resolver, and every REST handler,
+ * declares who may call it with `@Authorize`, `@Public`, `@LoggedIn` or
+ * `@Authenticated` (specs/041-s4-authorization-hygiene, FR-001/FR-002, and
+ * FR-001a for reads, BAD-486). The guard refuses an operation without one;
  * runtime-metadata.spec.ts checks the same on what Nest registers.
  */
 describe("authorization declarations", () => {
@@ -12,8 +13,11 @@ describe("authorization declarations", () => {
   const operations = scanRepository(root);
 
   it("finds the repository's operations", () => {
-    expect(operations.filter((o) => o.kind === "mutation").length).toBeGreaterThan(50);
-    expect(operations.filter((o) => o.kind === "rest").length).toBeGreaterThan(10);
+    const count = (kind: string) => operations.filter((o) => o.kind === kind).length;
+    expect(count("mutation")).toBeGreaterThan(50);
+    expect(count("rest")).toBeGreaterThan(10);
+    expect(count("query")).toBeGreaterThan(60);
+    expect(count("field")).toBeGreaterThan(100);
   });
 
   it("every operation has an authorization marker", () => {

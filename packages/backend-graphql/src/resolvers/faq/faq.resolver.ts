@@ -1,5 +1,5 @@
 import { LoggingAction } from "@badman/utils";
-import { Authorize, globalClaim, User, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { Faq, FaqNewInput, FaqUpdateInput, Player } from "@badman/backend-database";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
@@ -13,11 +13,13 @@ export class FaqResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Faq)
   async faq(@Args("id", { type: () => ID }) id: string): Promise<Faq | null> {
     return Faq.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Faq])
   async faqs(@Args() listArgs: ListArgs): Promise<Faq[]> {
     return Faq.findAll(ListArgs.toFindOptions(listArgs));

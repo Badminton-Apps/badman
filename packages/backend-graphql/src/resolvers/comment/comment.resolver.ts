@@ -3,6 +3,7 @@ import {
   forClub,
   holds,
   Permission,
+  Public,
   selfPlayer,
   User,
 } from "@badman/backend-authorization";
@@ -38,6 +39,7 @@ export class CommentResolver {
     private playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => Comment)
   async comment(@Args("id", { type: () => ID }) id: string): Promise<Comment> {
     const comment = await Comment.findByPk(id);
@@ -48,11 +50,13 @@ export class CommentResolver {
     return comment;
   }
 
+  @Public()
   @Query(() => [Comment])
   async comments(@Args() listArgs: ListArgs): Promise<Comment[]> {
     return Comment.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Player, { nullable: true })
   async player(@Parent() comment: Comment): Promise<Player | null> {
     return this.playerLoader.load(comment.playerId);

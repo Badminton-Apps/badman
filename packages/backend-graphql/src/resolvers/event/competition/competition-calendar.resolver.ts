@@ -1,3 +1,4 @@
+import { Public } from "@badman/backend-authorization";
 import { EncounterCompetition } from "@badman/backend-database";
 import {
   CompetitionHoliday,
@@ -99,6 +100,7 @@ export class CompetitionCalendarObject {
  */
 @Resolver(() => CompetitionCalendarObject)
 export class CompetitionCalendarResolver {
+  @Public()
   @Query(() => CompetitionCalendarObject, {
     description:
       "The competition weeks and holidays of a season. With an encounter, the season is the encounter's and encounterCompetition tells which weeks are its own.",

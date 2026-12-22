@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Player } from "@badman/backend-database";
 import { IndexCalculationService } from "@badman/backend-enrollment";
@@ -14,12 +15,6 @@ const authenticatedUser = (): Player =>
   ({
     id: "user-uuid",
     hasAnyPermission: jest.fn().mockResolvedValue(true),
-  }) as unknown as Player;
-
-const anonymousUser = (): Player =>
-  ({
-    hasAnyPermission: jest.fn().mockReturnValue(false),
-    // No `id` — anonymous stub from @User() decorator
   }) as unknown as Player;
 
 const validInput = (overrides?: Partial<CalculateIndexInput>): CalculateIndexInput => ({
@@ -104,18 +99,15 @@ describe("CalculateIndexResolver", () => {
   });
 
   // -------------------------------------------------------------------------
-  // T024 (b) — Anonymous user → GraphQLError UNAUTHENTICATED
+  // T024 (b) — Anonymous user → UNAUTHENTICATED from the @LoggedIn() marker (BAD-486)
   // -------------------------------------------------------------------------
-  it("throws GraphQLError UNAUTHENTICATED for anonymous users (no id)", async () => {
-    const user = anonymousUser();
-
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toThrow(GraphQLError);
-
-    await expect(resolver.calculateIndex([validInput()], user)).rejects.toMatchObject({
-      extensions: { code: ErrorCode.UNAUTHENTICATED },
-    });
-
-    expect(mockService.calculate).not.toHaveBeenCalled();
+  it("refuses anonymous callers with UNAUTHENTICATED and lets any player through", async () => {
+    await expect(authorizationOutcome(CalculateIndexResolver, "calculateIndex", {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(CalculateIndexResolver, "calculateIndex", { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 
   // -------------------------------------------------------------------------

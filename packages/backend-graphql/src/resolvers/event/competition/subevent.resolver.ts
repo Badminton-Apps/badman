@@ -1,4 +1,4 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { CACHE_TTL } from "@badman/backend-cache";
 import {
   DrawCompetition,
@@ -41,6 +41,7 @@ export class SubEventCompetitionResolver {
     private readonly eventCompetitionLoader: EventCompetitionLoaderService
   ) {}
 
+  @Public()
   @Query(() => SubEventCompetition)
   async subEventCompetition(
     @Args("id", { type: () => ID }) id: string
@@ -53,6 +54,7 @@ export class SubEventCompetitionResolver {
     return subEventCompetition;
   }
 
+  @Public()
   @Query(() => [SubEventCompetition])
   async subEventCompetitions(@Args() listArgs: ListArgs): Promise<SubEventCompetition[]> {
     return SubEventCompetition.findAll({
@@ -61,11 +63,13 @@ export class SubEventCompetitionResolver {
     });
   }
 
+  @Public()
   @ResolveField(() => EventCompetition)
   async eventCompetition(@Parent() subEvent: SubEventCompetition): Promise<EventCompetition> {
     return this.eventCompetitionLoader.load(subEvent.eventId) as Promise<EventCompetition>;
   }
 
+  @Public()
   @ResolveField(() => [DrawCompetition])
   async drawCompetitions(
     @Parent() subEvent: SubEventCompetition,
@@ -74,16 +78,19 @@ export class SubEventCompetitionResolver {
     return subEvent.getDrawCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [RankingGroup])
   async rankingGroups(@Parent() subEvent: SubEventCompetition): Promise<RankingGroup[]> {
     return subEvent.getRankingGroups();
   }
 
+  @Public()
   @ResolveField(() => [EventEntry])
   async eventEntries(@Parent() subEvent: SubEventCompetition): Promise<EventEntry[]> {
     return subEvent.getEventEntries();
   }
 
+  @Public()
   @ResolveField(() => [SubEventCompetitionAverageLevel], {
     complexity: ({ childComplexity }) => childComplexity * 100,
     description: "Get the average level of the players within sub event",

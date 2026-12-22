@@ -6,6 +6,7 @@ import {
   holds,
   LoggedIn,
   Permission,
+  Public,
   teamClaim,
   User,
 } from "@badman/backend-authorization";
@@ -269,6 +270,7 @@ export class TeamsResolver {
     return { result: { teamId: teamDb.id, clubId: dbClub.id, alreadyExisted: false } };
   }
 
+  @Public()
   @Query(() => Team)
   async team(@Args("id", { type: () => ID }) id: string): Promise<Team> {
     const team = IsUUID(id)
@@ -285,12 +287,14 @@ export class TeamsResolver {
     return team;
   }
 
+  @Public()
   @Query(() => [Team])
   async teams(@Args() listArgs: ListArgs): Promise<Team[]> {
     const args = ListArgs.toFindOptions(listArgs);
     return Team.findAll(args);
   }
 
+  @Public()
   @ResolveField(() => [PlayerWithTeamMembershipType])
   async players(@Parent() team: Team, @Args() listArgs: ListArgs) {
     // When no list args are supplied (the common GetClubTeams case) we batch
@@ -304,6 +308,7 @@ export class TeamsResolver {
     return team.getPlayers(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => String)
   async phone(@User() user: Player, @Parent() team: Team) {
     if (!(await mayViewTeamContact(user, team))) {
@@ -313,6 +318,7 @@ export class TeamsResolver {
     return team.phone;
   }
 
+  @Public()
   @ResolveField(() => String)
   async abbreviation(@User() user: Player, @Parent() team: Team) {
     if (team.abbreviation) {
@@ -326,6 +332,7 @@ export class TeamsResolver {
     return team.abbreviation;
   }
 
+  @Public()
   @ResolveField(() => String)
   async email(@User() user: Player, @Parent() team: Team) {
     if (!(await mayViewTeamContact(user, team))) {
@@ -335,6 +342,7 @@ export class TeamsResolver {
     return team.email;
   }
 
+  @Public()
   @ResolveField(() => EventEntry, { nullable: true })
   async entry(@Parent() team: Team): Promise<EventEntry | null> {
     // Delegates to TeamAssociationService which:
@@ -348,16 +356,19 @@ export class TeamsResolver {
     return this.teamAssociationService.getEntry(team);
   }
 
+  @Public()
   @ResolveField(() => Location)
   async locations(@Parent() team: Team): Promise<Location | null> {
     return this.teamAssociationService.getPrefferedLocation(team);
   }
 
+  @Public()
   @ResolveField(() => Player)
   async captain(@Parent() team: Team): Promise<Player | null> {
     return this.teamAssociationService.getCaptain(team);
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() team: Team): Promise<Club | null> {
     return this.teamAssociationService.getClub(team);
@@ -1305,6 +1316,7 @@ async function assertClubExists(clubId: string, transaction?: Transaction) {
 
 @Resolver(() => TeamWithPlayerMembershipType)
 export class TeamPlayerResolver extends TeamsResolver {
+  @Public()
   @ResolveField(() => TeamPlayerMembership, { nullable: true })
   async clubMembership(
     @Parent() team: Team & { TeamPlayerMembership: TeamPlayerMembership }

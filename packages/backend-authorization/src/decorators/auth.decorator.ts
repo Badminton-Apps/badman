@@ -5,6 +5,9 @@ import { TokenVerifier } from "../services/token-verifier.service";
 import { AUTH_PAYLOAD_KEY, getRequest, loginSub } from "../utils";
 import { ALLOW_ANONYMOUS_META_KEY } from "./anonymous.decorator";
 
+/** Request property `PermGuard` sets once it has handled the request's token. */
+export const AUTH_HANDLED_KEY = "badmanAuthHandled";
+
 /**
  * Validates the bearer token of every request (global guard).
  *
@@ -18,6 +21,10 @@ import { ALLOW_ANONYMOUS_META_KEY } from "./anonymous.decorator";
  *   leaves `request.user` empty, so it is never treated as a player (BAD-471).
  *
  * The token checks themselves are in `TokenVerifier`.
+ *
+ * Guards also run on GraphQL field resolvers (BAD-486), so this guard runs many
+ * times per request. Only the first run does the work; the others see the
+ * request marked as handled and return at once.
  */
 @Injectable()
 export class PermGuard implements CanActivate {
@@ -36,18 +43,20 @@ export class PermGuard implements CanActivate {
     }
 
     const request = getRequest(context);
-    const token = TokenVerifier.bearerToken(request?.headers);
-    if (!token) {
+    if (!request || request[AUTH_HANDLED_KEY]) {
       return true;
     }
-
-    const payload = await this.tokens.verify(token);
-
-    request[AUTH_PAYLOAD_KEY] = payload;
-    const player = await this.playerOf(payload);
-    if (player) {
-      request["user"] = player;
+    const token = TokenVerifier.bearerToken(request.headers);
+    if (token) {
+      const payload = await this.tokens.verify(token);
+      request[AUTH_PAYLOAD_KEY] = payload;
+      const player = await this.playerOf(payload);
+      if (player) {
+        request["user"] = player;
+      }
     }
+    // Set only once the token is checked: an invalid token keeps failing every field.
+    request[AUTH_HANDLED_KEY] = true;
     return true;
   }
 

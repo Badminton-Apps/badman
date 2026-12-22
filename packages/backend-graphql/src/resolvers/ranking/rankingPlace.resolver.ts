@@ -10,7 +10,7 @@ import { RankingSystemService } from "@badman/backend-ranking";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { ListArgs } from "../../utils";
 import { getRankingProtected, LoggingAction } from "@badman/utils";
 
@@ -31,6 +31,7 @@ export class RankingPlaceResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => RankingPlace)
   async rankingPlace(@Args("id", { type: () => ID }) id: string): Promise<RankingPlace> {
     let place = await RankingPlace.findByPk(id);
@@ -52,6 +53,7 @@ export class RankingPlaceResolver {
     return place;
   }
 
+  @Public()
   @Query(() => [RankingPlace])
   async rankingPlaces(@Args() listArgs: ListArgs): Promise<RankingPlace[]> {
     const places = await RankingPlace.findAll(ListArgs.toFindOptions(listArgs));
@@ -72,11 +74,13 @@ export class RankingPlaceResolver {
     return places;
   }
 
+  @Public()
   @ResolveField(() => RankingSystem)
   async rankingSystem(@Parent() rankingPlace: RankingPlace): Promise<RankingSystem | null> {
     return this.rankingSystemService.getById(rankingPlace.systemId);
   }
 
+  @Public()
   @ResolveField(() => Player)
   async player(@Parent() rankingPlace: RankingPlace): Promise<Player> {
     return rankingPlace.getPlayer({ paranoid: false });

@@ -20,7 +20,7 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
 import { SyncQueue, Sync, jobOptions } from "@badman/backend-queue";
@@ -51,6 +51,7 @@ export class SubEventTournamentResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => SubEventTournament)
   async subEventTournament(
     @Args("id", { type: () => ID }) id: string
@@ -63,11 +64,13 @@ export class SubEventTournamentResolver {
     return subEventTournament;
   }
 
+  @Public()
   @Query(() => [SubEventTournament])
   async subEventTournaments(@Args() listArgs: ListArgs): Promise<SubEventTournament[]> {
     return SubEventTournament.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [DrawTournament])
   async drawTournaments(
     @Parent() subEvent: SubEventTournament,
@@ -76,11 +79,13 @@ export class SubEventTournamentResolver {
     return subEvent.getDrawTournaments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => EventTournament)
   async eventTournament(@Parent() subEvent: SubEventTournament): Promise<EventTournament> {
     return subEvent.getEvent({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => [RankingGroup])
   async rankingGroups(@Parent() subEvent: SubEventTournament): Promise<RankingGroup[]> {
     return subEvent.getRankingGroups();

@@ -9,6 +9,7 @@ import {
   Grant,
   holds,
   Permission,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import {
@@ -40,6 +41,7 @@ export class RoleResolver {
   private readonly logger = new Logger(RoleResolver.name);
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Role)
   async role(@Args("id", { type: () => ID }) id: string): Promise<Role> {
     const role = await Role.findByPk(id);
@@ -50,11 +52,13 @@ export class RoleResolver {
     return role;
   }
 
+  @Public()
   @Query(() => [Role])
   async roles(@Args() listArgs: ListArgs): Promise<Role[]> {
     return Role.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Player])
   async players(
     @User() user: Player,
@@ -68,6 +72,7 @@ export class RoleResolver {
     return role.getPlayers(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Claim])
   async claims(@Parent() role: Role, @Args() listArgs: ListArgs): Promise<Claim[]> {
     return role.getClaims(ListArgs.toFindOptions(listArgs));

@@ -1,4 +1,4 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawTournament,
   EventTournament,
@@ -71,6 +71,7 @@ export class EventTournamentResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => EventTournament)
   async eventTournament(@Args("id", { type: () => ID }) id: string): Promise<EventTournament> {
     const eventTournament = IsUUID(id)
@@ -87,6 +88,7 @@ export class EventTournamentResolver {
     return eventTournament;
   }
 
+  @Public()
   @Query(() => PagedEventTournament)
   async eventTournaments(
     @Args() listArgs: ListArgs
@@ -94,6 +96,7 @@ export class EventTournamentResolver {
     return EventTournament.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [SubEventTournament])
   async subEventTournaments(
     @Parent() event: EventTournament,

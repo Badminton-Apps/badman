@@ -20,6 +20,7 @@ import {
   globalClaim,
   LoggedIn,
   Permission,
+  Public,
   User,
 } from "@badman/backend-authorization";
 import { HallCapacity } from "@badman/backend-change-encounter";
@@ -52,6 +53,7 @@ export class EncounterChangeCompetitionResolver {
     private readonly encounterLoader: EncounterListLoaderService
   ) {}
 
+  @Public()
   @Query(() => EncounterChange)
   async encounterChange(@Args("id", { type: () => ID }) id: string): Promise<EncounterChange> {
     const encounterChange = await EncounterChange.findByPk(id);
@@ -61,6 +63,7 @@ export class EncounterChangeCompetitionResolver {
     return encounterChange;
   }
 
+  @Public()
   @Query(() => PagedEncounterChange)
   async encounterChanges(
     @Args() listArgs: ListArgs
@@ -68,6 +71,7 @@ export class EncounterChangeCompetitionResolver {
     return EncounterChange.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [EncounterChangeDate])
   async dates(@Parent() encounterChange: EncounterChange): Promise<EncounterChangeDate[]> {
     return this.encounterLoader.changeDates(encounterChange.id);

@@ -1,8 +1,9 @@
 import {
   Authorize,
-  LoggedIn,
   loadOnce,
+  LoggedIn,
   PolicyContext,
+  Public,
   selfPlayer,
   User,
 } from "@badman/backend-authorization";
@@ -28,6 +29,7 @@ export class NotificationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Notification, { nullable: true })
   async notification(
     @User() user: Player,
@@ -39,6 +41,7 @@ export class NotificationResolver {
     return await Notification.findOne({ where: { id, sendToId: user.id } });
   }
 
+  @Public()
   @Query(() => [Notification])
   async notifications(@User() user: Player, @Args() listArgs: ListArgs): Promise<Notification[]> {
     if (!user?.id) {
@@ -61,6 +64,7 @@ export class NotificationResolver {
     return results;
   }
 
+  @Public()
   @ResolveField(() => EncounterCompetition)
   async encounter(@Parent() notification: Notification): Promise<EncounterCompetition> {
     this.logger.debug(
@@ -79,16 +83,19 @@ export class NotificationResolver {
     return encounter;
   }
 
+  @Public()
   @ResolveField(() => EventCompetition)
   async competition(@Parent() notification: Notification): Promise<EventCompetition> {
     return notification.getCompetition({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => EventTournament)
   async tournament(@Parent() notification: Notification): Promise<EventTournament> {
     return notification.getTournament({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() notification: Notification): Promise<Club> {
     return notification.getClub({ paranoid: false });

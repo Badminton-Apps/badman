@@ -1,6 +1,6 @@
 import { AdminSetting, AdminSettingUpdateInput } from "@badman/backend-database";
 import { Args, Mutation, Query, Resolver } from "@nestjs/graphql";
-import { Authorize } from "@badman/backend-authorization";
+import { Authorize, Public } from "@badman/backend-authorization";
 import { Logger } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { toCalendarDate } from "@badman/utils";
@@ -29,11 +29,13 @@ export class SettingResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => AdminSetting, { nullable: true })
   async adminSetting(@Args("key") key: string): Promise<AdminSetting | null> {
     return AdminSetting.findOne({ where: { key } });
   }
 
+  @Public()
   @Query(() => [AdminSetting])
   async adminSettings(): Promise<AdminSetting[]> {
     return AdminSetting.findAll();

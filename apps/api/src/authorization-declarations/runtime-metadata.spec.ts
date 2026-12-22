@@ -5,12 +5,16 @@ import { AppModule } from "../app/app.module";
 
 /**
  * The declaration scanner reads the source; this test reads what Nest sees: the
- * controllers and resolvers reachable from `AppModule`, and every REST route and
- * GraphQL mutation on them, also those from a base class or a composite
- * decorator. Each must carry an authorization marker on the method or its class
- * (specs/041-s4-authorization-hygiene, T047). The guard refuses one without.
+ * controllers and resolvers reachable from `AppModule`, and every REST route,
+ * GraphQL mutation, query and field resolver on them, also those from a base
+ * class or a composite decorator. Each must carry an authorization marker on the
+ * method or its class (specs/041-s4-authorization-hygiene, T047 and BAD-486).
+ * The guard refuses one without.
  */
 const RESOLVER_TYPE_METADATA = "graphql:resolver_type";
+const RESOLVER_PROPERTY_METADATA = "graphql:resolve_property";
+
+type Kind = "mutation" | "query" | "field" | "rest";
 
 type Klass = { name: string; prototype: object };
 type ModuleRef =
@@ -66,7 +70,7 @@ async function collect() {
 }
 
 function operations(classes: Set<Klass>) {
-  const found: { key: string; marked: boolean }[] = [];
+  const found: { key: string; kind: Kind; marked: boolean }[] = [];
   for (const klass of classes) {
     const classMarked = Reflect.getMetadata(POLICY_META_KEY, klass) !== undefined;
     const names = new Set<string>();
@@ -78,18 +82,30 @@ function operations(classes: Set<Klass>) {
       const descriptor = findDescriptor(klass.prototype, name);
       const handler = descriptor?.value;
       if (typeof handler !== "function") continue;
-      const isMutation = Reflect.getMetadata(RESOLVER_TYPE_METADATA, handler) === "Mutation";
-      const isRoute =
-        Reflect.getMetadata(PATH_METADATA, handler) !== undefined &&
-        Reflect.getMetadata(METHOD_METADATA, handler) !== undefined;
-      if (!isMutation && !isRoute) continue;
+      const kind = kindOf(handler);
+      if (!kind) continue;
       found.push({
         key: `${klass.name}.${name}`,
+        kind,
         marked: classMarked || Reflect.getMetadata(POLICY_META_KEY, handler) !== undefined,
       });
     }
   }
   return found;
+}
+
+function kindOf(handler: object): Kind | undefined {
+  const resolverType = Reflect.getMetadata(RESOLVER_TYPE_METADATA, handler);
+  if (resolverType === "Mutation") return "mutation";
+  if (resolverType === "Query") return "query";
+  if (Reflect.getMetadata(RESOLVER_PROPERTY_METADATA, handler) === true) return "field";
+  if (
+    Reflect.getMetadata(PATH_METADATA, handler) !== undefined &&
+    Reflect.getMetadata(METHOD_METADATA, handler) !== undefined
+  ) {
+    return "rest";
+  }
+  return undefined;
 }
 
 function findDescriptor(proto: object | null, name: string): PropertyDescriptor | undefined {
@@ -101,17 +117,21 @@ function findDescriptor(proto: object | null, name: string): PropertyDescriptor 
 }
 
 describe("authorization markers at runtime", () => {
-  let found: { key: string; marked: boolean }[] = [];
+  let found: { key: string; kind: Kind; marked: boolean }[] = [];
 
   beforeAll(async () => {
     found = operations(await collect());
   });
 
-  it("finds the API's routes and mutations", () => {
-    expect(found.length).toBeGreaterThan(150);
+  it("finds the API's routes, mutations, queries and field resolvers", () => {
+    const count = (kind: Kind) => found.filter((o) => o.kind === kind).length;
+    expect(count("mutation")).toBeGreaterThan(100);
+    expect(count("rest")).toBeGreaterThan(10);
+    expect(count("query")).toBeGreaterThan(60);
+    expect(count("field")).toBeGreaterThan(100);
   });
 
-  it("every route and mutation has a marker", () => {
+  it("every route, mutation, query and field resolver has a marker", () => {
     expect(found.filter((o) => !o.marked).map((o) => o.key)).toEqual([]);
   });
 });

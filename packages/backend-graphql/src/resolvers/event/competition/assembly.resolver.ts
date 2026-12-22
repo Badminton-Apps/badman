@@ -1,5 +1,5 @@
 import { AssemblyInput, AssemblyOutput, AssemblyValidationService } from "@badman/backend-assembly";
-import { forClub, holds, LoggedIn, Permission, User } from "@badman/backend-authorization";
+import { forClub, holds, LoggedIn, Permission, Public, User } from "@badman/backend-authorization";
 import {
   Assembly,
   EncounterCompetition,
@@ -39,6 +39,7 @@ export class AssemblyResolver {
     private readonly encounterGamesService: EncounterGamesGenerationService
   ) {}
 
+  @Public()
   @Query(() => AssemblyOutput, {
     description: `Validate the assembly\n\r**note**: the levels are the ones from may!`,
   })
@@ -99,6 +100,7 @@ export class AssemblyResolver {
    * art. 51§1; Badminton Vlaanderen, BAD-407, A4), with the C700 fallback
    * (BAD-408).
    */
+  @Public()
   @ResolveField(() => [PlayerRankingType])
   async titularsPlayers(@Parent() assembly: AssemblyOutput): Promise<PlayerRankingType[]> {
     if (!assembly.titularsPlayerData) return [];
@@ -127,6 +129,7 @@ export class AssemblyResolver {
    * the base index was calculated from (BAD-401), with the C700 fallback for
    * a discipline an older entry left empty (BAD-408).
    */
+  @Public()
   @ResolveField(() => [PlayerRankingType])
   async baseTeamPlayers(@Parent() assembly: AssemblyOutput): Promise<PlayerRankingType[]> {
     if (!assembly.basePlayersData) return [];

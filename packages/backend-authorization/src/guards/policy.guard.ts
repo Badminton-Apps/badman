@@ -25,9 +25,10 @@ export const POLICY_CACHE_KEY = "badmanPolicyCache";
  * which validates the token, puts its payload on the request and, when the
  * login has a player, that player as `request.user`.
  *
- * - No marker: a mutation or REST handler is refused (fail closed; the
- *   declaration tests make sure none ships without one). Queries and field
- *   resolvers pass: they decide what a caller sees themselves.
+ * - No marker: refused (fail closed; the declaration tests make sure none
+ *   ships without one). This holds for mutations, REST handlers, queries and
+ *   field resolvers alike (BAD-486); field resolvers reach this guard because
+ *   the GraphQL module enables guards on them (`fieldResolverEnhancers`).
  * - `@Public`: passes.
  * - `@Authenticated`: needs a valid login, linked to a player or not.
  * - `@LoggedIn`: needs a linked player.
@@ -49,14 +50,11 @@ export class PolicyGuard implements CanActivate {
     ]);
 
     if (!meta) {
-      if (needsMarker(context)) {
-        // A missing marker is a bug, not a caller error: name the handler so it can be fixed.
-        this.logger.error(
-          `${context.getClass().name}.${context.getHandler().name} declares no authorization marker; refused`
-        );
-        throw new ForbiddenException("This operation declares no authorization");
-      }
-      return true;
+      // A missing marker is a bug, not a caller error: name the handler so it can be fixed.
+      this.logger.error(
+        `${context.getClass().name}.${context.getHandler().name} declares no authorization marker; refused`
+      );
+      throw new ForbiddenException("This operation declares no authorization");
     }
     if (meta.kind === "public") {
       return true;
@@ -98,15 +96,6 @@ export class PolicyGuard implements CanActivate {
   }
 }
 
-/** Mutations and REST handlers must declare who may call them. */
-function needsMarker(context: ExecutionContext): boolean {
-  if (context.getType<GqlContextType>() === "graphql") {
-    const info = GqlExecutionContext.create(context).getInfo<{ parentType?: { name?: string } }>();
-    return info?.parentType?.name === "Mutation";
-  }
-  return context.getType() === "http";
-}
-
 /** The request user only counts when it is a player row with a login. */
 function linkedPlayer(user: unknown): PolicyUser | undefined {
   const candidate = user as Partial<PolicyUser> & { sub?: string };
@@ -130,11 +119,19 @@ function argsOf(context: ExecutionContext, request: Record<string, unknown>) {
   return { params: request["params"], query: request["query"], body: request["body"] };
 }
 
+interface ResponsePath {
+  key?: unknown;
+  prev?: ResponsePath;
+}
+
+/** The root field's alias, also for a field resolver further down that operation. */
 function operationKey(context: ExecutionContext): string {
   if (context.getType<GqlContextType>() === "graphql") {
-    const key = GqlExecutionContext.create(context).getInfo<{ path?: { key?: unknown } }>()?.path
-      ?.key;
-    return String(key ?? "");
+    let path = GqlExecutionContext.create(context).getInfo<{ path?: ResponsePath }>()?.path;
+    while (path?.prev) {
+      path = path.prev;
+    }
+    return String(path?.key ?? "");
   }
   return "http";
 }

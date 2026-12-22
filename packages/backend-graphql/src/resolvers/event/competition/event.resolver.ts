@@ -1,4 +1,4 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   Comment,
   DrawCompetition,
@@ -60,6 +60,7 @@ export class EventCompetitionResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => EventCompetition)
   async eventCompetition(@Args("id", { type: () => ID }) id: string): Promise<EventCompetition> {
     const eventCompetition = IsUUID(id)
@@ -76,6 +77,7 @@ export class EventCompetitionResolver {
     return eventCompetition;
   }
 
+  @Public()
   @Query(() => PagedEventCompetition)
   async eventCompetitions(
     @Args() listArgs: ListArgs
@@ -83,6 +85,7 @@ export class EventCompetitionResolver {
     return EventCompetition.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @Query(() => [Number])
   async eventCompetitionSeasons(): Promise<number[]> {
     return EventCompetition.findAll({
@@ -92,6 +95,7 @@ export class EventCompetitionResolver {
     }).then((result) => result.map((r) => r.season));
   }
 
+  @Public()
   @ResolveField(() => [SubEventCompetition])
   async subEventCompetitions(
     @Parent() event: EventCompetition,
@@ -100,6 +104,7 @@ export class EventCompetitionResolver {
     return event.getSubEventCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Comment])
   async comments(
     @Parent() event: EventCompetition,
@@ -108,6 +113,7 @@ export class EventCompetitionResolver {
     return event.getComments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [ExceptionType], { nullable: true })
   async exceptions(@Parent() event: EventCompetition) {
     // return availability.exceptions and map the start en end as date
@@ -120,6 +126,7 @@ export class EventCompetitionResolver {
       }));
   }
 
+  @Public()
   @ResolveField(() => [InfoEventType], { nullable: true })
   async infoEvents(@Parent() event: EventCompetition) {
     // return availability.exceptions and map the start en end as date

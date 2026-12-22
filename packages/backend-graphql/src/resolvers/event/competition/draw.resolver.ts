@@ -1,4 +1,4 @@
-import { User, Authorize, globalClaim, Permission } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawCompetitionUpdateInput,
@@ -33,6 +33,7 @@ export class DrawCompetitionResolver {
     private readonly subEventLoader: SubEventCompetitionLoaderService
   ) {}
 
+  @Public()
   @Query(() => DrawCompetition)
   async drawCompetition(@Args("id", { type: () => ID }) id: string): Promise<DrawCompetition> {
     const drawCompetition = await DrawCompetition.findByPk(id);
@@ -43,21 +44,25 @@ export class DrawCompetitionResolver {
     return drawCompetition;
   }
 
+  @Public()
   @Query(() => [DrawCompetition])
   async drawCompetitions(@Args() listArgs: ListArgs): Promise<DrawCompetition[]> {
     return DrawCompetition.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => SubEventCompetition)
   async subEventCompetition(@Parent() draw: DrawCompetition): Promise<SubEventCompetition> {
     return this.subEventLoader.load(draw.subeventId) as Promise<SubEventCompetition>;
   }
 
+  @Public()
   @ResolveField(() => [EventEntry])
   async eventEntries(@Parent() draw: DrawCompetition): Promise<EventEntry[]> {
     return draw.getEventEntries();
   }
 
+  @Public()
   @ResolveField(() => [EncounterCompetition])
   async encounterCompetitions(
     @Parent() draw: DrawCompetition,

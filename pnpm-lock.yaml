@@ -1501,6 +1501,9 @@ importers:
 
   packages/backend-search:
     dependencies:
+      '@badman/backend-authorization':
+        specifier: workspace:*
+        version: link:../backend-authorization
       '@badman/backend-database':
         specifier: workspace:*
         version: link:../backend-database

@@ -84,6 +84,9 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
             scalarsMap: [{ type: Date, scalar: ResilientDateTimeScalar }],
           },
           context: ({ req }: { req: unknown }) => ({ req }),
+          // Field resolvers declare who may read them like queries do, and the global guards
+          // check that declaration on every call (BAD-486). PermGuard does its work once per request.
+          fieldResolverEnhancers: ["guards"],
           // Messages of unclassified errors stay visible until BAD-477 classifies them.
           formatError: createFormatError({ hideInternalMessages: false }),
           plugins,
