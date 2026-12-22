@@ -208,6 +208,27 @@ describe("ExportController", () => {
     });
   });
 
+  // Downloads with personal data declare who may fetch them (BAD-470); the guard refuses
+  // everyone else before the handler runs.
+  describe.each([
+    ["getExceptions", "export-exceptions:competition"],
+    ["getLocations", "export-locations:competition"],
+    ["getEnrollment", "edit:competition"],
+    ["getAvgLevel", "edit:competition"],
+  ] as const)("%s — declared policy", (method, claim) => {
+    it(`needs a login with ${claim}`, async () => {
+      await expect(authorizationOutcome(ExportController, method, { http: true })).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(ExportController, method, { http: true, user: testPlayer([]) })
+      ).resolves.toBe("PERMISSION_DENIED");
+      await expect(
+        authorizationOutcome(ExportController, method, { http: true, user: testPlayer([claim]) })
+      ).resolves.toBe("allowed");
+    });
+  });
+
   describe("GET /export/teams — validation", () => {
     it("throws BadRequestException for invalid format", async () => {
       const res = mockRes();

@@ -11,6 +11,7 @@ import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app";
+import { corsOriginCheck } from "./cors";
 
 import fmp from "@fastify/multipart";
 import { RedisIoAdapter } from "@badman/backend-websockets";
@@ -63,9 +64,7 @@ async function bootstrap() {
   Logger.debug("Compression enabled");
 
   app.enableCors({
-    origin: function (origin, callback) {
-      return callback(null, true);
-    },
+    origin: corsOriginCheck(configService.get<string>("CORS_ORIGINS")),
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
     optionsSuccessStatus: 200,

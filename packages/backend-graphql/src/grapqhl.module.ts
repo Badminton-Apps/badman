@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { LoadersModule } from "./loaders";
 import { ResilientDateTimeScalar } from "./scalars";
 import { createFormatError } from "./utils/format-error";
+import { graphqlServerSettings } from "./graphql-server-settings";
 import {
   AvailabilityModule,
   ClubResolverModule,
@@ -44,6 +45,10 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
       useFactory: async (config: ConfigService<ConfigType>) => {
         const plugins = [];
         const env = config.get<string>("NODE_ENV");
+        const settings = graphqlServerSettings({
+          env,
+          introspection: config.get<boolean | string>("GRAPHQL_INTROSPECTION"),
+        });
 
         if (env !== "production") {
           plugins.push(ApolloServerPluginLandingPageLocalDefault({ footer: false }));
@@ -57,18 +62,16 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
           plugins.push(ApolloServerPluginSchemaReporting());
           plugins.push(
             ApolloServerPluginUsageReporting({
-              sendVariableValues: { all: true },
+              sendVariableValues: settings.sendVariableValues,
             })
           );
         }
 
         return {
-          cors: {
-            origin: "*",
-          },
+          // CORS is set on the HTTP server in apps/api/src/main.ts.
           playground: false,
-          introspection: true,
-          debug: true,
+          introspection: settings.introspection,
+          debug: settings.debug,
           autoSchemaFile: join(process.cwd(), "schema.gql"),
           buildSchemaOptions: {
             scalarsMap: [{ type: Date, scalar: ResilientDateTimeScalar }],

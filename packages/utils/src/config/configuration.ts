@@ -183,6 +183,11 @@ export const configSchema = Joi.object({
   CP_CALLBACK_URL: Joi.string().optional(),
   CP_WEBHOOK_SECRET: Joi.string().optional(),
 
+  // Personal data and API exposure (BAD-470). See .env.example.
+  CORS_ORIGINS: Joi.string().allow("").optional(),
+  GRAPHQL_INTROSPECTION: Joi.boolean().empty("").optional(),
+  LIST_MAX_TAKE: Joi.number().integer().min(1).empty("").optional(),
+
   APOLLO_GRAPH_REF: Joi.when("NODE_ENV", {
     is: Joi.valid("production", "staging", "beta"),
     then: Joi.string().required(),
@@ -280,6 +285,9 @@ export type ConfigType = {
   CP_CALLBACK_URL?: string;
   CP_WEBHOOK_SECRET?: string;
   APOLLO_GRAPH_REF?: string;
+  CORS_ORIGINS?: string;
+  GRAPHQL_INTROSPECTION?: boolean;
+  LIST_MAX_TAKE?: number;
   RENDER_API_KEY: string;
   RENDER_API_URL: string;
   RENDER_WAIT_TIME?: number;

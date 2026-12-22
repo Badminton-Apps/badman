@@ -97,3 +97,50 @@ describe("ListArgs.toFindOptions", () => {
     ).not.toThrow();
   });
 });
+
+describe("ListArgs.toFindOptions — list size", () => {
+  const original = process.env["LIST_MAX_TAKE"];
+  afterEach(() => {
+    if (original === undefined) delete process.env["LIST_MAX_TAKE"];
+    else process.env["LIST_MAX_TAKE"] = original;
+  });
+
+  it("accepts a page of up to 500 rows by default", () => {
+    delete process.env["LIST_MAX_TAKE"];
+    expect(ListArgs.toFindOptions(listArgs({ take: 500 })).limit).toBe(500);
+  });
+
+  it("refuses a larger page with the maximum in the error", () => {
+    delete process.env["LIST_MAX_TAKE"];
+    expect(refusal({ take: 501 })).toMatchObject({
+      extensions: { code: ErrorCode.BAD_USER_INPUT, field: "take", max: 500 },
+    });
+  });
+
+  it("follows LIST_MAX_TAKE", () => {
+    process.env["LIST_MAX_TAKE"] = "50";
+    expect(refusal({ take: 51 })).toMatchObject({
+      extensions: { code: ErrorCode.BAD_USER_INPUT, field: "take", max: 50 },
+    });
+    expect(ListArgs.toFindOptions(listArgs({ take: 50 })).limit).toBe(50);
+  });
+
+  it.each(["", "abc", "0", "-5"])("keeps the default for an unusable LIST_MAX_TAKE %p", (value) => {
+    process.env["LIST_MAX_TAKE"] = value;
+    expect(ListArgs.toFindOptions(listArgs({ take: 500 })).limit).toBe(500);
+    expect(refusal({ take: 501 })).toMatchObject({ extensions: { max: 500 } });
+  });
+
+  it("refuses a negative page or offset", () => {
+    expect(refusal({ take: -1 })).toMatchObject({
+      extensions: { code: ErrorCode.BAD_USER_INPUT, field: "take" },
+    });
+    expect(refusal({ skip: -1 })).toMatchObject({
+      extensions: { code: ErrorCode.BAD_USER_INPUT, field: "skip" },
+    });
+  });
+
+  it("leaves a list without a page size to the resolver", () => {
+    expect(ListArgs.toFindOptions(listArgs({})).limit).toBeUndefined();
+  });
+});

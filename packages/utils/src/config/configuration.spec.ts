@@ -51,4 +51,30 @@ describe("configSchema", () => {
       ])
     );
   });
+
+  describe("API exposure settings (BAD-470)", () => {
+    const keysOf = (env: Record<string, unknown>) =>
+      failingKeys(env).filter((key) =>
+        ["CORS_ORIGINS", "GRAPHQL_INTROSPECTION", "LIST_MAX_TAKE"].includes(key)
+      );
+
+    it("accepts them set or blank", () => {
+      expect(
+        keysOf({
+          CORS_ORIGINS: "https://a.example,https://b.example",
+          GRAPHQL_INTROSPECTION: "false",
+          LIST_MAX_TAKE: "500",
+        })
+      ).toEqual([]);
+      expect(keysOf({ CORS_ORIGINS: "", GRAPHQL_INTROSPECTION: "", LIST_MAX_TAKE: "" })).toEqual(
+        []
+      );
+    });
+
+    it("rejects a list size under one and a non-boolean introspection", () => {
+      expect(keysOf({ GRAPHQL_INTROSPECTION: "maybe", LIST_MAX_TAKE: "0" })).toEqual(
+        expect.arrayContaining(["GRAPHQL_INTROSPECTION", "LIST_MAX_TAKE"])
+      );
+    });
+  });
 });

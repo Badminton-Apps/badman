@@ -109,6 +109,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim("export-exceptions:competition"))
   @Get("exceptions")
   async getExceptions(
     @User() user: Player,
@@ -147,6 +148,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim("export-locations:competition"))
   @Get("locations")
   async getLocations(
     @User() user: Player,
@@ -182,6 +184,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim("edit:competition"))
   @Get("enrollment")
   async getEnrollment(
     @User() user: Player,
@@ -220,6 +223,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim("edit:competition"))
   @Get("avg-level")
   async getAvgLevel(
     @User() user: Player,
