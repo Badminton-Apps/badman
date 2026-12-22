@@ -161,6 +161,7 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
           expect.objectContaining({
             where: { encounterId: "encounter-1", teamId: TEAM_ID },
             attributes: ["id", "rankingDate"],
+            order: [["updatedAt", "DESC"]],
           })
         );
         expect(latest).toHaveBeenCalledWith(expect.objectContaining({ onOrBefore: "2026-11-14" }));

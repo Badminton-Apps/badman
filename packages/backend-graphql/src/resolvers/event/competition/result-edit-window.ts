@@ -1,4 +1,5 @@
 import { EncounterCompetition } from "@badman/backend-database";
+import { hasEncounterStarted } from "@badman/utils";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
 
@@ -77,14 +78,6 @@ export function assertEncounterNotFinished(
       },
     }
   );
-}
-
-/** Whether the encounter's planned start (inclusive) has passed. Without a date it never starts. */
-export function hasEncounterStarted(
-  encounter: Pick<EncounterCompetition, "date">,
-  now: Date = new Date()
-): boolean {
-  return !!encounter.date && now >= new Date(encounter.date);
 }
 
 // C320 art. 75§3 and Badminton Vlaanderen (S4-V2): the team saves its line-up before the planned

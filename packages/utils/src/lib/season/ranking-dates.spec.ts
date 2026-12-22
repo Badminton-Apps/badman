@@ -67,6 +67,14 @@ describe(`ranking reference dates (process TZ ${process.env["TZ"]})`, () => {
       ).toBe("2026-12-12");
     });
 
+    it("uses the new date of an encounter moved earlier whose line-up was not saved again", () => {
+      // Saved on 1 December for Saturday 12 December, moved to Friday 4 December, checked on 5 December.
+      const dec4 = new Date("2026-12-04T19:00:00.000Z");
+      expect(
+        savedLineUpOrderRankingDate(dec4, "2026-12-12", new Date("2026-12-05T10:00:00.000Z"))
+      ).toBe("2026-12-04");
+    });
+
     it("counts the start itself as started", () => {
       expect(savedLineUpOrderRankingDate(dec12, "2026-11-14", dec12)).toBe("2026-11-14");
     });

@@ -21,6 +21,7 @@ import {
   DisciplineLevels,
   getBestPlayers,
   getBestPlayersFromTeam,
+  hasEncounterStarted,
   IsUUID,
   savedLineUpOrderRankingDate,
   SubEventTypeEnum,
@@ -485,9 +486,8 @@ export class AssemblyValidationService
     // started, a saved line-up keeps the date it was checked against before the start, also
     // when the encounter is finished on a later date (C320 art. 72§3, BAD-456).
     const now = new Date();
-    const started = !!encounter?.date && now >= new Date(encounter.date);
     const ownAssembly =
-      encounter && started
+      encounter && hasEncounterStarted(encounter, now)
         ? await Assembly.findOne({
             where: { encounterId: encounter.id, teamId: team.id },
             attributes: ["id", "rankingDate"],

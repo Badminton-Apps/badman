@@ -2,10 +2,11 @@ import {
   assertSeason,
   CalendarDate,
   calendarDate,
-  parseCalendarDate,
+  resolveCalendarDate,
   Season,
   toCalendarDate,
 } from "./calendar";
+import { hasEncounterStarted } from "./encounter-start";
 
 /**
  * Ranking reference dates, one named function per concept (spec 039, US3).
@@ -47,14 +48,14 @@ export function lineUpOrderRankingDate(
 /**
  * The reference date of the ranking that orders a saved line-up, once the
  * encounter's planned start has passed: the date the line-up was last checked
- * against before the start (`Assembly.rankingDate`, BAD-494).
+ * against before the start (`Assembly.rankingDate`, BAD-494), or the
+ * encounter's current playing date when that is earlier.
  *
  * C320 art. 72§3: an encounter finished on a later date keeps the forms of its
  * original date. Badminton Vlaanderen (BAD-456): it keeps the ranking of the
  * original date too, whatever date the encounter shows afterwards. An
- * encounter moved in advance uses the ranking of its new date: its line-up is
- * saved again before the new start, and saves before the start follow the
- * encounter's date.
+ * encounter moved in advance uses the ranking of its new date, also when its
+ * line-up was not saved again: the earlier date wins.
  *
  * Before the start, and for a line-up without a stored date, this is
  * `lineUpOrderRankingDate` of the encounter's date. A new ranking counts from
@@ -67,10 +68,12 @@ export function savedLineUpOrderRankingDate(
   keptRankingDate: CalendarDate | string | null | undefined,
   now: Date = new Date()
 ): CalendarDate {
-  const started = !!encounterDate && now >= new Date(encounterDate);
-  if (started && keptRankingDate) {
-    parseCalendarDate(keptRankingDate);
-    return keptRankingDate as CalendarDate;
+  const playingDate = lineUpOrderRankingDate(encounterDate, now);
+  if (!keptRankingDate || !hasEncounterStarted({ date: encounterDate }, now)) {
+    return playingDate;
   }
-  return lineUpOrderRankingDate(encounterDate, now);
+  // Checks that the stored value is a real calendar date (DATEONLY comes back as a string).
+  const kept = resolveCalendarDate(keptRankingDate as CalendarDate);
+  // yyyy-MM-dd strings compare in date order.
+  return kept < playingDate ? kept : playingDate;
 }

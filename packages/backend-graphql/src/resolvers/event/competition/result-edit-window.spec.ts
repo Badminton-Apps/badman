@@ -1,3 +1,4 @@
+import { hasEncounterStarted } from "@badman/utils";
 import { GraphQLError } from "graphql";
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 import { ErrorCode } from "../../../utils/error-codes";
@@ -5,7 +6,6 @@ import {
   assertEncounterNotStarted,
   assertGameLeaderWindowOpen,
   assertResultEditWindowOpen,
-  hasEncounterStarted,
   resultEditDeadline,
 } from "./result-edit-window";
 

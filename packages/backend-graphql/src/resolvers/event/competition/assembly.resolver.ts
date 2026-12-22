@@ -10,7 +10,12 @@ import {
 } from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { competitionLevels, lineUpOrderRankingDate, sortPlayers } from "@badman/utils";
+import {
+  competitionLevels,
+  hasEncounterStarted,
+  lineUpOrderRankingDate,
+  sortPlayers,
+} from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -18,11 +23,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { GraphQLError } from "graphql";
-import {
-  assertEncounterNotStarted,
-  assertGameLeaderWindowOpen,
-  hasEncounterStarted,
-} from "./result-edit-window";
+import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
 @Resolver(() => AssemblyOutput)
