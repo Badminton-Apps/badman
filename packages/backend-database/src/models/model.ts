@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Model, ModelCtor } from "sequelize-typescript";
 type ModelAttributes<T> = Omit<T, keyof Model>;
 type CreationAttributes<T> = {
@@ -9,6 +8,6 @@ type CreationAttributes<T> = {
 export class TypedModel<T> extends Model<ModelAttributes<T>, CreationAttributes<T>> {
   // provides a less strict type Model
   static get Model(): ModelCtor {
-    return this as any;
+    return this as unknown as ModelCtor;
   }
 }

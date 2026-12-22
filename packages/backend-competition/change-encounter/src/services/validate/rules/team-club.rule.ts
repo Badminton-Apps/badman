@@ -110,7 +110,7 @@ export class TeamClubRule extends Rule {
 
         if (conflictingEncounters.length > 0) {
           warnings.push({
-            message: "all.competition.change-encounter.errors.team-conflict" as any,
+            message: "all.competition.change-encounter.errors.team-conflict",
             params: {
               encounterId: workingEncounter.id,
               date: suggestedDate.date,

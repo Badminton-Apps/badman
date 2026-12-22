@@ -313,8 +313,8 @@ type TwizzitContact = {
       };
       type: string;
       location: string;
-      extraFieldAttributes: any[];
+      extraFieldAttributes: unknown[];
     };
-    value: { value: string; attributes: any[] };
+    value: { value: string; attributes: unknown[] };
   }[];
 };

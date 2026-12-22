@@ -112,7 +112,7 @@ export class LocationRule extends Rule {
         const suggestedLocation = locations.find((l) => l.id === suggestedDate.locationId);
         if (!suggestedLocation) {
           warnings.push({
-            message: "all.competition.change-encounter.errors.location-not-found" as any,
+            message: "all.competition.change-encounter.errors.location-not-found",
             params: {
               encounterId: encounter.id,
               date: suggestedDate.date,

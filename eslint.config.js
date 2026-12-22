@@ -104,6 +104,19 @@ module.exports = [
     ignores: ["**/*.spec.ts", "**/_testing/**", "**/__tests__/**"],
     rules: { "no-console": "error" },
   },
+  // Production code has no `any` (spec 041, FR-039, BAD-477): use a real type, or `unknown`
+  // and narrow it. Tests may still use `any` for partial mocks.
+  {
+    files: ["**/src/**/*.ts"],
+    ignores: [
+      "**/*.spec.ts",
+      "**/*.test.ts",
+      "**/_testing/**",
+      "**/__tests__/**",
+      "**/__integration__/**",
+    ],
+    rules: { "@typescript-eslint/no-explicit-any": "error" },
+  },
   // Job handlers use @ProcessJob, which gives every job a request id in its logs and Sentry
   // events (BAD-473). process-job.ts is the one place that wraps @Process.
   {

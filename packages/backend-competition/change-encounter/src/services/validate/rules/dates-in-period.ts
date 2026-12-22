@@ -56,7 +56,7 @@ export class DatePeriodRule extends Rule {
         // Compared on the Brussels calendar date, so a time earlier today still counts.
         if (toCalendarDate(new Date(suggestedDate.date)) < today) {
           errors.push({
-            message: "all.competition.change-encounter.errors.past-date" as any,
+            message: "all.competition.change-encounter.errors.past-date",
             params: {
               encounterId: encounter.id,
               date: suggestedDate.date,
@@ -69,7 +69,7 @@ export class DatePeriodRule extends Rule {
         // Same day as the current date, or outside the period: a warning
         if (encounter.date && isSameDay(suggestedDate.date, encounter.date)) {
           warnings.push({
-            message: "all.competition.change-encounter.errors.same-date" as any,
+            message: "all.competition.change-encounter.errors.same-date",
             params: {
               encounterId: encounter.id,
               date: suggestedDate.date,
