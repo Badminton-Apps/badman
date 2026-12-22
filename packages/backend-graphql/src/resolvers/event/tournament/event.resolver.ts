@@ -17,7 +17,7 @@ import {
   RankingSystemService,
   StartVisualRankingDate,
 } from "@badman/backend-ranking";
-import { IsUUID } from "@badman/utils";
+import { IsUUID, LoggingAction } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import {
@@ -38,6 +38,7 @@ import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
 import { SyncSubEventOptions } from "./subevent.resolver";
+import { AuditService } from "../../../services";
 
 @ObjectType()
 export class PagedEventTournament {
@@ -252,6 +253,16 @@ export class EventTournamentResolver {
       await eventTournament.destroy({
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "EventTournament",
+          id: eventTournament.id,
+          before: { name: eventTournament.name },
+        },
+        transaction
+      );
 
       await transaction.commit();
 

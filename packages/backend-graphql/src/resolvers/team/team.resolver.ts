@@ -26,6 +26,7 @@ import {
   mergeBaseLevels,
   SubEventTypeEnum,
   TeamMembershipType,
+  LoggingAction,
 } from "@badman/utils";
 import {
   BadRequestException,
@@ -55,6 +56,7 @@ import {
   isClubLocation,
 } from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
+import { AuditService } from "../../services";
 
 @Resolver(() => Team)
 export class TeamsResolver {
@@ -381,6 +383,12 @@ export class TeamsResolver {
         throw new UnauthorizedException(`You do not have permission to delete teams`);
       }
 
+      const teams = await Team.findAll({
+        attributes: ["id", "name", "clubId", "season"],
+        where: { clubId, season },
+        transaction,
+      });
+
       await Team.destroy({
         where: {
           clubId,
@@ -388,6 +396,19 @@ export class TeamsResolver {
         },
         transaction,
       });
+
+      for (const team of teams) {
+        await AuditService.record(
+          {
+            action: LoggingAction.RecordDeleted,
+            actorId: user.id,
+            entity: "Team",
+            id: team.id,
+            before: { name: team.name, clubId: team.clubId, season: team.season },
+          },
+          transaction
+        );
+      }
 
       await transaction.commit();
       return true;
@@ -798,6 +819,16 @@ export class TeamsResolver {
       }
 
       await dbTeam.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: dbTeam.id,
+          before: { name: dbTeam.name, clubId: dbTeam.clubId, season: dbTeam.season },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return true;

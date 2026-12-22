@@ -14,7 +14,7 @@ import {
   Role,
   Team,
 } from "@badman/backend-database";
-import { IsUUID } from "@badman/utils";
+import { IsUUID, LoggingAction } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import {
   Args,
@@ -37,6 +37,7 @@ import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
 import { ClubMembershipService } from "./club-membership.service";
 import { clubOfMembership } from "./club.policies";
+import { AuditService } from "../../services";
 
 @ObjectType()
 export class PagedClub {
@@ -249,6 +250,16 @@ export class ClubsResolver {
       }
 
       await clubDb.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Club",
+          id: clubDb.id,
+          before: { name: clubDb.name, clubId: clubDb.clubId },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

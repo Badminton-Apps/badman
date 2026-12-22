@@ -3,11 +3,14 @@ import { ForbiddenException, NotFoundException, UnauthorizedException } from "@n
 import { Sequelize } from "sequelize-typescript";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Club, Player, Role } from "@badman/backend-database";
+import { LoggingAction } from "@badman/utils";
+import { AuditService } from "../../services";
 import { RoleResolver } from "./role.resolver";
 
 describe("RoleResolver", () => {
   let resolver: RoleResolver;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock; LOCK: { UPDATE: string } };
+  let audit: jest.SpyInstance;
 
   const buildUser = (allowed: boolean) =>
     ({
@@ -25,7 +28,7 @@ describe("RoleResolver", () => {
     addPlayer: jest.fn(),
     addPlayers: jest.fn(),
     removePlayer: jest.fn(),
-    getClaims: jest.fn(),
+    getClaims: jest.fn().mockResolvedValue([]),
     getPlayers: jest.fn(),
   } as unknown as Role;
 
@@ -43,6 +46,7 @@ describe("RoleResolver", () => {
     }).compile();
 
     resolver = module.get<RoleResolver>(RoleResolver);
+    audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -158,6 +162,7 @@ describe("RoleResolver", () => {
         locked: false,
         update: jest.fn().mockResolvedValue(undefined),
         setClaims: jest.fn().mockResolvedValue(undefined),
+        getClaims: jest.fn().mockResolvedValue([]),
         ...overrides,
       }) as unknown as Role & { update: jest.Mock; setClaims: jest.Mock };
     const clubRoleAdmin = () => testPlayer(["club-uuid_edit:role"]) as unknown as Player;
@@ -235,6 +240,7 @@ describe("RoleResolver", () => {
         locked: true,
         update: jest.fn().mockResolvedValue(undefined),
         setClaims: jest.fn().mockResolvedValue(undefined),
+        getClaims: jest.fn().mockResolvedValue([]),
         destroy: jest.fn().mockResolvedValue(undefined),
         addPlayer: jest.fn().mockResolvedValue(undefined),
         removePlayer: jest.fn().mockResolvedValue(undefined),
@@ -412,7 +418,7 @@ describe("RoleResolver", () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(role);
       jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB } as Club);
 
-      await expect(resolver.relinkRole(ROLE, CLUB)).resolves.toBe(role);
+      await expect(resolver.relinkRole(buildUser(true), ROLE, CLUB)).resolves.toBe(role);
       expect(role.update).toHaveBeenCalledWith({ linkId: CLUB }, expect.anything());
       expect(mockTransaction.commit).toHaveBeenCalled();
     });
@@ -422,7 +428,7 @@ describe("RoleResolver", () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(role);
       jest.spyOn(Club, "findByPk").mockResolvedValue(null);
 
-      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toMatchObject({
+      await expect(resolver.relinkRole(buildUser(true), ROLE, CLUB)).rejects.toMatchObject({
         extensions: { code: "BAD_USER_INPUT", field: "linkId" },
       });
       expect(role.update).not.toHaveBeenCalled();
@@ -432,14 +438,16 @@ describe("RoleResolver", () => {
       const role = { id: ROLE, linkType: "global", update: jest.fn() } as unknown as Role;
       jest.spyOn(Role, "findByPk").mockResolvedValue(role);
 
-      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toMatchObject({
+      await expect(resolver.relinkRole(buildUser(true), ROLE, CLUB)).rejects.toMatchObject({
         extensions: { code: "BAD_USER_INPUT", field: "roleId" },
       });
     });
 
     it("throws NotFoundException for an unknown role", async () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(null);
-      await expect(resolver.relinkRole(ROLE, CLUB)).rejects.toThrow(NotFoundException);
+      await expect(resolver.relinkRole(buildUser(true), ROLE, CLUB)).rejects.toThrow(
+        NotFoundException
+      );
     });
   });
 
@@ -548,6 +556,197 @@ describe("RoleResolver", () => {
       });
       expect(mockTransaction.commit).toHaveBeenCalled();
       expect(result).toBe(true);
+    });
+  });
+
+  describe("audit entries (BAD-473)", () => {
+    const user = buildUser(true);
+    const role = () =>
+      ({
+        id: "role-uuid",
+        name: "Admins",
+        description: "Club admins",
+        locked: false,
+        linkId: "club-uuid",
+        linkType: "club",
+        update: jest.fn(async function (this: Role, changes: Partial<Role>) {
+          Object.assign(this, changes);
+          return this;
+        }),
+        setClaims: jest.fn(),
+        getClaims: jest.fn().mockResolvedValue([{ id: "c-old" }]),
+        destroy: jest.fn(),
+        addPlayer: jest.fn(),
+        addPlayers: jest.fn(),
+        removePlayer: jest.fn(),
+      }) as unknown as Role;
+
+    it("records a role change with its claims before and after, before committing", async () => {
+      const dbRole = role();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
+      mockTransaction.commit.mockImplementation(() => {
+        expect(audit).toHaveBeenCalled();
+      });
+
+      await resolver.updateRole(user, {
+        id: "role-uuid",
+        name: "Board",
+        claims: [{ id: "c-new" }],
+      } as any);
+
+      expect(audit).toHaveBeenCalledWith(
+        {
+          action: LoggingAction.RoleChanged,
+          actorId: "user-uuid",
+          entity: "Role",
+          id: "role-uuid",
+          before: expect.objectContaining({ name: "Admins", claimIds: ["c-old"] }),
+          after: expect.objectContaining({ name: "Board", claimIds: ["c-new"] }),
+        },
+        mockTransaction
+      );
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    it("leaves the claims out when they do not change", async () => {
+      const dbRole = role();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
+
+      await resolver.updateRole(user, { id: "role-uuid", name: "Board" } as any);
+
+      const [{ before, after }] = audit.mock.calls[0];
+      expect(before).not.toHaveProperty("claimIds");
+      expect(after).not.toHaveProperty("claimIds");
+      expect(dbRole.getClaims).not.toHaveBeenCalled();
+    });
+
+    it("records nothing when the change fails", async () => {
+      const dbRole = role();
+      (dbRole.update as jest.Mock).mockRejectedValue(new Error("db fail"));
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
+
+      await expect(resolver.updateRole(user, { id: "role-uuid" } as any)).rejects.toThrow();
+
+      expect(audit).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    it("rolls the change back when the entry cannot be written", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+      audit.mockRejectedValue(new Error("log fail"));
+
+      await expect(resolver.updateRole(user, { id: "role-uuid" } as any)).rejects.toThrow(
+        "log fail"
+      );
+
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    it("records a new role", async () => {
+      const dbRole = role();
+      jest.spyOn(Role, "create").mockResolvedValue(dbRole);
+
+      await resolver.createRole(user, {
+        name: "Admins",
+        linkId: "club-uuid",
+        linkType: "club",
+        claims: [{ id: "c1" }],
+      } as any);
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleChanged,
+          id: "role-uuid",
+          before: null,
+          after: expect.objectContaining({ name: "Admins", claimIds: ["c1"] }),
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records a relink", async () => {
+      const ROLE = "11111111-2222-4333-8444-555555555555";
+      const CLUB = "22222222-3333-4444-8555-666666666666";
+      const dbRole = role();
+      jest.spyOn(Role, "findByPk").mockResolvedValue(dbRole);
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB } as Club);
+
+      await resolver.relinkRole(user, ROLE, CLUB);
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleChanged,
+          actorId: "user-uuid",
+          before: { linkId: "club-uuid" },
+          after: { linkId: CLUB },
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records a deleted role", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+
+      await resolver.deleteRole(user, "role-uuid");
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleDeleted,
+          entity: "Role",
+          id: "role-uuid",
+          before: expect.objectContaining({ name: "Admins", linkId: "club-uuid" }),
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records an added member", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await resolver.addPlayerToRole(user, "role-uuid", "p1");
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleMembersChanged,
+          id: "role-uuid",
+          after: { added: ["p1"] },
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records the members added in bulk", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+      jest
+        .spyOn(Player, "findAll")
+        .mockResolvedValue([{ id: "p1" }, { id: "p2" }] as unknown as Player[]);
+
+      await resolver.updateRolePlayers(user, "role-uuid", ["p1", "p2"]);
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleMembersChanged,
+          after: { added: ["p1", "p2"] },
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records a removed member", async () => {
+      jest.spyOn(Role, "findByPk").mockResolvedValue(role());
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p1" } as Player);
+
+      await resolver.removePlayerFromRole(user, "role-uuid", "p1");
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: LoggingAction.RoleMembersChanged,
+          after: { removed: ["p1"] },
+        }),
+        mockTransaction
+      );
     });
   });
 });

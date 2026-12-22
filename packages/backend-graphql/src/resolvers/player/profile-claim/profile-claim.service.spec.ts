@@ -8,6 +8,8 @@ import {
 import { GraphQLError } from "graphql";
 import { Op, UniqueConstraintError } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
+import { LoggingAction } from "@badman/utils";
+import { AuditService } from "../../../services";
 import { ProfileClaimService } from "./profile-claim.service";
 import { ProfileClaimStatus } from "./profile-claim.types";
 
@@ -41,9 +43,11 @@ function expectLoginLocked(sub: string) {
 describe("ProfileClaimService", () => {
   let userinfo: { emailOf: jest.Mock };
   let service: ProfileClaimService;
+  let audit: jest.SpyInstance;
 
   beforeEach(() => {
     query.mockReset();
+    audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
     userinfo = { emailOf: jest.fn() };
     service = new ProfileClaimService(sequelize, userinfo as unknown as Auth0UserinfoService);
   });
@@ -85,6 +89,27 @@ describe("ProfileClaimService", () => {
       const closeWhere = closeRequests.mock.calls[0][1].where as Record<string | symbol, unknown>;
       expect(closeWhere["status"]).toBe(ProfileClaimRequestStatus.PENDING);
       expect(closeWhere[Op.or]).toEqual([{ sub: "auth0|new" }, { playerId: P1 }]);
+    });
+
+    it("records the link in the same transaction (BAD-473)", async () => {
+      profile({});
+      userinfo.emailOf.mockResolvedValue({ email: "jan@club.be", emailVerified: true });
+      jest.spyOn(Player, "findOne").mockResolvedValue(null);
+      jest.spyOn(Player, "update").mockResolvedValue([1] as never);
+      jest.spyOn(ProfileClaimRequest, "update").mockResolvedValue([0] as never);
+
+      await service.claim(login(), P1);
+
+      expect(audit).toHaveBeenCalledWith(
+        {
+          action: LoggingAction.ProfileClaimed,
+          actorId: P1,
+          entity: "Player",
+          id: P1,
+          after: { linkedBy: "verified email" },
+        },
+        transaction
+      );
     });
 
     it.each([
@@ -249,6 +274,36 @@ describe("ProfileClaimService", () => {
         { transaction }
       );
     });
+
+    it.each([
+      [true, ProfileClaimRequestStatus.APPROVED],
+      [false, ProfileClaimRequestStatus.REJECTED],
+    ])(
+      "records the decision (approve: %s) in the same transaction (BAD-473)",
+      async (approve, status) => {
+        request({});
+        jest.spyOn(Player, "findOne").mockResolvedValue(null);
+        jest.spyOn(Player, "update").mockResolvedValue([1] as never);
+        jest.spyOn(ProfileClaimRequest, "update").mockResolvedValue([0] as never);
+        jest.spyOn(Player, "findByPk").mockResolvedValue({ id: P1 } as Player);
+
+        await service.decide(R1, approve, decider);
+
+        // An approval links the profile; only the decision is recorded, not a second claim.
+        expect(audit).toHaveBeenCalledTimes(1);
+        expect(audit).toHaveBeenCalledWith(
+          {
+            action: LoggingAction.ProfileClaimDecided,
+            actorId: "admin",
+            entity: "ProfileClaimRequest",
+            id: R1,
+            before: { status: ProfileClaimRequestStatus.PENDING },
+            after: { status, playerId: P1 },
+          },
+          transaction
+        );
+      }
+    );
 
     it("rejecting leaves the profile alone", async () => {
       const row = request({});

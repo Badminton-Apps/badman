@@ -9,7 +9,7 @@ import {
   RoleUpdateInput,
   Team,
 } from "@badman/backend-database";
-import { SecurityType } from "@badman/utils";
+import { LoggingAction, SecurityType } from "@badman/utils";
 import {
   ForbiddenException,
   Logger,
@@ -20,7 +20,19 @@ import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nest
 import { Sequelize } from "sequelize-typescript";
 import { Authorize, globalClaim, User } from "@badman/backend-authorization";
 import { GraphQLError } from "graphql";
+import { AuditService } from "../../services";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
+
+/** What an audit entry keeps of a role (BAD-473). */
+function roleFields(role: Role) {
+  return {
+    name: role.name,
+    description: role.description,
+    locked: !!role.locked,
+    linkId: role.linkId,
+    linkType: role.linkType,
+  };
+}
 
 @Resolver(() => Role)
 export class RoleResolver {
@@ -100,6 +112,13 @@ export class RoleResolver {
 
     const transaction = await this._sequelize.transaction();
     try {
+      const before: Record<string, unknown> = roleFields(dbRole);
+      if (claims) {
+        before["claimIds"] = (await dbRole.getClaims({ attributes: ["id"], transaction })).map(
+          (c) => c.id
+        );
+      }
+
       await dbRole.update(changes, { transaction });
 
       // Without `claims` the role keeps its claims.
@@ -109,6 +128,21 @@ export class RoleResolver {
           { transaction }
         );
       }
+
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          before,
+          after: {
+            ...roleFields(dbRole),
+            ...(claims ? { claimIds: claims.map((c) => c.id) } : {}),
+          },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return dbRole;
@@ -127,6 +161,7 @@ export class RoleResolver {
   @Authorize(globalClaim("edit:claims"))
   @Mutation(() => Role)
   async relinkRole(
+    @User() user: Player,
     @Args("roleId", { type: () => ID }) roleId: string,
     @Args("linkId", { type: () => ID }) linkId: string
   ) {
@@ -148,7 +183,19 @@ export class RoleResolver {
 
     const transaction = await this._sequelize.transaction();
     try {
+      const before = { linkId: dbRole.linkId };
       await dbRole.update({ linkId }, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          before,
+          after: { linkId },
+        },
+        transaction
+      );
       await transaction.commit();
       return dbRole;
     } catch (error) {
@@ -178,6 +225,16 @@ export class RoleResolver {
     const transaction = await this._sequelize.transaction();
     try {
       await dbRole.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleDeleted,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          before: roleFields(dbRole),
+        },
+        transaction
+      );
       await transaction.commit();
       return true;
     } catch (error) {
@@ -214,6 +271,21 @@ export class RoleResolver {
       await dbRole.setClaims(
         createRoleData?.claims?.map((c) => c.id),
         { transaction }
+      );
+
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          before: null,
+          after: {
+            ...roleFields(dbRole),
+            claimIds: createRoleData?.claims?.map((c) => c.id) ?? [],
+          },
+        },
+        transaction
       );
 
       await transaction.commit();
@@ -261,6 +333,16 @@ export class RoleResolver {
       await dbRole.addPlayer(dbPlayer, {
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleMembersChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          after: { added: [dbPlayer.id] },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();
@@ -309,6 +391,16 @@ export class RoleResolver {
 
       // Update role players
       await dbRole.addPlayers(dbPlayers, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleMembersChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          after: { added: dbPlayers.map((p) => p.id) },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();
@@ -372,6 +464,16 @@ export class RoleResolver {
       await dbRole.removePlayer(dbPlayer, {
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RoleMembersChanged,
+          actorId: user.id,
+          entity: "Role",
+          id: dbRole.id,
+          after: { removed: [dbPlayer.id] },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

@@ -2,11 +2,14 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Claim, Player } from "@badman/backend-database";
+import { LoggingAction } from "@badman/utils";
+import { AuditService } from "../../services";
 import { ClaimResolver } from "./claim.resolver";
 
 describe("ClaimResolver", () => {
   let resolver: ClaimResolver;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
+  let audit: jest.SpyInstance;
 
   const buildUser = (allowed: boolean) =>
     ({
@@ -28,6 +31,7 @@ describe("ClaimResolver", () => {
     }).compile();
 
     resolver = module.get<ClaimResolver>(ClaimResolver);
+    audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -75,7 +79,10 @@ describe("ClaimResolver", () => {
     });
 
     it("adds claim and commits on success", async () => {
-      const fakePlayer = { addClaim: jest.fn().mockResolvedValue(undefined) } as unknown as Player;
+      const fakePlayer = {
+        hasClaim: jest.fn().mockResolvedValue(false),
+        addClaim: jest.fn().mockResolvedValue(undefined),
+      } as unknown as Player;
       jest.spyOn(Player, "findByPk").mockResolvedValue(fakePlayer);
       const result = await resolver.assignClaim(buildUser(true), "c-uuid", "p-uuid", true);
       expect(fakePlayer.addClaim).toHaveBeenCalledWith("c-uuid", { transaction: mockTransaction });
@@ -85,6 +92,7 @@ describe("ClaimResolver", () => {
 
     it("removes claim when active=false", async () => {
       const fakePlayer = {
+        hasClaim: jest.fn().mockResolvedValue(false),
         removeClaim: jest.fn().mockResolvedValue(undefined),
       } as unknown as Player;
       jest.spyOn(Player, "findByPk").mockResolvedValue(fakePlayer);
@@ -96,6 +104,7 @@ describe("ClaimResolver", () => {
 
     it("rolls back on error", async () => {
       const fakePlayer = {
+        hasClaim: jest.fn().mockResolvedValue(false),
         addClaim: jest.fn().mockRejectedValue(new Error("db fail")),
       } as unknown as Player;
       jest.spyOn(Player, "findByPk").mockResolvedValue(fakePlayer);
@@ -126,6 +135,7 @@ describe("ClaimResolver", () => {
 
     it("processes all claims and commits on success", async () => {
       const fakePlayer = {
+        hasClaim: jest.fn().mockResolvedValue(false),
         addClaim: jest.fn().mockResolvedValue(undefined),
         removeClaim: jest.fn().mockResolvedValue(undefined),
       } as unknown as Player;
@@ -140,12 +150,91 @@ describe("ClaimResolver", () => {
 
     it("rolls back on error during processing", async () => {
       const fakePlayer = {
+        hasClaim: jest.fn().mockResolvedValue(false),
         addClaim: jest.fn().mockRejectedValue(new Error("bulk fail")),
       } as unknown as Player;
       jest.spyOn(Player, "findByPk").mockResolvedValue(fakePlayer);
       await expect(
         resolver.assignClaims(buildUser(true), [{ playerId: "p1", claimId: "c1", active: true }])
       ).rejects.toThrow("bulk fail");
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+  });
+
+  describe("audit entries (BAD-473)", () => {
+    const player = (id: string) =>
+      ({
+        id,
+        hasClaim: jest.fn().mockResolvedValue(false),
+        addClaim: jest.fn(),
+        removeClaim: jest.fn(),
+      }) as unknown as Player;
+
+    it("records a granted claim with what the player had before", async () => {
+      const target = player("p1");
+      jest.spyOn(Player, "findByPk").mockResolvedValue(target);
+
+      await resolver.assignClaim(buildUser(true), "c1", "p1", true);
+
+      expect(audit).toHaveBeenCalledWith(
+        {
+          action: LoggingAction.ClaimChanged,
+          actorId: "user-uuid",
+          entity: "Player",
+          id: "p1",
+          before: { claimId: "c1", active: false },
+          after: { claimId: "c1", active: true },
+        },
+        mockTransaction
+      );
+    });
+
+    it("records a revoked claim", async () => {
+      const target = player("p1");
+      (target.hasClaim as jest.Mock).mockResolvedValue(true);
+      jest.spyOn(Player, "findByPk").mockResolvedValue(target);
+
+      await resolver.assignClaim(buildUser(true), "c1", "p1", false);
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          before: { claimId: "c1", active: true },
+          after: { claimId: "c1", active: false },
+        }),
+        mockTransaction
+      );
+    });
+
+    it("records each claim of a batch, before committing", async () => {
+      jest.spyOn(Player, "findByPk").mockImplementation(async (id) => player(String(id)));
+      mockTransaction.commit.mockImplementation(() => {
+        expect(audit).toHaveBeenCalledTimes(2);
+      });
+
+      await resolver.assignClaims(buildUser(true), [
+        { playerId: "p1", claimId: "c1", active: true },
+        { playerId: "p2", claimId: "c2", active: false },
+      ]);
+
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "p1", after: { claimId: "c1", active: true } }),
+        mockTransaction
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "p2", after: { claimId: "c2", active: false } }),
+        mockTransaction
+      );
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    it("rolls the claim change back when the entry cannot be written", async () => {
+      jest.spyOn(Player, "findByPk").mockResolvedValue(player("p1"));
+      audit.mockRejectedValue(new Error("log fail"));
+
+      await expect(resolver.assignClaim(buildUser(true), "c1", "p1", true)).rejects.toThrow(
+        "log fail"
+      );
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
   });

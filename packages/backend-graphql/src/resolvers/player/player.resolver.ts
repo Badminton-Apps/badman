@@ -29,7 +29,13 @@ import {
   Role,
   normaliseLoginSub,
 } from "@badman/backend-database";
-import { IsUUID, competitionLevels, enrollmentSeason, getRankingProtected } from "@badman/utils";
+import {
+  IsUUID,
+  competitionLevels,
+  enrollmentSeason,
+  getRankingProtected,
+  LoggingAction,
+} from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import {
   Args,
@@ -50,6 +56,7 @@ import { ErrorCode, ListArgs, WhereArgs, queryFixer } from "../../utils";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerAssociationService } from "./player-association.service";
 import { canSeeSide, getGameLineupAccess } from "../event/competition/lineup-visibility";
+import { AuditService } from "../../services";
 
 const PLAYERS_DEFAULT_TAKE = 25;
 const PLAYERS_MAX_TAKE = 200;
@@ -456,6 +463,17 @@ export class PlayersResolver {
 
       // destroy player
       await player.destroy({ transaction });
+      // Only the member id: the entry outlives the profile, its personal data does not.
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Player",
+          id: player.id,
+          before: { memberId: player.memberId },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

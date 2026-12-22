@@ -15,7 +15,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
-import { isFederationRankingSystem, RankingSystems } from "@badman/utils";
+import { isFederationRankingSystem, RankingSystems, LoggingAction } from "@badman/utils";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { User } from "@badman/backend-authorization";
@@ -24,6 +24,7 @@ import { ListArgs } from "../../utils";
 import { CacheControl } from "../../decorators";
 import { Op, Transaction } from "sequelize";
 import moment from "moment";
+import { AuditService } from "../../services";
 
 /**
  * The values of a copy of a ranking system. A copy is Badman's own system,
@@ -474,6 +475,16 @@ export class RankingSystemResolver {
       await dbSystem.destroy({
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingSystem",
+          id: dbSystem.id,
+          before: { name: dbSystem.name },
+        },
+        transaction
+      );
 
       await transaction.commit();
       this.rankingSystemService.invalidate();
