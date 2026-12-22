@@ -223,26 +223,51 @@ describe("ExceptionRule", () => {
       expect(result.warnings).toHaveLength(1);
       expect(result.errors).toHaveLength(0);
     });
+
+    it("refuses a proposed date on an event with allowCompetition null, without a discouraged-day warning", async () => {
+      const infoEvent = {
+        name: "NullFlag",
+        start: new Date("2026-09-11T22:00:00.000Z"),
+        end: new Date("2026-09-11T22:00:00.000Z"),
+        allowCompetition: null,
+      } as unknown as InfoEvent;
+      const encounter = makeEncounter("enc-1", SEP_18);
+      const result = await rule.validate(
+        makeData(encounter, [infoEvent], [{ date: SEP_12, locationId: "loc-1" }])
+      );
+
+      expect(result.errors?.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.exception-day",
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
   });
 
-  describe("findEncountersOnExceptionDays helper", () => {
-    it("returns empty when infoEvents is empty", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_12, "enc-1", []);
-      expect(result).toHaveLength(0);
+  describe("infoEventsOn helper", () => {
+    it("returns nothing when there are no info events", () => {
+      expect(rule.infoEventsOn(SEP_12, [])).toEqual({ forbidden: [], discouraged: [] });
     });
 
-    it("returns a match when date falls within a blocked window (inclusive)", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_12, "enc-1", [YONEXBI]);
-      expect(result).toHaveLength(1);
-      expect(result[0].params).toMatchObject({
-        encounterId: "enc-1",
-        exceptionName: "YonexBI",
+    it("finds a forbidden day when the date falls within its window (inclusive)", () => {
+      expect(rule.infoEventsOn(SEP_12, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [YONEXBI],
+        discouraged: [],
       });
     });
 
-    it("returns nothing when date is outside the blocked window", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_18, "enc-1", [YONEXBI]);
-      expect(result).toHaveLength(0);
+    it("finds a discouraged day when competition is allowed", () => {
+      const vkDate = new Date("2026-11-21T18:00:00.000Z");
+      expect(rule.infoEventsOn(vkDate, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [],
+        discouraged: [VK],
+      });
+    });
+
+    it("returns nothing when the date is outside every window", () => {
+      expect(rule.infoEventsOn(SEP_18, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [],
+        discouraged: [],
+      });
     });
   });
 

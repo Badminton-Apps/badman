@@ -69,13 +69,14 @@ describe("EncounterValidationService", () => {
     expect(service).toBeDefined();
   });
 
-  it("loads the sub-event type the competition-week check needs (BAD-465)", async () => {
+  it("loads the event level and sub-event type the competition-week check needs (BAD-465)", async () => {
     const data = await service.fetchData({
       teamId: encounter.homeTeamId ?? "",
       encounterId: encounter.id,
     });
 
     expect(data.draw.subEventCompetition?.eventType).toBe(SubEventTypeEnum.MX);
+    expect(data.draw.subEventCompetition?.eventCompetition?.type).toBe(LevelType.PROV);
   });
 });
 

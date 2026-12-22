@@ -1,5 +1,7 @@
+import { getISOWeek, getISOWeekYear } from "date-fns";
 import { SubEventTypeEnum } from "../enums";
 import {
+  addDays,
   assertSeason,
   BRUSSELS_TIME_ZONE,
   calendarDate,
@@ -8,6 +10,7 @@ import {
   resolveCalendarDate,
   Season,
 } from "./calendar";
+import { competitionSeasonWindow } from "./season";
 
 /**
  * The competition calendar: which weeks belong to which competition, and the
@@ -40,13 +43,10 @@ export function isoWeek(
   timeZone: string = BRUSSELS_TIME_ZONE
 ): { year: number; week: number } {
   const { year, month, day } = parseCalendarDate(resolveCalendarDate(at, timeZone));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  const isoDay = date.getUTCDay() || 7;
-  // The Thursday of the same week decides the ISO year
-  date.setUTCDate(date.getUTCDate() + 4 - isoDay);
-  const isoYear = date.getUTCFullYear();
-  const dayOfYear = (date.getTime() - Date.UTC(isoYear, 0, 1)) / 86_400_000;
-  return { year: isoYear, week: Math.floor(dayOfYear / 7) + 1 };
+  // date-fns reads the date in the process timezone: noon of the calendar
+  // date there has the same weekday and week in every timezone.
+  const local = new Date(year, month - 1, day, 12);
+  return { year: getISOWeekYear(local), week: getISOWeek(local) };
 }
 
 /**
@@ -112,12 +112,6 @@ export function easterSunday(year: number): CalendarDate {
   return calendarDate(year, month, day);
 }
 
-function addDays(date: CalendarDate, days: number): CalendarDate {
-  const { year, month, day } = parseCalendarDate(date);
-  const next = new Date(Date.UTC(year, month - 1, day + days));
-  return calendarDate(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
-}
-
 /** The holidays of a calendar year, in date order. */
 function holidaysOfYear(year: number): { date: CalendarDate; holiday: CompetitionHoliday }[] {
   const easter = easterSunday(year);
@@ -143,9 +137,7 @@ function holidaysOfYear(year: number): { date: CalendarDate; holiday: Competitio
 export function competitionHolidays(
   season: Season
 ): { date: CalendarDate; holiday: CompetitionHoliday }[] {
-  assertSeason(season);
-  const from = calendarDate(season, 9, 1);
-  const to = calendarDate(season + 1, 4, 30);
+  const { from, to } = competitionSeasonWindow(season);
   return [...holidaysOfYear(season), ...holidaysOfYear(season + 1)].filter(
     ({ date }) => date >= from && date <= to
   );

@@ -123,17 +123,17 @@ export function storedInstant(date: CalendarDate): Date {
  */
 export function brusselsDayRange(range: CalendarRange): { start: Date; endExclusive: Date } {
   parseCalendarDate(range.from);
-  const to = parseCalendarDate(range.to);
+  parseCalendarDate(range.to);
   if (range.from > range.to) {
     throw new RangeError(`Calendar range starts after it ends: ${range.from} > ${range.to}`);
   }
 
-  const dayAfter = new Date(Date.UTC(to.year, to.month - 1, to.day + 1));
-  const dayAfterDate = calendarDate(
-    dayAfter.getUTCFullYear(),
-    dayAfter.getUTCMonth() + 1,
-    dayAfter.getUTCDate()
-  );
+  return { start: storedInstant(range.from), endExclusive: storedInstant(addDays(range.to, 1)) };
+}
 
-  return { start: storedInstant(range.from), endExclusive: storedInstant(dayAfterDate) };
+/** The calendar date `days` days after `date` (before it when negative). */
+export function addDays(date: CalendarDate, days: number): CalendarDate {
+  const { year, month, day } = parseCalendarDate(date);
+  const result = new Date(Date.UTC(year, month - 1, day + days));
+  return calendarDate(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
 }

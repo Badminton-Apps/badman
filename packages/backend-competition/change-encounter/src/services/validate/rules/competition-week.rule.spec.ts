@@ -1,13 +1,14 @@
 import { alsoRunInTimezone } from "../../../../../../../jest.also-run-in-timezone";
 import { DrawCompetition, EncounterCompetition } from "@badman/backend-database";
-import { SubEventTypeEnum } from "@badman/utils";
+import { LevelType, SubEventTypeEnum } from "@badman/utils";
 import { EncounterValidationData } from "../../../models";
 import { CompetitionWeekRule } from "./competition-week.rule";
 
 // C320 art. 26§6: in 2026-27 the mixed competition plays in the even ISO weeks
 // and the men's and women's competition in the odd weeks. Badminton Vlaanderen
 // (S5-V7, S5-V17): a move to a week of the other competition is allowed, with a
-// warning, both ways.
+// warning, both ways. The split is for the Flemish competition: provincial and
+// league events only.
 const ENCOUNTER_ID = "enc-1";
 
 // November and December 2026 are winter time in Brussels (UTC+1).
@@ -16,14 +17,17 @@ const brussels = (local: string) => new Date(`${local}+01:00`);
 const data = (
   eventType: SubEventTypeEnum | undefined,
   current: Date,
-  suggested?: Date[]
+  suggested?: Date[],
+  level: LevelType | null = LevelType.PROV
 ): EncounterValidationData => ({
   encounter: { id: ENCOUNTER_ID, date: current } as EncounterCompetition,
   suggestedDates: suggested?.map((date) => ({ date, locationId: "loc-1" })),
   locations: [],
   encountersSem1: [],
   encountersSem2: [],
-  draw: { subEventCompetition: { eventType } } as unknown as DrawCompetition,
+  draw: {
+    subEventCompetition: { eventType, eventCompetition: { type: level } },
+  } as unknown as DrawCompetition,
   season: 2026,
   semseter1: true,
   index: 0,
@@ -124,13 +128,44 @@ describe("CompetitionWeekRule", () => {
     expect(result.warnings?.map((w) => (w.params as { week: number }).week)).toEqual([49]);
   });
 
-  it("does not check national sub-events", async () => {
+  it("checks league events too", async () => {
     const result = await rule.validate(
-      data(SubEventTypeEnum.NATIONAL, brussels("2026-11-14T19:00:00"), [
-        brussels("2026-11-21T19:00:00"),
-      ])
+      data(
+        SubEventTypeEnum.MX,
+        brussels("2026-11-14T19:00:00"),
+        [brussels("2026-11-21T19:00:00")],
+        LevelType.LIGA
+      )
     );
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings?.map((w) => w.message)).toEqual([
+      "all.competition.change-encounter.errors.men-women-week",
+    ]);
+  });
+
+  // As production has them: the sync gives national events MX sub-events.
+  it("does not check a national event with a mixed sub-event", async () => {
+    const result = await rule.validate(
+      data(
+        SubEventTypeEnum.MX,
+        brussels("2026-11-14T19:00:00"),
+        [brussels("2026-11-21T19:00:00")],
+        LevelType.NATIONAL
+      )
+    );
+    expect(result).toEqual({ valid: true, errors: [], warnings: [] });
+  });
+
+  // Youth and recreational competitions have no level.
+  it("does not check an event without a level", async () => {
+    const result = await rule.validate(
+      data(
+        SubEventTypeEnum.M,
+        brussels("2026-11-21T19:00:00"),
+        [brussels("2026-11-28T19:00:00")],
+        null
+      )
+    );
+    expect(result).toEqual({ valid: true, errors: [], warnings: [] });
   });
 
   it("does not check a sub-event without a type", async () => {

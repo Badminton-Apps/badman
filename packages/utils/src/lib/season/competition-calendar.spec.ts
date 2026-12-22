@@ -50,6 +50,9 @@ describe(`competition calendar (process TZ ${process.env["TZ"]})`, () => {
       ["2026-11-28", "mixed"], // week 48
       ["2026-12-05", "men-women"], // week 49
       ["2027-02-06", "men-women"], // week 5
+      // Week 53 of 2026 and week 1 of 2027 are both odd: two men's and women's weeks in a row
+      ["2026-12-31", "men-women"], // week 53
+      ["2027-01-04", "men-women"], // week 1
     ] as const)("season 2026: %s → %s", (date, competition) => {
       expect(weekCompetition(2026, date)).toBe(competition);
     });

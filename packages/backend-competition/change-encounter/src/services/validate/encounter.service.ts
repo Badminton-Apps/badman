@@ -87,7 +87,7 @@ export class EncounterValidationService extends ValidationService<
           include: [
             {
               association: "eventCompetition",
-              attributes: ["id", "name", "infoEvents"],
+              attributes: ["id", "name", "type", "infoEvents"],
             },
           ],
         },
