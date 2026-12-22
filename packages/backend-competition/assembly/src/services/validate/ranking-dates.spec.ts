@@ -64,7 +64,11 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
   });
 
   describe("fetchData", () => {
-    const fetchFor = async (encounterDate: Date | null, now = "2027-01-10T10:00:00.000Z") => {
+    const fetchFor = async (
+      encounterDate: Date | null,
+      now = "2027-01-10T10:00:00.000Z",
+      keptRankingDate: string | null = null
+    ) => {
       jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] }).setSystemTime(new Date(now));
 
       jest.spyOn(Team, "findByPk").mockResolvedValue({
@@ -97,7 +101,14 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
       jest.spyOn(internals, "getMembershipsWithCache").mockResolvedValue([]);
       jest.spyOn(Club, "findByPk").mockResolvedValue(null);
       jest.spyOn(ClubPlayerMembership, "findAll").mockResolvedValue([]);
-      jest.spyOn(Assembly, "findOne").mockResolvedValue(null);
+      // The team's own saved line-up carries the kept date; the opponent's has none.
+      const findAssembly = jest
+        .spyOn(Assembly, "findOne")
+        .mockImplementation(async (options) =>
+          (options?.where as { teamId?: string })?.teamId === TEAM_ID && keptRankingDate
+            ? ({ id: "assembly-1", rankingDate: keptRankingDate } as unknown as Assembly)
+            : null
+        );
       const fetch = jest
         .spyOn(internals, "batchFetchPlayersWithCache")
         .mockImplementation(async (ids) =>
@@ -112,7 +123,7 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
         single1: PLAYER_ID,
         single2: OTHER_ID,
       });
-      return { data, fetch };
+      return { data, fetch, findAssembly };
     };
 
     it("asks for the May ranking of the season", async () => {
@@ -132,6 +143,48 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
         onOrBefore: "2026-11-14",
       });
       expect(data.orderRankingDate).toBe("2026-11-14");
+    });
+
+    describe("a saved line-up after the start (BAD-456)", () => {
+      // 12 December 2026 at 20:00 Brussels.
+      const dec12 = new Date("2026-12-12T19:00:00.000Z");
+
+      it("keeps the original date when the encounter is finished on a later date (C320 art. 72§3)", async () => {
+        // Saved before the start of 14 November; the encounter now shows 12 December.
+        const { data, findAssembly } = await fetchFor(
+          dec12,
+          "2026-12-13T10:00:00.000Z",
+          "2026-11-14"
+        );
+
+        expect(findAssembly).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { encounterId: "encounter-1", teamId: TEAM_ID },
+            attributes: ["id", "rankingDate"],
+            order: [["updatedAt", "DESC"]],
+          })
+        );
+        expect(latest).toHaveBeenCalledWith(expect.objectContaining({ onOrBefore: "2026-11-14" }));
+        expect(data.orderRankingDate).toBe("2026-11-14");
+      });
+
+      it("uses the new date of an encounter moved in advance, before its start", async () => {
+        const { data, findAssembly } = await fetchFor(
+          dec12,
+          "2026-12-01T10:00:00.000Z",
+          "2026-11-14"
+        );
+
+        expect(findAssembly).not.toHaveBeenCalledWith(
+          expect.objectContaining({ attributes: ["id", "rankingDate"] })
+        );
+        expect(data.orderRankingDate).toBe("2026-12-12");
+      });
+
+      it("uses the playing date for a line-up without a stored date", async () => {
+        const { data } = await fetchFor(dec12, "2026-12-13T10:00:00.000Z", null);
+        expect(data.orderRankingDate).toBe("2026-12-12");
+      });
     });
 
     it("gives the order levels the C700 fallback (BAD-408)", async () => {

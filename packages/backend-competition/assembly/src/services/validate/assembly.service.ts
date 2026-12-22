@@ -21,8 +21,9 @@ import {
   DisciplineLevels,
   getBestPlayers,
   getBestPlayersFromTeam,
+  hasEncounterStarted,
   IsUUID,
-  lineUpOrderRankingDate,
+  savedLineUpOrderRankingDate,
   SubEventTypeEnum,
 } from "@badman/utils";
 import { Logger, OnModuleDestroy } from "@nestjs/common";
@@ -481,8 +482,24 @@ export class AssemblyValidationService
       .filter((m) => m.teamId !== args.teamId)
       .map((m) => m.meta) ?? []) as MetaEntry[];
 
-    // The ranking on the playing date orders the players (BAD-407, A4)
-    const orderRankingDate = lineUpOrderRankingDate(encounter?.date);
+    // The ranking on the playing date orders the players (BAD-407, A4). Once the encounter has
+    // started, a saved line-up keeps the date it was checked against before the start, also
+    // when the encounter is finished on a later date (C320 art. 72§3, BAD-456).
+    const now = new Date();
+    const ownAssembly =
+      encounter && hasEncounterStarted(encounter, now)
+        ? await Assembly.findOne({
+            where: { encounterId: encounter.id, teamId: team.id },
+            attributes: ["id", "rankingDate"],
+            // Older encounters can have several rows per team: the newest wins.
+            order: [["updatedAt", "DESC"]],
+          })
+        : null;
+    const orderRankingDate = savedLineUpOrderRankingDate(
+      encounter?.date,
+      ownAssembly?.rankingDate,
+      now
+    );
 
     // Parallelize player data fetching
     const lineUpIds = [...idPlayers, ...idSubs];

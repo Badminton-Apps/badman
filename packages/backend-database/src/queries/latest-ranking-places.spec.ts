@@ -3,6 +3,7 @@ import { alsoRunInTimezone } from "../../../../jest.also-run-in-timezone";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import * as sequelizeModels from "../models";
 import { Player, RankingPlace, RankingSystem } from "../models";
+import { savedLineUpOrderRankingDate } from "@badman/utils";
 import { findLatestRankingPlaces } from "./latest-ranking-places";
 
 /**
@@ -184,6 +185,67 @@ describe("findLatestRankingPlaces", () => {
     expect(result.size).toBe(0);
     expect(query).not.toHaveBeenCalled();
     query.mockRestore();
+  });
+
+  describe("line-up order examples (Badminton Vlaanderen, BAD-456)", () => {
+    // Monday 7 December 2026 is an evaluation; a player rises through bonus points on the
+    // weekly publication of Tuesday 8 December. A new ranking counts from its publication
+    // day (C700 art. 713§5). Encounter times are 20:00 Brussels.
+    let a: Player;
+    let c: Player;
+    const orderSingle = async (playerId: string, encounterStart: string) =>
+      singles(
+        await findLatestRankingPlaces({
+          playerIds: [playerId],
+          systemId: systemA.id,
+          onOrBefore: savedLineUpOrderRankingDate(encounterStart, null),
+        })
+      )[playerId];
+
+    beforeAll(async () => {
+      [a, c] = await Promise.all(
+        ["bv-a", "bv-c"].map((firstName) =>
+          Player.create({ firstName, lastName: "test", memberId: firstName }, { hooks: false })
+        )
+      );
+      await place(a.id, systemA.id, "2026-10-05", 6);
+      await place(a.id, systemA.id, "2026-11-02", 5);
+      await place(a.id, systemA.id, "2026-12-07", 4);
+      await place(c.id, systemA.id, "2026-10-05", 6);
+      await place(c.id, systemA.id, "2026-12-08", 5, false);
+    });
+
+    it("counts an evaluation for an encounter on the evening of that day", async () => {
+      expect(await orderSingle(a.id, "2026-12-07T19:00:00.000Z")).toBe(4);
+      expect(await orderSingle(a.id, "2026-12-05T19:00:00.000Z")).toBe(5);
+    });
+
+    it("counts a rise through bonus points from its weekly publication", async () => {
+      expect(await orderSingle(c.id, "2026-12-12T19:00:00.000Z")).toBe(5);
+      expect(await orderSingle(c.id, "2026-12-05T19:00:00.000Z")).toBe(6);
+    });
+
+    it("keeps the ranking of the playing date when the line-up is checked later", async () => {
+      // Rose to 5 on 2 November: counts on 14 November, not on 31 October, and the later
+      // rise to 4 does not count for 14 November.
+      expect(await orderSingle(a.id, "2026-11-14T19:00:00.000Z")).toBe(5);
+      expect(await orderSingle(a.id, "2026-10-31T19:00:00.000Z")).toBe(6);
+    });
+
+    it("keeps the original date's ranking for an encounter finished on a later date (C320 art. 72§3)", async () => {
+      // Saved for 14 November, finished on 12 December, checked on 13 December.
+      const date = savedLineUpOrderRankingDate(
+        "2026-12-12T19:00:00.000Z",
+        "2026-11-14",
+        new Date("2026-12-13T10:00:00.000Z")
+      );
+      const result = await findLatestRankingPlaces({
+        playerIds: [a.id],
+        systemId: systemA.id,
+        onOrBefore: date,
+      });
+      expect(singles(result)[a.id]).toBe(5);
+    });
   });
 
   describe("on Postgres (BAD-414, S2 research C2)", () => {

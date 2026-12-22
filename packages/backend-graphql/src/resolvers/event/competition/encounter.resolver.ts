@@ -25,6 +25,7 @@ import {
   ChangeEncounterParty,
   EncounterChangeViewState,
   GameLinkType,
+  hasEncounterStarted,
   LoggingAction,
 } from "@badman/utils";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
@@ -40,7 +41,6 @@ import {
   assertEncounterNotStarted,
   assertGameLeaderWindowOpen,
   assertResultEditWindowOpen,
-  hasEncounterStarted,
 } from "./result-edit-window";
 import {
   canSeeSide,

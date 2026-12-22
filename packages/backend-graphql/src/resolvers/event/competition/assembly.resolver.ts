@@ -10,7 +10,12 @@ import {
 } from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { competitionLevels, lineUpOrderRankingDate, sortPlayers } from "@badman/utils";
+import {
+  competitionLevels,
+  hasEncounterStarted,
+  lineUpOrderRankingDate,
+  sortPlayers,
+} from "@badman/utils";
 import {
   BadRequestException,
   Logger,
@@ -18,11 +23,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { GraphQLError } from "graphql";
-import {
-  assertEncounterNotStarted,
-  assertGameLeaderWindowOpen,
-  hasEncounterStarted,
-} from "./result-edit-window";
+import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
 @Resolver(() => AssemblyOutput)
@@ -135,8 +136,9 @@ export class AssemblyResolver {
       `Saving assembly for encounter ${assembly.encounterId} and team ${assembly.teamId}, by player ${user.fullName}`
     );
 
-    // The ranking date of the line-up from the start (BAD-494, for BAD-456): saves before the
-    // start follow the encounter's date, changes after the start keep the last one checked.
+    // The ranking date of the line-up from the start (BAD-494), read by the line-up check
+    // (BAD-456): saves before the start follow the encounter's date, changes after the start
+    // keep the last one checked.
     const rankingDate = encounter.date ? lineUpOrderRankingDate(encounter.date) : null;
 
     try {
