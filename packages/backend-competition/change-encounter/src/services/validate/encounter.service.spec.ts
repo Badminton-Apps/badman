@@ -26,7 +26,6 @@ describe("EncounterValidationService", () => {
   let event: EventCompetition;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   let subEvent: SubEventCompetition;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   let encounter: EncounterCompetition;
   let module: TestingModule;
 
@@ -68,6 +67,15 @@ describe("EncounterValidationService", () => {
 
   it("should be defined", () => {
     expect(service).toBeDefined();
+  });
+
+  it("loads the sub-event type the competition-week check needs (BAD-465)", async () => {
+    const data = await service.fetchData({
+      teamId: encounter.homeTeamId ?? "",
+      encounterId: encounter.id,
+    });
+
+    expect(data.draw.subEventCompetition?.eventType).toBe(SubEventTypeEnum.MX);
   });
 });
 

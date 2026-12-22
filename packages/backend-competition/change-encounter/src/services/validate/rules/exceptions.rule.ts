@@ -17,7 +17,13 @@ export type ExceptionRuleParams = {
 };
 
 /**
- * Checks that encounters are not on a day the event blocks for competition
+ * Checks that encounters are not on a day the event blocks for competition.
+ *
+ * Badminton Vlaanderen (S5-V8) sets two kinds of days on the event: forbidden
+ * days (competition not allowed), which a proposed date may not fall on, and
+ * discouraged days (competition allowed, such as the VK and BK weekends). A
+ * proposed date on a discouraged day gives a warning naming the event and the
+ * move goes through (S5-V15, BAD-465).
  */
 export class ExceptionRule extends Rule {
   static override readonly description = "all.rules.change-encounter.exceptions";
@@ -56,6 +62,10 @@ export class ExceptionRule extends Rule {
         if (proposedDateIssues.length) {
           errors.push(...proposedDateIssues);
         }
+
+        warnings.push(
+          ...this.findEncountersOnDiscouragedDays(suggestedDate.date, encounter.id, infoEvents)
+        );
       }
     }
 
@@ -91,5 +101,29 @@ export class ExceptionRule extends Rule {
     }
 
     return warms.flat();
+  }
+
+  /** The discouraged days (competition allowed) a date falls on. */
+  findEncountersOnDiscouragedDays(
+    date: Date,
+    encounterId: string,
+    infoEvents: InfoEvent[]
+  ): EncounterValidationError<ExceptionRuleParams>[] {
+    return (infoEvents ?? [])
+      .filter(
+        (infoEvent) =>
+          infoEvent.allowCompetition === true &&
+          moment(date).isBetween(infoEvent.start, infoEvent.end, "day", "[]")
+      )
+      .map((infoEvent) => ({
+        message: "all.competition.change-encounter.errors.discouraged-day" as const,
+        params: {
+          encounterId,
+          date,
+          exceptionName: infoEvent.name,
+          exceptionStart: moment(infoEvent.start).format("DD/MM/YYYY"),
+          exceptionEnd: moment(infoEvent.end).format("DD/MM/YYYY"),
+        },
+      }));
   }
 }
