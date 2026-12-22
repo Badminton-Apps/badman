@@ -248,6 +248,7 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
           if (!teams.has(e.homeTeamId) && e.homeTeamId) {
             const homeTeam = await e.getHome({
               transaction: this.transaction,
+              paranoid: false,
               include: [
                 {
                   model: EventEntry,
@@ -262,6 +263,7 @@ export class CompetitionSyncStandingProcessor extends StepProcessor {
           if (!teams.has(e.awayTeamId) && e.awayTeamId) {
             const awayTeam = await e.getAway({
               transaction: this.transaction,
+              paranoid: false,
               include: [
                 {
                   model: EventEntry,

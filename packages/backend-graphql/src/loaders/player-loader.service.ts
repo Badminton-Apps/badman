@@ -36,7 +36,11 @@ export class PlayerLoaderService {
       if (ids.length > 1 && process.env["NODE_ENV"] !== "production") {
         this.logger.debug(`batched ${ids.length} player lookups`);
       }
-      const players = await Player.findAll({ where: { id: { [Op.in]: [...ids] } } });
+      // paranoid: false: a game, entry or ranking of a deleted player still shows them (BAD-475).
+      const players = await Player.findAll({
+        where: { id: { [Op.in]: [...ids] } },
+        paranoid: false,
+      });
       return reindexByKey(ids, players, (p) => p.id);
     } catch (err) {
       this.logger.error(`batch player load failed for ${ids.length} ids`, err);

@@ -414,7 +414,7 @@ export class RankingPlace extends Model {
           });
         }
 
-        const p = await instance.getPlayer();
+        const p = await instance.getPlayer({ paranoid: false });
         const games = await p.getGames({
           where: {
             [Op.and]: dates,

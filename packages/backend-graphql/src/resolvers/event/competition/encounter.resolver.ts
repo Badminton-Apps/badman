@@ -177,8 +177,8 @@ export class EncounterCompetitionResolver {
       }
 
       // Each UNION branch starts from the player and reaches their encounters
-      // through an index (S2 research C1); UNION removes duplicates. A captain of a
-      // deleted team is no longer its captain here (raw SQL skips paranoid, BAD-475). Only for
+      // through an index (S2 research C1); UNION removes duplicates. These are the
+      // player's own encounters, so a deleted team counts too (raw SQL skips paranoid, BAD-475). Only for
       // those candidates does the correlated count check "8 completed games",
       // instead of aggregating every competition game first.
       const queryResult = await this._sequelize.query(
@@ -195,13 +195,13 @@ export class EncounterCompetitionResolver {
           SELECT ec.id, ec."date"
           FROM "Teams" t
           JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = t.id
-          WHERE t."captainId" = :playerId AND t."deletedAt" IS NULL
+          WHERE t."captainId" = :playerId
           UNION
           -- 3. Away team captain
           SELECT ec.id, ec."date"
           FROM "Teams" t
           JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = t.id
-          WHERE t."captainId" = :playerId AND t."deletedAt" IS NULL
+          WHERE t."captainId" = :playerId
           UNION
           -- 4. Home team member (active membership)
           SELECT ec.id, ec."date"
@@ -339,11 +339,13 @@ export class EncounterCompetitionResolver {
             model: Team,
             as: "home",
             required: false,
+            paranoid: false,
           },
           {
             model: Team,
             as: "away",
             required: false,
+            paranoid: false,
           },
           ...(filtersOnGames
             ? [
@@ -357,6 +359,7 @@ export class EncounterCompetitionResolver {
                       as: "players",
                       attributes: [],
                       required: false,
+                      paranoid: false,
                     },
                   ],
                 },
@@ -631,12 +634,12 @@ export class EncounterCompetitionResolver {
 
   @ResolveField(() => Player)
   async enteredBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getEnteredBy();
+    return encounter.getEnteredBy({ paranoid: false });
   }
 
   @ResolveField(() => Player)
   async acceptedBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getAcceptedBy();
+    return encounter.getAcceptedBy({ paranoid: false });
   }
 
   @ResolveField(() => [Comment], { nullable: true })

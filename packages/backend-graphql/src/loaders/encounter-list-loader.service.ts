@@ -39,7 +39,12 @@ export interface GamePlayer {
 @Injectable({ scope: Scope.REQUEST })
 export class EncounterListLoaderService {
   private readonly locations = new DataLoader<string, Location | null>(async (ids) =>
-    reindexByKey(ids, await Location.findAll({ where: { id: { [Op.in]: [...ids] } } }), (l) => l.id)
+    // paranoid: false here and for players: history of a deleted location or player still shows it (BAD-475).
+    reindexByKey(
+      ids,
+      await Location.findAll({ where: { id: { [Op.in]: [...ids] } }, paranoid: false }),
+      (l) => l.id
+    )
   );
 
   private readonly gamesByEncounter = new DataLoader<string, Game[]>(async (ids) =>
@@ -58,7 +63,9 @@ export class EncounterListLoaderService {
     });
     const playerIds = [...new Set(memberships.map((m) => m.playerId).filter(Boolean))] as string[];
     const players =
-      playerIds.length === 0 ? [] : await Player.findAll({ where: { id: { [Op.in]: playerIds } } });
+      playerIds.length === 0
+        ? []
+        : await Player.findAll({ where: { id: { [Op.in]: playerIds } }, paranoid: false });
     const playerById = new Map(players.map((p) => [p.id, p]));
     const rows: (GamePlayer & { gameId?: string })[] = [];
     for (const membership of memberships) {

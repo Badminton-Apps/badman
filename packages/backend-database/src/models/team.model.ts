@@ -260,7 +260,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   }
 
   static async generateName(instance: Team, options?: CreateOptions, club?: Club) {
-    club = club ?? (await instance.getClub({ transaction: options?.transaction }));
+    club = club ?? (await instance.getClub({ transaction: options?.transaction, paranoid: false }));
 
     switch (club?.useForTeamName ?? UseForTeamName.NAME) {
       case UseForTeamName.FULL_NAME:
@@ -281,7 +281,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   }
 
   static async generateAbbreviation(instance: Team, options?: CreateOptions, club?: Club) {
-    club = club ?? (await instance.getClub({ transaction: options?.transaction }));
+    club = club ?? (await instance.getClub({ transaction: options?.transaction, paranoid: false }));
 
     instance.abbreviation = `${club.abbreviation} ${instance.teamNumber}${getLetterForRegion(instance.type, "vl")}`;
   }

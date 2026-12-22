@@ -207,7 +207,7 @@ export class MailingService {
       ],
     });
 
-    const location = await encounter.getLocation();
+    const location = await encounter.getLocation({ paranoid: false });
 
     const eventCompetition = event?.subEventCompetition?.eventCompetition as EventCompetition;
 

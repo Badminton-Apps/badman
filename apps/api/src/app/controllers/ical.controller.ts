@@ -36,18 +36,22 @@ export class CalendarController {
       where: {
         [Op.or]: [{ homeTeamId: ids }, { awayTeamId: ids }],
       },
+      // The location and teams read deleted rows too: a deleted team keeps its encounters (BAD-475).
       include: [
         {
           model: Location,
           as: "location",
+          paranoid: false,
         },
         {
           model: Team,
           as: "home",
+          paranoid: false,
         },
         {
           model: Team,
           as: "away",
+          paranoid: false,
         },
       ],
     });

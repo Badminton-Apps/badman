@@ -79,7 +79,7 @@ export class RankingPlaceResolver {
 
   @ResolveField(() => Player)
   async player(@Parent() rankingPlace: RankingPlace): Promise<Player> {
-    return rankingPlace.getPlayer();
+    return rankingPlace.getPlayer({ paranoid: false });
   }
 
   @Authorize(RANKING_EDITOR)

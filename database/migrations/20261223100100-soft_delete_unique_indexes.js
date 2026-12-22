@@ -9,8 +9,12 @@
  *
  * Every new index is built before the old one is dropped, so the key is never unguarded.
  * CREATE INDEX CONCURRENTLY cannot run in a transaction: this migration opens none and sends
- * one statement per query() call (AGENTS.md, Database Migrations). Dropping a constraint
- * takes a short exclusive lock on its table; the tables are small (under 100k rows).
+ * one statement per query() call (AGENTS.md, Database Migrations). Dropping a constraint, and
+ * attaching one in down(), takes an ACCESS EXCLUSIVE lock on its table. Each of those runs in
+ * its own short transaction with a 5 s lock_timeout, sent once (retry max 1), so it fails at
+ * once when a long transaction (such as the daily ranking sync) holds the table, instead of
+ * waiting with every query on that table queued behind it. The migration is safe to run again
+ * after such a failure.
  *
  * Teams get no index on their federation link and season: the production copy has 13 pairs
  * that appear twice, so that index cannot be built (only the slug is unique on teams).
@@ -19,7 +23,7 @@
  * one share a key; restore or remove one of them first.
  */
 
-const { createIndexConcurrently } = require("../helpers/concurrent-index");
+const { createIndexConcurrently, indexState } = require("../helpers/concurrent-index");
 
 const ACTIVE = `"deletedAt" IS NULL`;
 
@@ -120,18 +124,6 @@ const INDEXES = [
 const query = (queryInterface, sql) =>
   queryInterface.sequelize.query(sql, { retry: { max: 1 } });
 
-async function indexState(queryInterface, schema, name) {
-  const [rows] = await queryInterface.sequelize.query(
-    `SELECT i.indisvalid AS valid
-       FROM pg_index i
-       JOIN pg_class c ON c.oid = i.indexrelid
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = :schema AND c.relname = :name`,
-    { replacements: { schema, name } }
-  );
-  return rows.length === 0 ? "missing" : rows[0].valid ? "valid" : "invalid";
-}
-
 async function constraintExists(queryInterface, schema, table, name) {
   const [rows] = await queryInterface.sequelize.query(
     `SELECT 1
@@ -142,6 +134,15 @@ async function constraintExists(queryInterface, schema, table, name) {
     { replacements: { schema, table, name } }
   );
   return rows.length > 0;
+}
+
+/** Runs one ALTER TABLE in its own transaction, giving up after 5 s waiting for the lock. */
+async function alterWithLockTimeout(queryInterface, sql) {
+  await queryInterface.sequelize.transaction(async (transaction) => {
+    const once = { transaction, retry: { max: 1 } };
+    await queryInterface.sequelize.query(`SET LOCAL lock_timeout = '5s'`, once);
+    await queryInterface.sequelize.query(sql, once);
+  });
 }
 
 /** Builds a unique index; an invalid leftover of a failed run is dropped first. */
@@ -171,7 +172,7 @@ module.exports = {
       for (const old of index.old) {
         if (old.constraint) {
           if (await constraintExists(queryInterface, schema, table, old.constraint)) {
-            await query(
+            await alterWithLockTimeout(
               queryInterface,
               `ALTER TABLE ${schema}."${table}" DROP CONSTRAINT "${old.constraint}"`
             );
@@ -195,7 +196,7 @@ module.exports = {
           if (!(await constraintExists(queryInterface, schema, table, old.constraint))) {
             // Built as an index first, so the table is not locked while it builds.
             await buildUnique(queryInterface, schema, table, old.constraint, old.columns);
-            await query(
+            await alterWithLockTimeout(
               queryInterface,
               `ALTER TABLE ${schema}."${table}" ADD CONSTRAINT "${old.constraint}" ` +
                 `UNIQUE USING INDEX "${old.constraint}"`

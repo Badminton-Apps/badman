@@ -78,7 +78,7 @@ export class SubEventTournamentResolver {
 
   @ResolveField(() => EventTournament)
   async eventTournament(@Parent() subEvent: SubEventTournament): Promise<EventTournament> {
-    return subEvent.getEvent();
+    return subEvent.getEvent({ paranoid: false });
   }
 
   @ResolveField(() => [RankingGroup])

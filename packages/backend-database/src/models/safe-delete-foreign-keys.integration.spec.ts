@@ -60,8 +60,8 @@ async function removeTagged() {
   const encounterIds = encounters.map((e) => e.id);
   const changes = await EncounterChange.findAll({ where: { encounterId: encounterIds } });
 
-  await Logging.destroy({ where: { meta: { tag: TAG } } as never, hooks: false, force: true });
-  await Game.destroy({ where: { linkId: encounterIds }, hooks: false, force: true });
+  await Logging.destroy({ where: { meta: { tag: TAG } } as never, hooks: false });
+  await Game.destroy({ where: { linkId: encounterIds }, hooks: false });
   await EncounterChangeDate.destroy({
     where: { encounterChangeId: changes.map((c) => c.id) },
     hooks: false,
@@ -69,15 +69,13 @@ async function removeTagged() {
   await EncounterChange.destroy({
     where: { id: changes.map((c) => c.id) },
     hooks: false,
-    force: true,
   });
-  await EncounterCompetition.destroy({ where: { id: encounterIds }, hooks: false, force: true });
+  await EncounterCompetition.destroy({ where: { id: encounterIds }, hooks: false });
   await Team.destroy({ where: { id: teamIds }, hooks: false, force: true });
   const locations = await Location.findAll({ where: { clubId: clubIds } });
   await Court.destroy({
     where: { locationId: locations.map((l) => l.id) },
     hooks: false,
-    force: true,
   });
   await Location.destroy({ where: { id: locations.map((l) => l.id) }, hooks: false, force: true });
   await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
@@ -187,7 +185,7 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
   });
 
   it("deleting a court keeps its games", async () => {
-    await Court.destroy({ where: { id: f.court.id }, hooks: false, force: true });
+    await Court.destroy({ where: { id: f.court.id }, hooks: false });
 
     const game = await Game.findByPk(f.game.id);
     expect(game).not.toBeNull();
@@ -215,8 +213,8 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     expect(await Game.findByPk(f.game.id)).not.toBeNull();
   });
 
-  // The GraphQL layer maps these refusals to HAS_HISTORY by constraint name and by the
-  // "update or delete" message (backend-graphql utils/has-history.ts); pin both here.
+  // A hard delete (a script or purge; the API only soft deletes since BAD-475) is refused by
+  // these keys; pin the constraint name and the "update or delete" message here.
   const refusalOf = async (promise: Promise<unknown>) => {
     try {
       await promise;
@@ -226,7 +224,7 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     throw new Error("expected the delete to be refused");
   };
 
-  it("a team with encounters cannot be deleted", async () => {
+  it("the hard-delete key refuses a team with encounters", async () => {
     const err = await refusalOf(
       Team.destroy({ where: { id: f.home.id }, hooks: false, force: true })
     );
@@ -236,7 +234,7 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     expect(await EncounterCompetition.findByPk(f.encounter.id)).not.toBeNull();
   });
 
-  it("a club with teams cannot be deleted", async () => {
+  it("the hard-delete key refuses a club with teams", async () => {
     const err = await refusalOf(
       Club.destroy({ where: { id: f.club.id }, hooks: false, force: true })
     );

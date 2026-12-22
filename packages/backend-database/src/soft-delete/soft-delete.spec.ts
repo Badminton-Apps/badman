@@ -167,7 +167,9 @@ describe("soft delete (BAD-475)", () => {
         before: { deletedById: "admin-1" },
         after: { restoredBy: "sync" },
       });
-      expect(active.id).not.toBe(deleted.id);
+      // The active player is left alone: still active, and no audit entry names it.
+      expect((await Player.findByPk(active.id, { paranoid: false }))?.deletedAt ?? null).toBeNull();
+      expect(entries.some((e) => (e.meta as { id?: string })?.id === active.id)).toBe(false);
     });
 
     it("opens a transaction when the sync has none", async () => {

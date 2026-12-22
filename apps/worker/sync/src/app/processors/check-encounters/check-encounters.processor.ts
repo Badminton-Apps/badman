@@ -22,16 +22,20 @@ import { Op } from "sequelize";
 import { determineEncounterAction } from "./guards";
 import { EncounterDetailPageService } from "./encounter-detail-page.service";
 
+// The home and away teams and their clubs read deleted rows too (paranoid: false), so an encounter
+// against a deleted team is still checked (BAD-475).
 const includes = [
   {
     model: Team,
     as: "home",
     attributes: ["id", "name"],
     required: true,
+    paranoid: false,
     include: [
       {
         model: Club,
         attributes: ["id", "name", "slug"],
+        paranoid: false,
       },
     ],
   },
@@ -40,10 +44,12 @@ const includes = [
     as: "away",
     attributes: ["id", "name"],
     required: true,
+    paranoid: false,
     include: [
       {
         model: Club,
         attributes: ["id", "name", "slug"],
+        paranoid: false,
       },
     ],
   },

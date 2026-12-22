@@ -372,8 +372,11 @@ export class BelgiumFlandersPointsService {
       })[];
     }
 
+    // paranoid: false: a deleted player keeps their real level in this game, so the points of
+    // the other players do not change (BAD-475).
     return game.getPlayers({
       attributes: ["id", "gender"],
+      paranoid: false,
       include: [
         {
           model: RankingPlace,

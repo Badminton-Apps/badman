@@ -74,7 +74,7 @@ export class LocationResolver {
 
   @ResolveField(() => Club)
   async club(@Parent() location: Location): Promise<Club> {
-    return location.getClub();
+    return location.getClub({ paranoid: false });
   }
 
   @Authorize(

@@ -1,6 +1,8 @@
 import {
   DatabaseModule,
+  Game,
   GameBuilder,
+  Player,
   PlayerBuilder,
   RankingPoint,
   RankingSystem,
@@ -99,6 +101,56 @@ describe("BelgiumFlandersPointsService", () => {
 
       const t2p1Points = points.find((p) => p.playerId === "e7010758-286c-441a-b942-96d49446cb4b");
       expect(t2p1Points?.points).toBe(0);
+    });
+
+    it("a deleted player keeps their level in the game (BAD-475)", async () => {
+      // Arrange
+      const game1 = await GameBuilder.Create()
+        .WithDate(new Date("2021-10-15"))
+        .WithWinner(1)
+        .WithGameType(GameType.S)
+        .WithSet(21, 15)
+        .WithSet(21, 15)
+        .WithPlayer(
+          1,
+          1,
+          PlayerBuilder.Create("3cb27f2f-6f38-4dcd-b189-eeaf86df9e4e")
+            .WithName("player1", "team1")
+            .WithRanking(
+              RankingPlaceBuilder.Create()
+                .WithSystemId(system.id)
+                .WithRanking(8, 8, 8)
+                .WithDate(new Date("2021-10-10"))
+            )
+        )
+        .WithPlayer(
+          2,
+          1,
+          PlayerBuilder.Create("e7010758-286c-441a-b942-96d49446cb4b")
+            .WithName("player1", "team2")
+            .WithRanking(
+              RankingPlaceBuilder.Create()
+                .WithSystemId(system.id)
+                .WithRanking(8, 8, 8)
+                .WithDate(new Date("2021-10-10"))
+            )
+        )
+        .Build();
+      await Player.update(
+        { deletedAt: new Date() },
+        { where: { id: "e7010758-286c-441a-b942-96d49446cb4b" } }
+      );
+      // Without its players loaded, so the service reads them.
+      const game = (await Game.findByPk(game1.id)) as Game;
+
+      // Act
+      await service.createRankingPointforGame(system, game);
+
+      // Assert: the same points as against an active player of level 8.
+      const points = await RankingPoint.findAll();
+      expect(points.length).toBe(2);
+      const t1p1Points = points.find((p) => p.playerId === "3cb27f2f-6f38-4dcd-b189-eeaf86df9e4e");
+      expect(t1p1Points?.points).toBe(253);
     });
 
     it("type: S - Won: 2 - LevelDiff: 0", async () => {

@@ -107,6 +107,7 @@ export class ProfileClaimService {
         model: Player,
         as: "player",
         attributes: ["id", "firstName", "lastName", "memberId", "slug"],
+        paranoid: false,
       },
     ];
     const query = {

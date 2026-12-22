@@ -104,8 +104,8 @@ export class SubEventCompetitionResolver {
     }
 
     // One query counts every player's games in the sub-event, where the old
-    // code ran one query per draw, encounter and game (S2 research C4). Deleted
-    // players are left out, as the paranoid model would (BAD-475).
+    // code ran one query per draw, encounter and game (S2 research C4). A deleted
+    // player still counts: these are games that were played (BAD-475).
     const rows = await this._sequelize.query<{
       playerId: string;
       gender: "M" | "F";
@@ -118,7 +118,6 @@ export class SubEventCompetitionResolver {
        JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
        JOIN public."Players" AS "p" ON "p"."id" = "gpm"."playerId"
        WHERE "d"."subeventId" = :subEventId AND "p"."gender" IN ('M', 'F')
-         AND "p"."deletedAt" IS NULL
        GROUP BY "p"."id", "p"."gender"`,
       { type: QueryTypes.SELECT, replacements: { subEventId: subEvent.id } }
     );

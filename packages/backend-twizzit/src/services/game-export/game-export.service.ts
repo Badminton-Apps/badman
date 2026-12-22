@@ -48,8 +48,8 @@ export class GameExportService {
         ],
       },
       include: [
-        { attributes: ["id", "name"], model: Team, as: "home" },
-        { attributes: ["id", "name"], model: Team, as: "away" },
+        { attributes: ["id", "name"], model: Team, as: "home", paranoid: false },
+        { attributes: ["id", "name"], model: Team, as: "away", paranoid: false },
         {
           attributes: ["id"],
           model: DrawCompetition,
