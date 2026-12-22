@@ -7,6 +7,9 @@ import {
 } from "../../../models";
 import { Rule } from "./_rule.base";
 
+const EXCEPTION_DAY = "all.competition.change-encounter.errors.exception-day" as const;
+const DISCOURAGED_DAY = "all.competition.change-encounter.errors.discouraged-day" as const;
+
 export type ExceptionRuleParams = {
   encounterId: string;
   date?: Date;
@@ -17,7 +20,13 @@ export type ExceptionRuleParams = {
 };
 
 /**
- * Checks that encounters are not on a day the event blocks for competition
+ * Checks that encounters are not on a day the event blocks for competition.
+ *
+ * Badminton Vlaanderen (S5-V8) sets two kinds of days on the event: forbidden
+ * days (competition not allowed), which a proposed date may not fall on, and
+ * discouraged days (competition allowed, such as the VK and BK weekends). A
+ * proposed date on a discouraged day gives a warning naming the event and the
+ * move goes through (S5-V15, BAD-465).
  */
 export class ExceptionRule extends Rule {
   static override readonly description = "all.rules.change-encounter.exceptions";
@@ -30,32 +39,26 @@ export class ExceptionRule extends Rule {
     const infoEvents = draw?.subEventCompetition?.eventCompetition?.infoEvents ?? [];
 
     // Without suggested dates the encounter's current date is checked: on a
-    // blocked day it is a warning only. With suggested dates only those count,
+    // forbidden day it is a warning only. With suggested dates only those count,
     // since the encounter is being moved away from its current date (BAD-463).
     // An encounter without a date skips this; its suggested dates are still checked (BAD-466).
-    if (!suggestedDates?.length && encounter?.date) {
-      const currentDateIssues = this.findEncountersOnExceptionDays(
-        encounter.date,
-        encounter.id,
-        infoEvents
+    const currentDate = encounter?.date;
+    if (!suggestedDates?.length && currentDate) {
+      const { forbidden } = this.infoEventsOn(currentDate, infoEvents);
+      warnings.push(
+        ...forbidden.map((e) => this.issue(EXCEPTION_DAY, currentDate, encounter.id, e))
       );
-      if (currentDateIssues.length) {
-        warnings.push(...currentDateIssues);
-      }
     }
 
-    // Proposed dates on a blocked day → error (prevents scheduling to a blocked day)
+    // A proposed date on a forbidden day is refused; on a discouraged day it
+    // gives a warning and the move goes through (S5-V15).
     if (suggestedDates && encounter) {
-      for (const suggestedDate of suggestedDates) {
-        const proposedDateIssues = this.findEncountersOnExceptionDays(
-          suggestedDate.date,
-          encounter.id,
-          infoEvents
+      for (const { date } of suggestedDates) {
+        const { forbidden, discouraged } = this.infoEventsOn(date, infoEvents);
+        errors.push(...forbidden.map((e) => this.issue(EXCEPTION_DAY, date, encounter.id, e)));
+        warnings.push(
+          ...discouraged.map((e) => this.issue(DISCOURAGED_DAY, date, encounter.id, e))
         );
-
-        if (proposedDateIssues.length) {
-          errors.push(...proposedDateIssues);
-        }
       }
     }
 
@@ -66,30 +69,39 @@ export class ExceptionRule extends Rule {
     };
   }
 
-  findEncountersOnExceptionDays(encounteDate: Date, encounterId: string, infoEvents: InfoEvent[]) {
-    const warms: EncounterValidationError<ExceptionRuleParams>[] = [];
+  /**
+   * The info events whose days (both ends included) cover `date`, split into
+   * forbidden days (competition not allowed; an unset flag counts as not
+   * allowed) and discouraged days (competition allowed).
+   */
+  infoEventsOn(
+    date: Date,
+    infoEvents: InfoEvent[] | null | undefined
+  ): { forbidden: InfoEvent[]; discouraged: InfoEvent[] } {
+    const onDate = (infoEvents ?? []).filter((infoEvent) =>
+      moment(date).isBetween(infoEvent.start, infoEvent.end, "day", "[]")
+    );
+    return {
+      forbidden: onDate.filter((infoEvent) => !(infoEvent.allowCompetition ?? false)),
+      discouraged: onDate.filter((infoEvent) => infoEvent.allowCompetition ?? false),
+    };
+  }
 
-    if (!infoEvents) {
-      return warms;
-    }
-
-    for (const infoEvent of infoEvents) {
-      if (!(infoEvent.allowCompetition ?? false)) {
-        if (moment(encounteDate).isBetween(infoEvent.start, infoEvent.end, "day", "[]")) {
-          warms.push({
-            message: "all.competition.change-encounter.errors.exception-day",
-            params: {
-              encounterId: encounterId,
-              date: encounteDate,
-              exceptionName: infoEvent.name,
-              exceptionStart: moment(infoEvent.start).format("DD/MM/YYYY"),
-              exceptionEnd: moment(infoEvent.end).format("DD/MM/YYYY"),
-            },
-          });
-        }
-      }
-    }
-
-    return warms.flat();
+  private issue(
+    message: typeof EXCEPTION_DAY | typeof DISCOURAGED_DAY,
+    date: Date,
+    encounterId: string,
+    infoEvent: InfoEvent
+  ): EncounterValidationError<ExceptionRuleParams> {
+    return {
+      message,
+      params: {
+        encounterId,
+        date,
+        exceptionName: infoEvent.name,
+        exceptionStart: moment(infoEvent.start).format("DD/MM/YYYY"),
+        exceptionEnd: moment(infoEvent.end).format("DD/MM/YYYY"),
+      },
+    };
   }
 }

@@ -136,7 +136,11 @@
         "start-hour": "The suggested start time {startTime} on {dayOfWeek} is outside the allowed hours ({from} to {to}).",
         "team-conflict": "Teams {homeTeamName} and {awayTeamName} have {conflictingEncounters} other encounter(s) scheduled on {date}. Please choose a different date.",
         "select-one-date": "Please select at least 1 day",
-        "select-one-date-or-comment": "Please comment (at least 15 characters) or choose a date."
+        "select-one-date-or-comment": "Please comment (at least 15 characters) or choose a date.",
+        "mixed-week": "The suggested date {date} is in week {week}, a week of the mixed competition. Players may already have a mixed encounter that week.",
+        "men-women-week": "The suggested date {date} is in week {week}, a week of the men's and women's competition. Players may already have a men's or women's encounter that week.",
+        "discouraged-day": "Discouraged date: {exceptionName} ({exceptionStart} to {exceptionEnd}). Competition is allowed, but not recommended.",
+        "holiday": "The suggested date {date} is a public holiday or the eve of one. Many sports halls are closed that day."
       },
       "email": {
         "action": {

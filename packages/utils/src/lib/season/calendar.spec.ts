@@ -1,5 +1,5 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
-import { brusselsDayRange, CalendarDate, storedInstant, toCalendarDate } from "./calendar";
+import { addDays, brusselsDayRange, CalendarDate, storedInstant, toCalendarDate } from "./calendar";
 
 // Runs in Europe/Brussels (the default) and again in UTC: every result must be the same.
 describe(`calendar helpers (process TZ ${process.env["TZ"]})`, () => {
@@ -32,6 +32,19 @@ describe(`calendar helpers (process TZ ${process.env["TZ"]})`, () => {
 
     it("throws for an invalid date", () => {
       expect(() => toCalendarDate(new Date("not a date"))).toThrow(RangeError);
+    });
+  });
+
+  describe("addDays", () => {
+    it.each([
+      ["2027-03-28", 1, "2027-03-29"],
+      ["2026-12-31", 1, "2027-01-01"],
+      ["2028-02-28", 1, "2028-02-29"],
+      ["2027-03-01", -1, "2027-02-28"],
+      // across the switch to summer time
+      ["2027-03-27", 2, "2027-03-29"],
+    ] as const)("%s + %i → %s", (date, days, expected) => {
+      expect(addDays(date, days)).toBe(expected);
     });
   });
 

@@ -1,5 +1,7 @@
+export * from "./competition-week.rule";
 export * from "./dates-in-period";
 export * from "./exceptions.rule";
+export * from "./holiday.rule";
 export * from "./location-free.rule";
 export * from "./semester.rule";
 export * from "./start-hour.rule";

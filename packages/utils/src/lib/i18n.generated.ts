@@ -144,6 +144,10 @@ export type I18nTranslations = {
                     "team-conflict": string;
                     "select-one-date": string;
                     "select-one-date-or-comment": string;
+                    "mixed-week": string;
+                    "men-women-week": string;
+                    "discouraged-day": string;
+                    "holiday": string;
                 };
                 "email": {
                     "action": {

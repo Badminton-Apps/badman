@@ -691,11 +691,13 @@ export class EncounterChangeService {
 
   /**
    * Runs the change-encounter rules on the given dates. Errors (a date in the
-   * past, a blocked date, no time slot in the hall, a full slot in the hall
-   * (BAD-464)) refuse the whole call; warnings (halves) do not. They run when a date is proposed,
-   * accepted by the away team and confirmed by the home team, so a date that
-   * cannot work is refused at the first step (BAD-466). A date without a hall
-   * uses the encounter's.
+   * past, a forbidden date, no time slot in the hall, a full slot in the hall
+   * (BAD-464)) refuse the whole call. Warnings do not: the other half, the
+   * start hour, a week of the other competition, a discouraged date or a
+   * public holiday (BAD-465). They run when a date is proposed, accepted by the
+   * away team and confirmed by the home team, so a date that cannot work is
+   * refused at the first step (BAD-466). A date without a hall uses the
+   * encounter's.
    */
   private async _validateDates(
     encounter: EncounterCompetition,

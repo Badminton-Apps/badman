@@ -11,3 +11,4 @@ export {
 export * from "./season";
 export * from "./ranking-dates";
 export * from "./encounter-start";
+export * from "./competition-calendar";

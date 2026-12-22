@@ -12,9 +12,11 @@ import {
   HallCapacitySlot,
 } from "../../models";
 import {
+  CompetitionWeekRule,
   DatePeriodRule,
   ExceptionRule,
   findHallTimeSlot,
+  HolidayRule,
   LocationRule,
   LocationRuleParams,
   SemesterRule,
@@ -42,6 +44,8 @@ export class EncounterValidationService extends ValidationService<
     await this.registerRule(ExceptionRule);
     await this.registerRule(LocationRule, { activated: true });
     await this.registerRule(StartHourRule);
+    await this.registerRule(CompetitionWeekRule);
+    await this.registerRule(HolidayRule);
 
     this._logger.log("Rules initialized");
   }
@@ -79,11 +83,11 @@ export class EncounterValidationService extends ValidationService<
       include: [
         {
           association: "subEventCompetition",
-          attributes: ["id", "name", "eventId"],
+          attributes: ["id", "name", "eventId", "eventType"],
           include: [
             {
               association: "eventCompetition",
-              attributes: ["id", "name", "infoEvents"],
+              attributes: ["id", "name", "type", "infoEvents"],
             },
           ],
         },

@@ -132,7 +132,11 @@
         "same-semester-date": "Deze datum zorgt er voor dat de thuis en uit wedstrijd in het zelfde semester vallen, vergeet niet de andere wedstrijd ook te verleggen",
         "start-hour": "Het voorgestelde beginuur {startTime} op {dayOfWeek} valt buiten de toegelaten uren ({from} tot {to}).",
         "select-one-date": "Gelieve minstens 1 dag te selecteren.",
-        "select-one-date-or-comment": "Gelieve opmerking te geven (minstens 15 karakters) of een datum te kiezen."
+        "select-one-date-or-comment": "Gelieve opmerking te geven (minstens 15 karakters) of een datum te kiezen.",
+        "mixed-week": "De voorgestelde datum {date} valt in week {week}, een week van de gemengde competitie. Spelers kunnen die week al een gemengde ontmoeting hebben.",
+        "men-women-week": "De voorgestelde datum {date} valt in week {week}, een week van de heren- en damescompetitie. Spelers kunnen die week al een heren- of damesontmoeting hebben.",
+        "discouraged-day": "Afgeraden datum: {exceptionName} ({exceptionStart} tot {exceptionEnd}). Competitie is toegestaan, maar afgeraden.",
+        "holiday": "De voorgestelde datum {date} is een feestdag of de dag ervoor. Veel sporthallen zijn die dag gesloten."
       },
       "email": {
         "action": {
