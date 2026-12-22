@@ -10,15 +10,25 @@ import {
   Team,
 } from "@badman/backend-database";
 import { LoggingAction, SecurityType } from "@badman/utils";
-import {
-  ForbiddenException,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { ForbiddenException, Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { Authorize, globalClaim, User, Permission } from "@badman/backend-authorization";
+import {
+  Authorize,
+  globalClaim,
+  Grant,
+  holds,
+  Permission,
+  User,
+} from "@badman/backend-authorization";
+import {
+  newRoleManager,
+  roleManagerById,
+  roleManagerGrants,
+  roleManagerOfData,
+  roleManagerOfRoleId,
+  roleMembersEditor,
+} from "./role.policies";
 import { GraphQLError } from "graphql";
 import { AuditService } from "@badman/backend-database";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
@@ -61,20 +71,10 @@ export class RoleResolver {
     @Args() listArgs: ListArgs
   ): Promise<Player[]> {
     // Who holds a role says what that player may do, so only the people who manage the role read it.
-    if (!(await user.hasAnyPermission(this.roleMemberReaders(role)))) {
+    if (!(await holds(user, ...roleMemberReaders(role)))) {
       return [];
     }
     return role.getPlayers(ListArgs.toFindOptions(listArgs));
-  }
-
-  private roleMemberReaders(role: Role): string[] {
-    return [
-      "edit:claims",
-      `${role.linkId}_edit:role`,
-      `${role.linkId}_edit:${role.linkType}`,
-      "edit-any:club",
-      ...(role.linkType === SecurityType.COMPETITION ? ["edit:competition"] : []),
-    ];
   }
 
   @ResolveField(() => [Claim])
@@ -82,6 +82,7 @@ export class RoleResolver {
     return role.getClaims(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(roleManagerOfData)
   @Mutation(() => Role)
   async updateRole(@User() user: Player, @Args("data") updateRoleData: RoleUpdateInput) {
     const dbRole = await Role.findByPk(updateRoleData.id);
@@ -89,22 +90,13 @@ export class RoleResolver {
       throw new NotFoundException(`${Role.name}: ${updateRoleData.id}`);
     }
 
-    if (
-      !(await user.hasAnyPermission([
-        `${dbRole.linkId}_edit:role`,
-        `${dbRole.linkId}_edit:${dbRole.linkType}}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
     await assertLockedRoleEditable(user, dbRole);
     const { claims, ...fields } = updateRoleData;
     const changes: Partial<Pick<Role, "name" | "description" | "locked">> = {};
     if (fields.name !== undefined) changes.name = fields.name;
     if (fields.description !== undefined) changes.description = fields.description;
     if (fields.locked != null && fields.locked !== !!dbRole.locked) {
-      if (!(await user.hasAnyPermission(["edit:claims"]))) {
+      if (!(await holds(user, Permission.EditClaims))) {
         throw badUserInput("Locking or unlocking a role needs edit:claims", "locked");
       }
       changes.locked = fields.locked;
@@ -205,6 +197,7 @@ export class RoleResolver {
     }
   }
 
+  @Authorize(roleManagerById)
   @Mutation(() => Boolean)
   async deleteRole(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const dbRole = await Role.findByPk(id);
@@ -212,15 +205,6 @@ export class RoleResolver {
       throw new NotFoundException(`${Role.name}: ${id}`);
     }
 
-    if (
-      !(await user.hasAnyPermission([
-        `${dbRole.linkId}_edit:role`,
-        `${dbRole.linkId}_edit:${dbRole.linkType}}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
     await assertLockedRoleEditable(user, dbRole);
     const transaction = await this._sequelize.transaction();
     try {
@@ -251,18 +235,10 @@ export class RoleResolver {
     }
   }
 
+  @Authorize(newRoleManager)
   @Mutation(() => Role)
   async createRole(@User() user: Player, @Args("data") createRoleData: RoleNewInput) {
-    if (
-      !(await user.hasAnyPermission([
-        `${createRoleData.linkId}_edit:role`,
-        `${createRoleData.linkId}_edit:${createRoleData.linkType}}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
-    if (createRoleData.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+    if (createRoleData.locked && !(await holds(user, Permission.EditClaims))) {
       throw badUserInput("Creating a locked role needs edit:claims", "locked");
     }
 
@@ -304,6 +280,7 @@ export class RoleResolver {
     }
   }
 
+  @Authorize(roleManagerOfRoleId)
   @Mutation(() => Boolean)
   async addPlayerToRole(
     @User() user: Player,
@@ -314,16 +291,6 @@ export class RoleResolver {
 
     if (!dbRole) {
       throw new NotFoundException(`${Role.name}: ${roleId}`);
-    }
-
-    if (
-      !(await user.hasAnyPermission([
-        `${dbRole.linkId}_edit:role`,
-        `${dbRole.linkId}_edit:${dbRole.linkType}}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Do transaction
@@ -364,6 +331,7 @@ export class RoleResolver {
     }
   }
 
+  @Authorize(roleMembersEditor)
   @Mutation(() => Boolean)
   async updateRolePlayers(
     @User() user: Player,
@@ -374,16 +342,6 @@ export class RoleResolver {
 
     if (!dbRole) {
       throw new NotFoundException(`${Role.name}: ${roleId}`);
-    }
-
-    if (
-      !(await user.hasAnyPermission([
-        `${dbRole.linkId}_edit:role`,
-        `${dbRole.linkId}_edit:${dbRole.linkType}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Start transaction
@@ -426,6 +384,7 @@ export class RoleResolver {
     }
   }
 
+  @Authorize(roleManagerOfRoleId)
   @Mutation(() => Boolean)
   async removePlayerFromRole(
     @User() user: Player,
@@ -436,16 +395,6 @@ export class RoleResolver {
 
     if (!dbRole) {
       throw new NotFoundException(`${Role.name}: ${roleId}`);
-    }
-
-    if (
-      !(await user.hasAnyPermission([
-        `${dbRole.linkId}_edit:role`,
-        `${dbRole.linkId}_edit:${dbRole.linkType}}`,
-        "edit-any:club",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Do transaction
@@ -459,7 +408,7 @@ export class RoleResolver {
         throw new NotFoundException(`${Player.name}: ${playerId}`);
       }
 
-      if (dbRole.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+      if (dbRole.locked && !(await holds(user, Permission.EditClaims))) {
         // Lock the role row, so two removals at once cannot both see two members.
         const lockedRole = await Role.findByPk(roleId, {
           transaction,
@@ -518,11 +467,23 @@ const LINK_TARGETS: Partial<
  * change or delete it (BAD-471). Club admins may still add and remove members.
  */
 async function assertLockedRoleEditable(user: Player, role: Role) {
-  if (role.locked && !(await user.hasAnyPermission(["edit:claims"]))) {
+  if (role.locked && !(await holds(user, Permission.EditClaims))) {
     throw new ForbiddenException("This role is locked; only claim admins can change it");
   }
 }
 
 function badUserInput(message: string, field: string) {
   return new GraphQLError(message, { extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
+}
+
+/**
+ * Who reads a role's members: claim admins, the role's managers with
+ * `edit:club` of its club, and for a competition role `edit:competition`.
+ */
+function roleMemberReaders(role: Role): Grant[] {
+  return [
+    Permission.EditClaims,
+    ...roleManagerGrants(role, true),
+    ...(role.linkType === SecurityType.COMPETITION ? [Permission.EditCompetition] : []),
+  ];
 }

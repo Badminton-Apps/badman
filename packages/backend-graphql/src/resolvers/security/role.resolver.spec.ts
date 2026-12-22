@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { ForbiddenException, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Club, Player, Role } from "@badman/backend-database";
@@ -121,13 +121,6 @@ describe("RoleResolver", () => {
       await expect(resolver.updateRole(buildUser(true), { id: "missing" } as any)).rejects.toThrow(
         NotFoundException
       );
-    });
-
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      jest.spyOn(Role, "findByPk").mockResolvedValue(fakeRole);
-      await expect(
-        resolver.updateRole(buildUser(false), { id: "role-uuid", claims: [] } as any)
-      ).rejects.toThrow(UnauthorizedException);
     });
 
     it("updates role and commits on success", async () => {
@@ -461,13 +454,6 @@ describe("RoleResolver", () => {
       );
     });
 
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      jest.spyOn(Role, "findByPk").mockResolvedValue(fakeRole);
-      await expect(resolver.deleteRole(buildUser(false), "role-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("destroys role and commits on success", async () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(fakeRole);
       (fakeRole.destroy as jest.Mock).mockResolvedValue(undefined);
@@ -479,16 +465,6 @@ describe("RoleResolver", () => {
   });
 
   describe("createRole (mutation)", () => {
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      await expect(
-        resolver.createRole(buildUser(false), {
-          linkId: "club-uuid",
-          linkType: "club",
-          claims: [],
-        } as any)
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("creates role and commits on success", async () => {
       jest.spyOn(Role, "create").mockResolvedValue(fakeRole);
       (fakeRole.setClaims as jest.Mock).mockResolvedValue(undefined);
@@ -508,13 +484,6 @@ describe("RoleResolver", () => {
       jest.spyOn(Role, "findByPk").mockResolvedValue(null);
       await expect(resolver.addPlayerToRole(buildUser(true), "missing", "p1")).rejects.toThrow(
         NotFoundException
-      );
-    });
-
-    it("throws UnauthorizedException when user lacks permission", async () => {
-      jest.spyOn(Role, "findByPk").mockResolvedValue(fakeRole);
-      await expect(resolver.addPlayerToRole(buildUser(false), "role-uuid", "p1")).rejects.toThrow(
-        UnauthorizedException
       );
     });
 
@@ -781,5 +750,60 @@ describe("RoleResolver", () => {
         mockTransaction
       );
     });
+  });
+});
+
+/**
+ * Who manages a role (BAD-474, the grants of before the declared policies):
+ * edit-any:club, or edit:role of the role's club; updateRolePlayers also
+ * accepted edit:club of the club. Scoped permissions never matched a role
+ * linked to a team or competition, so only edit-any:club manages those.
+ */
+describe("RoleResolver authorization (declared policies)", () => {
+  const CLUB = "11111111-1111-4111-8111-111111111111";
+  const ROLE = "22222222-2222-4222-8222-222222222222";
+  const TEAM = "33333333-3333-4333-8333-333333333333";
+
+  const stored = (linkType: string, linkId: string) =>
+    jest.spyOn(Role, "findByPk").mockResolvedValue({ id: ROLE, linkType, linkId } as never);
+  afterEach(() => jest.restoreAllMocks());
+
+  const MUTATIONS = [
+    ["updateRole", { data: { id: ROLE } }],
+    ["deleteRole", { id: ROLE }],
+    ["addPlayerToRole", { roleId: ROLE, playerId: "p" }],
+    ["removePlayerFromRole", { roleId: ROLE, playerId: "p" }],
+    ["updateRolePlayers", { roleId: ROLE, playerIds: [] }],
+    ["createRole", { data: { linkType: "club", linkId: CLUB } }],
+  ] as const;
+
+  it.each(MUTATIONS)("%s: club role", async (method, args) => {
+    stored("club", CLUB);
+    const call = (permissions?: string[]) =>
+      authorizationOutcome(RoleResolver, method, {
+        args,
+        user: permissions ? testPlayer(permissions) : undefined,
+      });
+    await expect(call()).resolves.toBe("UNAUTHENTICATED");
+    await expect(call([])).resolves.toBe("PERMISSION_DENIED");
+    await expect(call(["edit:role", "other_edit:role", "edit:claims"])).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(call([`${CLUB}_edit:role`])).resolves.toBe("allowed");
+    await expect(call(["edit-any:club"])).resolves.toBe("allowed");
+    await expect(call([`${CLUB}_edit:club`])).resolves.toBe(
+      method === "updateRolePlayers" ? "allowed" : "PERMISSION_DENIED"
+    );
+  });
+
+  it.each(MUTATIONS)("%s: team role", async (method, args) => {
+    stored("team", TEAM);
+    const teamArgs = method === "createRole" ? { data: { linkType: "team", linkId: TEAM } } : args;
+    const call = (permissions: string[]) =>
+      authorizationOutcome(RoleResolver, method, { args: teamArgs, user: testPlayer(permissions) });
+    await expect(
+      call([`${TEAM}_edit:role`, `${TEAM}_edit:team`, `${CLUB}_edit:role`])
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(call(["edit-any:club"])).resolves.toBe("allowed");
   });
 });
