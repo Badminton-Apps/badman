@@ -31,7 +31,7 @@ import {
 import { GraphQLError } from "graphql";
 import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, assertUUID, refuseWhenHasHistory } from "../../utils";
+import { ListArgs, assertUUID, hasHistoryError, isHistoryRefusal } from "../../utils";
 import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
@@ -255,9 +255,14 @@ export class ClubsResolver {
 
       return clubDb;
     } catch (error) {
-      this.logger.error(error);
       await transaction.rollback();
-      return refuseWhenHasHistory(error, "Club", id);
+      if (isHistoryRefusal(error)) {
+        // Expected: a club with teams cannot be deleted (BAD-472).
+        this.logger.warn({ code: ErrorCode.HAS_HISTORY, clubId: id, userId });
+        throw hasHistoryError({ entity: "Club", id });
+      }
+      this.logger.error(error);
+      throw error;
     }
   }
 

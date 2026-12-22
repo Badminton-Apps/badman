@@ -13,5 +13,6 @@ export * from "./systemGroupBuilder";
 export * from "./teamBuilder";
 export * from "./clubBuilder";
 export * from "./rankingPlaceBuilder";
+export * from "./integration-db";
 export * from "./ranking-lookup.fixture";
 export * from "./query-harness";

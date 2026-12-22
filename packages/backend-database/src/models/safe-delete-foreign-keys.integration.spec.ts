@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { ForeignKeyConstraintError, Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ChangeEncounterParty, LoggingAction, SubEventTypeEnum } from "@badman/utils";
-import { connectRankingLookupDb } from "../_testing/ranking-lookup.fixture";
+import { connectIntegrationDb } from "../_testing/integration-db";
 import {
   Club,
   Court,
@@ -29,7 +29,7 @@ import {
 const TAG = "bad472-";
 const SEASON = 9999;
 
-const sequelize: Sequelize | null = connectRankingLookupDb();
+const sequelize: Sequelize | null = connectIntegrationDb("Safe delete integration tests");
 const describeOrSkip = sequelize ? describe : describe.skip;
 
 type Fixture = {
@@ -207,17 +207,30 @@ describeOrSkip("deleting records keeps their history (BAD-472)", () => {
     expect(await Game.findByPk(f.game.id)).not.toBeNull();
   });
 
+  // The GraphQL layer maps these refusals to HAS_HISTORY by constraint name and by the
+  // "update or delete" message (backend-graphql utils/has-history.ts); pin both here.
+  const refusalOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (err) {
+      return err as ForeignKeyConstraintError;
+    }
+    throw new Error("expected the delete to be refused");
+  };
+
   it("a team with encounters cannot be deleted", async () => {
-    await expect(Team.destroy({ where: { id: f.home.id }, hooks: false })).rejects.toBeInstanceOf(
-      ForeignKeyConstraintError
-    );
+    const err = await refusalOf(Team.destroy({ where: { id: f.home.id }, hooks: false }));
+    expect(err).toBeInstanceOf(ForeignKeyConstraintError);
+    expect(err.index).toBe("EncounterCompetitions_homeTeamId_fkey");
+    expect(err.parent?.message).toMatch(/^update or delete on table "Teams"/);
     expect(await EncounterCompetition.findByPk(f.encounter.id)).not.toBeNull();
   });
 
   it("a club with teams cannot be deleted", async () => {
-    await expect(Club.destroy({ where: { id: f.club.id }, hooks: false })).rejects.toBeInstanceOf(
-      ForeignKeyConstraintError
-    );
+    const err = await refusalOf(Club.destroy({ where: { id: f.club.id }, hooks: false }));
+    expect(err).toBeInstanceOf(ForeignKeyConstraintError);
+    expect(err.index).toBe("Teams_clubId_fkey");
+    expect(err.parent?.message).toMatch(/^update or delete on table "Clubs"/);
     expect(await Team.findByPk(f.home.id)).not.toBeNull();
   });
 });

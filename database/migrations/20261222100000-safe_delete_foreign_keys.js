@@ -17,10 +17,14 @@
  * result. All columns are nullable, and the production copy has no rows that point to a missing
  * record, so adding the keys again cannot fail on existing data.
  *
- * Adding a key checks the whole table (Games is the largest), with the tables locked until the
- * commit. lock_timeout makes the migration fail instead of queueing behind a long transaction
- * (such as the daily ranking sync) and blocking every query behind it; run it again then.
- * Declared on the models as well.
+ * Adding a key checks the whole table (Games is the largest). The migration first takes an
+ * ACCESS EXCLUSIVE lock on all nine tables in one statement and holds them until the commit
+ * (under a second on the production copy). With a 5 s lock_timeout it fails at once when a long
+ * transaction (such as the daily ranking sync) holds one of them, instead of holding some locks
+ * while it waits for the others and blocking every query behind it; run it again then. Every
+ * query is sent once (retry max 1): database/config/config.js retries failed queries, and a retry
+ * inside the aborted transaction would hide the lock timeout behind "current transaction is
+ * aborted". Declared on the models as well.
  */
 
 const KEYS = [
@@ -40,9 +44,23 @@ const KEYS = [
   ["event", "EncounterCompetitions", "awayTeamId", "public", "Teams", "RESTRICT"],
 ];
 
+const TABLES = [
+  ...new Set(
+    KEYS.flatMap(([schema, table, , refSchema, refTable]) => [
+      `"${schema}"."${table}"`,
+      `"${refSchema}"."${refTable}"`,
+    ])
+  ),
+];
+
 async function setDeleteActions(queryInterface, actionFor) {
   return queryInterface.sequelize.transaction(async (transaction) => {
-    await queryInterface.sequelize.query(`SET LOCAL lock_timeout = '30s'`, { transaction });
+    const once = { transaction, retry: { max: 1 } };
+    await queryInterface.sequelize.query(`SET LOCAL lock_timeout = '5s'`, once);
+    await queryInterface.sequelize.query(
+      `LOCK TABLE ${TABLES.join(", ")} IN ACCESS EXCLUSIVE MODE`,
+      once
+    );
 
     for (const [schema, table, column, refSchema, refTable, after] of KEYS) {
       const [existing] = await queryInterface.sequelize.query(
@@ -60,14 +78,14 @@ async function setDeleteActions(queryInterface, actionFor) {
             refTable: `"${refSchema}"."${refTable}"`,
             column,
           },
-          transaction,
+          ...once,
         }
       );
 
       for (const { conname } of existing) {
         await queryInterface.sequelize.query(
           `ALTER TABLE "${schema}"."${table}" DROP CONSTRAINT "${conname}"`,
-          { transaction }
+          once
         );
       }
 
@@ -76,7 +94,7 @@ async function setDeleteActions(queryInterface, actionFor) {
            ADD CONSTRAINT "${table}_${column}_fkey"
            FOREIGN KEY ("${column}") REFERENCES "${refSchema}"."${refTable}" (id)
            ON UPDATE CASCADE ON DELETE ${actionFor(after)}`,
-        { transaction }
+        once
       );
     }
   });

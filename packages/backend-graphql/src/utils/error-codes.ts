@@ -67,7 +67,8 @@ export const ErrorCode = {
   DATE_NOT_ENDORSED: "DATE_NOT_ENDORSED",
 
   // A delete the database refuses because other records still refer to the row: a club with
-  // teams, or a team with encounters (BAD-472); extensions { entity, id }.
+  // teams, or a team with encounters (BAD-472); extensions { entity, id }, for deleteTeams
+  // { entity, clubId, season, teamIds }. See specs/041-s4-authorization-hygiene/contracts.
   HAS_HISTORY: "HAS_HISTORY",
 } as const;
 

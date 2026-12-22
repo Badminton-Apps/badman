@@ -12,7 +12,7 @@ Changes land per ticket on `feat/refactor`, so each one comes with a frontend ti
 | `UNAUTHENTICATED` | No valid login, or the login isn't linked to a player (except `claimAccount`) | — |
 | `PERMISSION_DENIED` | Logged in, but not allowed | `{ policy?: string }` (name of the first failing policy, for debugging; never claim values) |
 | `NOT_FOUND` (new) | The record doesn't exist or is soft deleted | `{ entity: string, id: string }` |
-| `HAS_HISTORY` (new, BAD-472) | A delete the database refuses: a club that still has teams, or a team that still has encounters (`removeClub`, `deleteTeam`, `deleteTeams`) | `{ entity: "Club" \| "Team", id: string }` (for `deleteTeams`: `"<clubId>/<season>"`) |
+| `HAS_HISTORY` (new, BAD-472) | A delete the database refuses: a club that still has teams, or a team that still has encounters (`removeClub`, `deleteTeam`, `deleteTeams`) | `{ entity: "Club" \| "Team", id: string }`; for `deleteTeams`: `{ entity: "Team", clubId: string, season: number, teamIds: string[] }` (the teams of that club and season that play in an encounter) |
 | `BAD_USER_INPUT` | Input refused, including scope fields a caller may not change and filters on protected fields | `{ field?: string }` |
 | `INTERNAL_ERROR` | Unexpected failure | `{ requestId: string }` |
 

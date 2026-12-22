@@ -12,6 +12,7 @@ import {
   AdminSetting,
   Club,
   ClubPlayerMembership,
+  EncounterCompetition,
   EntryCompetitionPlayersInputType,
   EventEntry,
   Location,
@@ -1995,9 +1996,12 @@ describe("TeamsResolver deletes a team with history (BAD-472)", () => {
     hasAnyPermission: jest.fn().mockResolvedValue(true),
   } as unknown as Player;
 
+  // What Postgres gives when a team with encounters is deleted.
   const fkError = () =>
     new ForeignKeyConstraintError({
-      table: "EncounterCompetitions",
+      message:
+        'update or delete on table "Teams" violates foreign key constraint "EncounterCompetitions_homeTeamId_fkey" on table "EncounterCompetitions"',
+      table: "Teams",
       index: "EncounterCompetitions_homeTeamId_fkey",
     });
 
@@ -2046,15 +2050,31 @@ describe("TeamsResolver deletes a team with history (BAD-472)", () => {
     expect(mockTransaction.commit).not.toHaveBeenCalled();
   });
 
-  it("deleteTeams: HAS_HISTORY and a rollback when one of the teams has encounters", async () => {
+  it("deleteTeams: HAS_HISTORY with the club, season and the teams that have encounters", async () => {
     jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID } as Club);
     jest.spyOn(Team, "destroy").mockRejectedValue(fkError());
+    const findTeams = jest
+      .spyOn(Team, "findAll")
+      .mockResolvedValue([{ id: "team-1" }, { id: "team-2" }, { id: "team-3" }] as Team[]);
+    const findEncounters = jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      { homeTeamId: "team-1", awayTeamId: "other" },
+      { homeTeamId: "other", awayTeamId: "team-3" },
+      { homeTeamId: "team-1", awayTeamId: "other-2" },
+    ] as EncounterCompetition[]);
 
     const err = await errorOf(resolver.deleteTeams(CLUB_UUID, 2026, user));
 
-    expect(err.extensions).toEqual(
-      expect.objectContaining({ code: ErrorCode.HAS_HISTORY, entity: "Team" })
+    expect(err.extensions).toEqual({
+      code: ErrorCode.HAS_HISTORY,
+      entity: "Team",
+      clubId: CLUB_UUID,
+      season: 2026,
+      teamIds: ["team-1", "team-3"],
+    });
+    expect(findTeams).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: CLUB_UUID, season: 2026 } })
     );
+    expect(findEncounters).toHaveBeenCalledTimes(1);
     expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
     expect(mockTransaction.commit).not.toHaveBeenCalled();
   });

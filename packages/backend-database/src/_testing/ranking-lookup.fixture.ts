@@ -1,9 +1,8 @@
 import { Op } from "sequelize";
-import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
+import { Sequelize } from "sequelize-typescript";
 import { SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
-import * as sequelizeModels from "../models";
 import { Player, RankingPlace, RankingSystem, Team, TeamPlayerMembership } from "../models";
-import { loadRootEnv } from "./root-env";
+import { connectIntegrationDb } from "./integration-db";
 
 /**
  * Shared fixture for the ranking-lookup integration tests (BAD-409).
@@ -43,41 +42,12 @@ export type RankingLookupFixture = {
   cleanup: () => Promise<void>;
 };
 
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];
-
 /**
- * Connects to the dev Postgres from the environment (DB_* variables, read from
- * the repo root `.env`), or returns null when the suite should skip: integration
- * tests not enabled, not Postgres, or not a local database.
+ * Connects to the dev Postgres, or returns null when the suite should skip (see
+ * `connectIntegrationDb`).
  */
 export function connectRankingLookupDb(env = process.env): Sequelize | null {
-  if (env["RUN_INTEGRATION_TESTS"] !== "1") {
-    return null;
-  }
-  loadRootEnv(env);
-  if (env["DB_DIALECT"] !== "postgres") {
-    console.warn("Ranking lookup integration tests need DB_DIALECT=postgres; skipping.");
-    return null;
-  }
-  if (!LOCAL_HOSTS.includes(env["DB_IP"] ?? "")) {
-    console.warn("Ranking lookup integration tests only run against a local database; skipping.");
-    return null;
-  }
-
-  const models = Object.values(sequelizeModels).filter(
-    (m) => typeof m === "function" && m.prototype instanceof Model
-  ) as ModelCtor[];
-
-  return new Sequelize({
-    dialect: "postgres",
-    host: env["DB_IP"],
-    port: Number(env["DB_PORT"] ?? 5432),
-    username: env["DB_USER"],
-    password: env["DB_PASSWORD"],
-    database: env["DB_DATABASE"],
-    logging: false,
-    models,
-  });
+  return connectIntegrationDb("Ranking lookup integration tests", env);
 }
 
 /**

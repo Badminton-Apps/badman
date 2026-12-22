@@ -1,6 +1,7 @@
 import { Authorize, globalClaim, teamClaim, User } from "@badman/backend-authorization";
 import {
   Club,
+  EncounterCompetition,
   EntryCompetitionPlayer,
   EntryCompetitionPlayersInputType,
   EventEntry,
@@ -41,6 +42,8 @@ import {
   ListArgs,
   assertUUID,
   hasClubMembership,
+  hasHistoryError,
+  isHistoryRefusal,
   refuseWhenHasHistory,
 } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
@@ -391,8 +394,31 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      return refuseWhenHasHistory(e, "Team", `${clubId}/${season}`);
+      if (isHistoryRefusal(e)) {
+        throw hasHistoryError({
+          entity: "Team",
+          clubId,
+          season,
+          teamIds: await this.teamsWithEncounters(clubId, season),
+        });
+      }
+      throw e;
     }
+  }
+
+  /** The club's teams of a season that play in an encounter (they block deleteTeams, BAD-472). */
+  private async teamsWithEncounters(clubId: string, season: number): Promise<string[]> {
+    const teams = await Team.findAll({ where: { clubId, season }, attributes: ["id"] });
+    const ids = teams.map((t) => t.id);
+    if (ids.length === 0) {
+      return [];
+    }
+    const encounters = await EncounterCompetition.findAll({
+      where: { [Op.or]: [{ homeTeamId: ids }, { awayTeamId: ids }] },
+      attributes: ["homeTeamId", "awayTeamId"],
+    });
+    const playing = new Set(encounters.flatMap((e) => [e.homeTeamId, e.awayTeamId]));
+    return ids.filter((id) => playing.has(id));
   }
 
   @Mutation(() => TeamResult, {
@@ -778,7 +804,7 @@ export class TeamsResolver {
     } catch (e) {
       this.logger.warn("rollback", e);
       await transaction.rollback();
-      return refuseWhenHasHistory(e, "Team", id);
+      return refuseWhenHasHistory(e, { entity: "Team", id });
     }
   }
 

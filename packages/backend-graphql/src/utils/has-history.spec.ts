@@ -1,31 +1,70 @@
 import { GraphQLError } from "graphql";
 import { ForeignKeyConstraintError } from "sequelize";
 import { ErrorCode } from "./error-codes";
-import { refuseWhenHasHistory } from "./has-history";
+import { isHistoryRefusal, refuseWhenHasHistory } from "./has-history";
 
 describe("refuseWhenHasHistory (BAD-472)", () => {
-  const fkError = () =>
+  // The shape Sequelize's Postgres dialect gives a foreign key violation: `index` is the
+  // constraint name, `parent` the driver error.
+  const fkError = (constraint: string, message: string) =>
     new ForeignKeyConstraintError({
-      message: 'update or delete on table "Teams" violates foreign key constraint',
-      table: "EncounterCompetitions",
-      index: "EncounterCompetitions_homeTeamId_fkey",
+      message,
+      index: constraint,
+      parent: Object.assign(new Error(message), { sql: "" }) as never,
     });
 
-  it("turns a foreign key refusal into HAS_HISTORY with the entity and its id", () => {
+  const deleteRefused = (constraint: string, table = "Teams") =>
+    fkError(
+      constraint,
+      `update or delete on table "${table}" violates foreign key constraint "${constraint}" on table "EncounterCompetitions"`
+    );
+
+  const errorOf = (fn: () => unknown) => {
     try {
-      refuseWhenHasHistory(fkError(), "Team", "team-1");
-      fail("expected throw");
+      fn();
     } catch (err) {
-      const e = err as GraphQLError;
-      expect(e).toBeInstanceOf(GraphQLError);
-      expect(e.extensions["code"]).toBe(ErrorCode.HAS_HISTORY);
-      expect(e.extensions["entity"]).toBe("Team");
-      expect(e.extensions["id"]).toBe("team-1");
+      return err;
     }
+    throw new Error("expected a throw");
+  };
+
+  it.each([
+    "Teams_clubId_fkey",
+    "EncounterCompetitions_homeTeamId_fkey",
+    "EncounterCompetitions_awayTeamId_fkey",
+  ])("turns a refused delete through %s into HAS_HISTORY with the details", (constraint) => {
+    const err = errorOf(() =>
+      refuseWhenHasHistory(deleteRefused(constraint), { entity: "Team", id: "team-1" })
+    ) as GraphQLError;
+
+    expect(err).toBeInstanceOf(GraphQLError);
+    expect(err.extensions).toEqual({ code: ErrorCode.HAS_HISTORY, entity: "Team", id: "team-1" });
+  });
+
+  it("rethrows a refused delete through another key unchanged", () => {
+    const other = deleteRefused("Entries_teamId_fkey");
+    expect(isHistoryRefusal(other)).toBe(false);
+    expect(errorOf(() => refuseWhenHasHistory(other, { entity: "Team", id: "team-1" }))).toBe(
+      other
+    );
+  });
+
+  it("rethrows an insert or update that points to a missing team, on the same key", () => {
+    const insert = fkError(
+      "EncounterCompetitions_homeTeamId_fkey",
+      'insert or update on table "EncounterCompetitions" violates foreign key constraint "EncounterCompetitions_homeTeamId_fkey"'
+    );
+    expect(isHistoryRefusal(insert)).toBe(false);
+    expect(errorOf(() => refuseWhenHasHistory(insert, { entity: "Team", id: "team-1" }))).toBe(
+      insert
+    );
   });
 
   it("rethrows any other error unchanged", () => {
     const other = new Error("boom");
-    expect(() => refuseWhenHasHistory(other, "Club", "club-1")).toThrow(other);
+    expect(isHistoryRefusal(other)).toBe(false);
+    expect(errorOf(() => refuseWhenHasHistory(other, { entity: "Club", id: "club-1" }))).toBe(
+      other
+    );
   });
 });

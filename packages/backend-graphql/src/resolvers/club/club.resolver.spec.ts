@@ -299,12 +299,17 @@ describe("ClubsResolver", () => {
   describe("removeClub — club with history", () => {
     it("throws HAS_HISTORY and rolls back when the club still has teams", async () => {
       const user = userWithPermission(true);
-      const destroy = jest
-        .fn()
-        .mockRejectedValue(
-          new ForeignKeyConstraintError({ table: "Teams", index: "Teams_clubId_fkey" })
-        );
+      const destroy = jest.fn().mockRejectedValue(
+        new ForeignKeyConstraintError({
+          message:
+            'update or delete on table "Clubs" violates foreign key constraint "Teams_clubId_fkey" on table "Teams"',
+          table: "Clubs",
+          index: "Teams_clubId_fkey",
+        })
+      );
       jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID, destroy } as unknown as Club);
+      const warnSpy = jest.spyOn(Logger.prototype, "warn");
+      const errorSpy = jest.spyOn(Logger.prototype, "error");
 
       try {
         await resolver.removeClub(user, CLUB_UUID);
@@ -312,13 +317,30 @@ describe("ClubsResolver", () => {
       } catch (err) {
         const e = err as GraphQLError;
         expect(e).toBeInstanceOf(GraphQLError);
-        expect(e.extensions).toEqual(
-          expect.objectContaining({ code: ErrorCode.HAS_HISTORY, entity: "Club", id: CLUB_UUID })
-        );
+        expect(e.extensions).toEqual({
+          code: ErrorCode.HAS_HISTORY,
+          entity: "Club",
+          id: CLUB_UUID,
+        });
       }
 
       expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
       expect(mockTransaction.commit).not.toHaveBeenCalled();
+      // An expected refusal, not a failure.
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ code: ErrorCode.HAS_HISTORY, clubId: CLUB_UUID })
+      );
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("still logs other failures as errors", async () => {
+      const user = userWithPermission(true);
+      const destroy = jest.fn().mockRejectedValue(new Error("connection lost"));
+      jest.spyOn(Club, "findByPk").mockResolvedValue({ id: CLUB_UUID, destroy } as unknown as Club);
+      const errorSpy = jest.spyOn(Logger.prototype, "error");
+
+      await expect(resolver.removeClub(user, CLUB_UUID)).rejects.toThrow("connection lost");
+      expect(errorSpy).toHaveBeenCalledTimes(1);
     });
   });
 
