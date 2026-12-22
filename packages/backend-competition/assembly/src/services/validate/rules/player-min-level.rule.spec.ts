@@ -114,3 +114,31 @@ describe("PlayerMinLevelRule (C320 art. 51§6, 55§2)", () => {
     expect(result.errors?.[0]?.params).toMatchObject({ rankingType: "mix" });
   });
 });
+
+/**
+ * A division without a maximum level (synced divisions, among them the
+ * national ones) has nothing to check. Before BAD-457 the rule threw, and the
+ * whole line-up check failed for every team in that division.
+ */
+describe("PlayerMinLevelRule without a maximum level (BAD-457)", () => {
+  const withoutMax = (teamNumber: number) =>
+    ({
+      type: SubEventTypeEnum.M,
+      system: { amountOfLevels: 12, maxDiffLevels: 2 },
+      team: { teamNumber },
+      subEvent: { maxLevel: undefined },
+      meta: { competition: { players: [] } },
+      single1: {
+        id: "p1",
+        fullName: "p1",
+        rankingPlaces: [{ single: 1, double: 1, mix: 1 }],
+      } as unknown as Player,
+    }) as unknown as AssemblyValidationData;
+
+  it.each([1, 2])("reports nothing for team %i", async (teamNumber) => {
+    const result = await new PlayerMinLevelRule().validate(withoutMax(teamNumber));
+
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+});

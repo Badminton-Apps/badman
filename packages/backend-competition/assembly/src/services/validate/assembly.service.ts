@@ -23,6 +23,7 @@ import {
   getBestPlayersFromTeam,
   hasEncounterStarted,
   IsUUID,
+  LevelType,
   savedLineUpOrderRankingDate,
   SubEventTypeEnum,
 } from "@badman/utils";
@@ -427,7 +428,7 @@ export class AssemblyValidationService
     }
 
     const event = await subEvent.getEventCompetition({
-      attributes: ["id", "season"],
+      attributes: ["id", "season", "type"],
     });
 
     if (!event) {
@@ -758,10 +759,18 @@ export class AssemblyValidationService
     // Log cache memory usage after each validation
     this.logCacheMemoryUsage();
 
+    // National encounters follow C300, not the Flemish rules (C320) these
+    // checks apply, and are not entered in Badman (Badminton Vlaanderen,
+    // S4-V12). The line-up screen stays, without C320 findings (BAD-457).
+    // Decided by the event's level, not the team type: the sync gives every
+    // team whose name has no H, D or G the type NATIONAL, also in youth and
+    // recreational competitions.
+    const national = data.event?.type === LevelType.NATIONAL;
+
     return {
-      valid: data.valid,
-      errors: data.errors,
-      warnings: data.warnings,
+      valid: national ? true : data.valid,
+      errors: national ? [] : data.errors,
+      warnings: national ? [] : data.warnings,
       validators: data.validators,
       systemId: data.system?.id,
       titularsIndex: data.teamIndex,
