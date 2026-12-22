@@ -1,3 +1,4 @@
+import { LoggingAction } from "@badman/utils";
 import { User } from "@badman/backend-authorization";
 import {
   DrawCompetition,
@@ -11,6 +12,7 @@ import {
   RankingPoint,
   SubEventCompetition,
   SubEventTournament,
+  AuditService,
 } from "@badman/backend-database";
 import { PointsService, StartVisualRankingDate } from "@badman/backend-ranking";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
@@ -145,6 +147,20 @@ export class RankingGroupsResolver {
         // check if the subevent has any remaining subevents with ranking
         await this.checkOfficialTournament(tournaments, transaction);
       }
+
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingGroup",
+          id: dbGroup.id,
+          before: {
+            competitionSubEventIds: competitions ?? [],
+            tournamentSubEventIds: tournaments ?? [],
+          },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return dbGroup;
@@ -298,9 +314,20 @@ export class RankingGroupsResolver {
   async removeGamePointsForSubEvents(
     group: RankingGroup,
     subEvents: string[],
-    transaction: Transaction
+    transaction: Transaction,
+    actorId?: string
   ) {
     const systems = await group.getRankingSystems({ transaction });
+    await AuditService.record(
+      {
+        action: LoggingAction.RecordDeleted,
+        actorId: actorId,
+        entity: "RankingPoint",
+        id: group.id,
+        before: { rankingGroupId: group.id, subEventIds: subEvents },
+      },
+      transaction
+    );
 
     for (const system of systems) {
       const tournamentGames = await Game.findAll({

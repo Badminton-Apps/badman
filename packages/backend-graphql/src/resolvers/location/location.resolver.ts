@@ -29,7 +29,8 @@ import {
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID, loadOnce } from "../../utils";
-import { IsUUID } from "@badman/utils";
+import { IsUUID, LoggingAction } from "@badman/utils";
+import { AuditService } from "@badman/backend-database";
 
 @ObjectType()
 export class Coordinates {
@@ -191,6 +192,16 @@ export class LocationResolver {
       }
 
       await dbLocation.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Location",
+          id: dbLocation.id,
+          before: { name: dbLocation.name, clubId: dbLocation.clubId },
+        },
+        transaction
+      );
       await transaction.commit();
       return true;
     } catch (e) {

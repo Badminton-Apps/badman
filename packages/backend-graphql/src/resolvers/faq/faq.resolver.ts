@@ -1,9 +1,11 @@
+import { LoggingAction } from "@badman/utils";
 import { Authorize, globalClaim, User } from "@badman/backend-authorization";
 import { Faq, FaqNewInput, FaqUpdateInput, Player } from "@badman/backend-database";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../utils";
+import { AuditService } from "@badman/backend-database";
 
 @Resolver(() => Faq)
 export class FaqResolver {
@@ -96,8 +98,17 @@ export class FaqResolver {
         throw new NotFoundException(`${Faq.name}: ${id}`);
       }
 
-      // Update club
       await faq.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Faq",
+          id: faq.id,
+          before: { question: faq.question },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

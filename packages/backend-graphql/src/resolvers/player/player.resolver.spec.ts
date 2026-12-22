@@ -1,9 +1,10 @@
-import { enrollmentSeason } from "@badman/utils";
+import { enrollmentSeason, LoggingAction } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { NotFoundException } from "@nestjs/common";
 import {
   Assembly,
+  AuditService,
   EncounterCompetition,
   Player,
   RankingLastPlace,
@@ -22,6 +23,8 @@ import { PlayerTeamsLoaderService } from "../../loaders";
 
 type SystemServiceMock = { getPrimary: jest.Mock; getById: jest.Mock };
 type PlayerAssociationMock = { getPrimaryRankingLastPlaces: jest.Mock };
+
+const ADMIN = { id: "admin-1" } as Player;
 
 const systemFixture = (id: string): RankingSystem =>
   ({ id, amountOfLevels: 12, maxDiffLevels: 2 }) as unknown as RankingSystem;
@@ -672,6 +675,7 @@ describe("PlayersResolver — updatePlayer (BAD-469)", () => {
       ],
     }).compile();
     resolver = module.get<PlayersResolver>(PlayersResolver);
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -700,7 +704,7 @@ describe("PlayersResolver — updatePlayer (BAD-469)", () => {
     const player = storedPlayer(stored);
     jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
 
-    await resolver.updatePlayer({ id: PLAYER_ID, firstName: "New", sub: sent } as never);
+    await resolver.updatePlayer(ADMIN, { id: PLAYER_ID, firstName: "New", sub: sent } as never);
 
     expect(player.update).toHaveBeenCalledWith(
       { id: PLAYER_ID, firstName: "New" },
@@ -708,11 +712,45 @@ describe("PlayersResolver — updatePlayer (BAD-469)", () => {
     );
   });
 
+  it("records an unlinked login (BAD-473)", async () => {
+    const player = storedPlayer("auth0|me");
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
+    const audit = jest.mocked(AuditService.record);
+
+    await resolver.updatePlayer(ADMIN, { id: PLAYER_ID, sub: "" } as never);
+
+    expect(audit).toHaveBeenCalledWith(
+      {
+        action: LoggingAction.ProfileUnlinked,
+        actorId: "admin-1",
+        entity: "Player",
+        id: PLAYER_ID,
+        before: { sub: "auth0|me" },
+        after: { sub: null },
+      },
+      transaction
+    );
+  });
+
+  it("records nothing when the login stays", async () => {
+    const player = storedPlayer("auth0|me");
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
+    const audit = jest.mocked(AuditService.record);
+
+    await resolver.updatePlayer(ADMIN, {
+      id: PLAYER_ID,
+      firstName: "New",
+      sub: "auth0|me",
+    } as never);
+
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it.each(["", "N/A", null])("unlinks the login when it is cleared to %p", async (sent) => {
     const player = storedPlayer("auth0|me");
     jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
 
-    await resolver.updatePlayer({ id: PLAYER_ID, sub: sent } as never);
+    await resolver.updatePlayer(ADMIN, { id: PLAYER_ID, sub: sent } as never);
 
     expect(player.update).toHaveBeenCalledWith({ id: PLAYER_ID, sub: null }, expect.anything());
   });
@@ -725,7 +763,7 @@ describe("PlayersResolver — updatePlayer (BAD-469)", () => {
     jest.spyOn(Player, "findByPk").mockResolvedValue(player as unknown as Player);
 
     await expect(
-      resolver.updatePlayer({ id: PLAYER_ID, sub: "auth0|someone-else" } as never)
+      resolver.updatePlayer(ADMIN, { id: PLAYER_ID, sub: "auth0|someone-else" } as never)
     ).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT", field: "sub" } });
     expect(player.update).not.toHaveBeenCalled();
     expect(transaction.rollback).toHaveBeenCalled();

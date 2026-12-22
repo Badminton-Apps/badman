@@ -1,7 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
-import { Player, RankingPlace, RankingSystem } from "@badman/backend-database";
+import { AuditService, Player, RankingPlace, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { RankingPlaceResolver } from "./rankingPlace.resolver";
 
@@ -10,6 +10,7 @@ describe("RankingPlaceResolver — cache integration", () => {
   let rankingSystemService: { getById: jest.Mock };
 
   beforeEach(async () => {
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
     rankingSystemService = { getById: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({

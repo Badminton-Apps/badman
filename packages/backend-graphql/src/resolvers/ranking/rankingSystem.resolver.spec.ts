@@ -3,6 +3,7 @@ import { BadRequestException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Player, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
+import { AuditService } from "@badman/backend-database";
 import { copiedSystemValues, RankingSystemResolver } from "./rankingSystem.resolver";
 
 describe("RankingSystemResolver — invalidation hook", () => {
@@ -34,6 +35,8 @@ describe("RankingSystemResolver — invalidation hook", () => {
     }).compile();
 
     resolver = module.get<RankingSystemResolver>(RankingSystemResolver);
+    // Deletes write an audit entry (BAD-473); its own spec covers it.
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
   });
 
   afterEach(() => {

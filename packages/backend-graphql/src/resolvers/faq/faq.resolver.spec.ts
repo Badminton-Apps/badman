@@ -3,6 +3,7 @@ import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { Faq, Player } from "@badman/backend-database";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { AuditService } from "@badman/backend-database";
 import { FaqResolver } from "./faq.resolver";
 
 describe("FaqResolver", () => {
@@ -29,6 +30,8 @@ describe("FaqResolver", () => {
     }).compile();
 
     resolver = module.get<FaqResolver>(FaqResolver);
+    // Deletes write an audit entry (BAD-473); its own spec covers it.
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
   });
 
   afterEach(() => jest.restoreAllMocks());

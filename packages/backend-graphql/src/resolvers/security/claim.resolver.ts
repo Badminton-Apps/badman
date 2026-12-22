@@ -1,8 +1,11 @@
 import { Claim, Player } from "@badman/backend-database";
+import { LoggingAction } from "@badman/utils";
 import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Args, Field, ID, InputType, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { User } from "@badman/backend-authorization";
+import { AuditService } from "@badman/backend-database";
 import { ListArgs } from "../../utils";
 
 @InputType()
@@ -58,11 +61,7 @@ export class ClaimResolver {
         throw new NotFoundException(`${Player.name}: ${playerId}`);
       }
 
-      if (active) {
-        await player.addClaim(claimId, { transaction });
-      } else {
-        await player.removeClaim(claimId, { transaction });
-      }
+      await this.setClaim(user, player, claimId, active, transaction);
 
       await transaction.commit();
       this.logger.warn(
@@ -94,11 +93,7 @@ export class ClaimResolver {
           throw new NotFoundException(`Player not found: ${playerId}`);
         }
 
-        if (active) {
-          await player.addClaim(claimId, { transaction });
-        } else {
-          await player.removeClaim(claimId, { transaction });
-        }
+        await this.setClaim(user, player, claimId, active, transaction);
 
         this.logger.warn(
           `[permission-change] actor=${user.id} action=${active ? "grant" : "revoke"} target=${playerId} claim=${claimId}`
@@ -112,6 +107,33 @@ export class ClaimResolver {
       await transaction.rollback();
       throw error;
     }
+  }
+
+  /** Grants or revokes one claim and records it in the same transaction (BAD-473). */
+  private async setClaim(
+    user: Player,
+    player: Player,
+    claimId: string,
+    active: boolean,
+    transaction: Transaction
+  ) {
+    const had = await player.hasClaim(claimId, { transaction });
+    if (active) {
+      await player.addClaim(claimId, { transaction });
+    } else {
+      await player.removeClaim(claimId, { transaction });
+    }
+    await AuditService.record(
+      {
+        action: LoggingAction.ClaimChanged,
+        actorId: user.id,
+        entity: "Player",
+        id: player.id,
+        before: { claimId, active: had },
+        after: { claimId, active },
+      },
+      transaction
+    );
   }
 
   // @Mutation(returns => Claim)

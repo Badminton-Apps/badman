@@ -5,11 +5,12 @@ import {
   ProfileClaimRequest,
   ProfileClaimRequestStatus,
 } from "@badman/backend-database";
-import { IsUUID } from "@badman/utils";
+import { IsUUID, LoggingAction } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Op, Transaction, UniqueConstraintError } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
+import { AuditService } from "@badman/backend-database";
 import { activeMembershipWhere, ErrorCode } from "../../../utils";
 import { ProfileClaimResult, ProfileClaimStatus } from "./profile-claim.types";
 
@@ -82,7 +83,7 @@ export class ProfileClaimService {
     const { email, emailVerified } = await this.userinfo.emailOf(login.accessToken);
     const profileEmail = normalisedEmail(player.email);
     if (emailVerified && profileEmail && normalisedEmail(email) === profileEmail) {
-      const linked = await this.link(login.sub, playerId);
+      const linked = await this.link(login.sub, playerId, { recordClaim: true });
       this.logger.log(`Profile ${playerId} linked to a login by verified email`);
       return { status: ProfileClaimStatus.LINKED, player: linked };
     }
@@ -170,18 +171,31 @@ export class ProfileClaimService {
         await this.link(request.sub, request.playerId, { transaction, keepRequestId: request.id });
       }
 
+      const status = approve
+        ? ProfileClaimRequestStatus.APPROVED
+        : ProfileClaimRequestStatus.REJECTED;
       await request.update(
         {
-          status: approve ? ProfileClaimRequestStatus.APPROVED : ProfileClaimRequestStatus.REJECTED,
+          status,
           decidedById: decider.id,
           decidedAt: new Date(),
         },
         { transaction }
       );
+      await AuditService.record(
+        {
+          action: LoggingAction.ProfileClaimDecided,
+          actorId: decider.id,
+          entity: "ProfileClaimRequest",
+          id: request.id,
+          before: { status: ProfileClaimRequestStatus.PENDING },
+          after: { status, playerId: request.playerId, sub: request.sub },
+        },
+        transaction
+      );
       return request;
     });
 
-    // Audit trail: the row keeps who decided and when; BAD-473 adds audit entries.
     this.logger.log(
       `ProfileClaimDecided request=${decided.id} player=${decided.playerId} decidedBy=${decider.id} approved=${approve}`
     );
@@ -213,7 +227,13 @@ export class ProfileClaimService {
     {
       transaction: outer,
       keepRequestId,
-    }: { transaction?: Transaction; keepRequestId?: string } = {}
+      recordClaim = false,
+    }: {
+      transaction?: Transaction;
+      keepRequestId?: string;
+      /** Write a `ProfileClaimed` entry: the self-service link. An approval records its decision. */
+      recordClaim?: boolean;
+    } = {}
   ): Promise<Player> {
     const run = async (transaction: Transaction) => {
       if (!outer) {
@@ -256,6 +276,18 @@ export class ProfileClaimService {
       const player = await Player.findByPk(playerId, { transaction });
       if (!player) {
         throw notFound("Player", playerId);
+      }
+      if (recordClaim) {
+        await AuditService.record(
+          {
+            action: LoggingAction.ProfileClaimed,
+            actorId: player.id,
+            entity: "Player",
+            id: player.id,
+            after: { linkedBy: "verified email", sub },
+          },
+          transaction
+        );
       }
       return player;
     };

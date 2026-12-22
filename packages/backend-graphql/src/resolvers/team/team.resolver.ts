@@ -26,6 +26,7 @@ import {
   mergeBaseLevels,
   SubEventTypeEnum,
   TeamMembershipType,
+  LoggingAction,
 } from "@badman/utils";
 import {
   BadRequestException,
@@ -55,6 +56,7 @@ import {
   isClubLocation,
 } from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
+import { AuditService } from "@badman/backend-database";
 
 @Resolver(() => Team)
 export class TeamsResolver {
@@ -381,13 +383,24 @@ export class TeamsResolver {
         throw new UnauthorizedException(`You do not have permission to delete teams`);
       }
 
-      await Team.destroy({
-        where: {
-          clubId,
-          season,
-        },
+      const teams = await Team.findAll({
+        attributes: ["id", "name", "clubId", "season"],
+        where: { clubId, season },
         transaction,
       });
+
+      await Team.destroy({ where: { id: teams.map((t) => t.id) }, transaction });
+
+      await AuditService.recordMany(
+        teams.map((team) => ({
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team" as const,
+          id: team.id,
+          before: { name: team.name, clubId: team.clubId, season: team.season },
+        })),
+        transaction
+      );
 
       await transaction.commit();
       return true;
@@ -798,6 +811,16 @@ export class TeamsResolver {
       }
 
       await dbTeam.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: dbTeam.id,
+          before: { name: dbTeam.name, clubId: dbTeam.clubId, season: dbTeam.season },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return true;
@@ -861,7 +884,24 @@ export class TeamsResolver {
       throw new NotFoundException(`${Player.name}: ${playerId}`);
     }
 
-    await team.removePlayer(player);
+    const transaction = await this._sequelize.transaction();
+    try {
+      await team.removePlayer(player, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: team.id,
+          before: { playerId: player.id },
+        },
+        transaction
+      );
+      await transaction.commit();
+    } catch (e) {
+      await transaction.rollback();
+      throw e;
+    }
     return team;
   }
 
@@ -1135,7 +1175,25 @@ export class TeamsResolver {
       throw new NotFoundException(`${Location.name}: ${locationId}`);
     }
 
-    await team.setPrefferedLocation(undefined);
+    const transaction = await this._sequelize.transaction();
+    try {
+      const prefferedLocationId = team.prefferedLocationId;
+      await team.setPrefferedLocation(undefined, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: team.id,
+          before: { prefferedLocationId },
+        },
+        transaction
+      );
+      await transaction.commit();
+    } catch (e) {
+      await transaction.rollback();
+      throw e;
+    }
 
     return team;
   }
