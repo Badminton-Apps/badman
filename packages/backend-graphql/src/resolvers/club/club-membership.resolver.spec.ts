@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { ClubPlayerMembership, Player } from "@badman/backend-database";
 import { ClubPlayerMembershipsResolver } from "./club-membership.resolver";
 
@@ -29,7 +29,7 @@ describe("ClubPlayerMembershipsResolver", () => {
         rows: [{ id: "m1" }, { id: "m2" }],
       } as unknown as { count: number; rows: ClubPlayerMembership[] };
       jest.spyOn(ClubPlayerMembership, "findAndCountAll").mockResolvedValue(result as any);
-      const response = await resolver.clubPlayerMemberships(buildUser(true), {} as any);
+      const response = await resolver.clubPlayerMemberships({} as any);
       expect(response).toBe(result);
     });
   });
@@ -37,10 +37,13 @@ describe("ClubPlayerMembershipsResolver", () => {
 
 describe("ClubPlayerMembershipsResolver authorization (declared policies)", () => {
   it("clubPlayerMemberships needs change:transfer", async () => {
-    const call = (user?: unknown) =>
-      authorizationOutcome(ClubPlayerMembershipsResolver, "clubPlayerMemberships", { user });
-    await expect(call()).resolves.toBe("UNAUTHENTICATED");
-    await expect(call(testPlayer(["edit-any:club"]))).resolves.toBe("PERMISSION_DENIED");
-    await expect(call(testPlayer(["change:transfer"]))).resolves.toBe("allowed");
+    await expectRequiresAny(
+      ClubPlayerMembershipsResolver,
+      "clubPlayerMemberships",
+      ["change:transfer"],
+      {
+        refused: ["edit-any:club"],
+      }
+    );
   });
 });

@@ -24,7 +24,7 @@ export class CronJobResolver {
 
   @Authorize(globalClaim(Permission.ChangeJob))
   @Query(() => [CronJob])
-  async cronJobs(@User() user: Player, @Args() listArgs: ListArgs): Promise<CronJob[]> {
+  async cronJobs(@Args() listArgs: ListArgs): Promise<CronJob[]> {
     return CronJob.findAll(ListArgs.toFindOptions(listArgs));
   }
 
@@ -53,7 +53,7 @@ export class CronJobResolver {
 
   @Authorize(globalClaim(Permission.ChangeJob))
   @Mutation(() => CronJob)
-  async updateCronJob(@User() user: Player, @Args("data") updateCronJobData: CronJobUpdateInput) {
+  async updateCronJob(@Args("data") updateCronJobData: CronJobUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     let result: CronJob;

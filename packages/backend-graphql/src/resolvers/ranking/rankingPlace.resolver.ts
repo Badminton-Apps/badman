@@ -85,7 +85,6 @@ export class RankingPlaceResolver {
   @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
   async updateRankingPlace(
-    @User() user: Player,
     @Args("data")
     updateRankingPlaceData: RankingPlaceUpdateInput
   ) {
@@ -118,10 +117,7 @@ export class RankingPlaceResolver {
 
   @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
-  async newRankingPlace(
-    @User() user: Player,
-    @Args("data") newRankingPlaceData: RankingPlaceNewInput
-  ) {
+  async newRankingPlace(@Args("data") newRankingPlaceData: RankingPlaceNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

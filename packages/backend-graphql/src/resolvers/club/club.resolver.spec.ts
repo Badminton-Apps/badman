@@ -1,5 +1,5 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { authorizationOutcome, testPlayer, expectRequiresAny } from "@badman/backend-authorization";
 import { Logger } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -868,14 +868,6 @@ describe("ClubsResolver authorization (declared policies)", () => {
     ["createClub", ["add:club"]],
     ["confirmClubPlayerMembership", ["change:transfer"]],
   ] as const)("%s needs one of %j", async (method, permissions) => {
-    await expect(authorizationOutcome(ClubsResolver, method, {})).resolves.toBe("UNAUTHENTICATED");
-    await expect(
-      authorizationOutcome(ClubsResolver, method, { user: testPlayer([]) })
-    ).resolves.toBe("PERMISSION_DENIED");
-    for (const permission of permissions) {
-      await expect(
-        authorizationOutcome(ClubsResolver, method, { user: testPlayer([permission]) })
-      ).resolves.toBe("allowed");
-    }
+    await expectRequiresAny(ClubsResolver, method, permissions);
   });
 });

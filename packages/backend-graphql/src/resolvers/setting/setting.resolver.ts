@@ -1,11 +1,11 @@
-import { AdminSetting, AdminSettingUpdateInput, Player } from "@badman/backend-database";
+import { AdminSetting, AdminSettingUpdateInput } from "@badman/backend-database";
 import { Args, Mutation, Query, Resolver } from "@nestjs/graphql";
-import { Authorize, User } from "@badman/backend-authorization";
-import { Logger, NotFoundException } from "@nestjs/common";
+import { Authorize } from "@badman/backend-authorization";
+import { Logger } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { toCalendarDate } from "@badman/utils";
 
-import { SETTING_PERMISSIONS, settingEditor } from "./setting.policies";
+import { settingEditor } from "./setting.policies";
 
 /**
  * The setting dates are calendar days (`date` columns). Clients send the
@@ -41,21 +41,14 @@ export class SettingResolver {
 
   @Authorize(settingEditor)
   @Mutation(() => AdminSetting)
-  async updateAdminSetting(
-    @User() user: Player,
-    @Args("data") updateData: AdminSettingUpdateInput
-  ) {
+  async updateAdminSetting(@Args("data") updateData: AdminSettingUpdateInput) {
     const transaction = await this._sequelize.transaction();
     try {
-      const setting = await AdminSetting.findByPk(updateData.id, { transaction });
-
-      if (!setting) {
-        throw new NotFoundException(`Setting not found`);
-      }
-
-      if (!SETTING_PERMISSIONS[setting.key]) {
-        throw new NotFoundException(`No permissions configured for setting "${setting.key}"`);
-      }
+      // settingEditor refused a missing id or setting, or one without a permission.
+      const setting = await AdminSetting.findByPk(updateData.id as string, {
+        transaction,
+        rejectOnEmpty: true,
+      });
 
       const result = await setting.update(
         {

@@ -69,7 +69,6 @@ export class DrawCompetitionResolver {
   @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => DrawCompetition)
   async updateDrawCompetition(
-    @User() user: Player,
     @Args("data") updateDrawCompetitionData: DrawCompetitionUpdateInput
   ): Promise<DrawCompetition> {
     // if no transaction is passed, create a new one
@@ -155,7 +154,7 @@ export class DrawCompetitionResolver {
     const results = [];
     for (const data of updateDrawCompetitionData) {
       try {
-        const result = await this.updateDrawCompetition(user, data);
+        const result = await this.updateDrawCompetition(data);
         results.push(result);
       } catch (error) {
         this.logger.error(error);

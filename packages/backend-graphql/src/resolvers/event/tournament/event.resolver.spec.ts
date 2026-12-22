@@ -1,4 +1,4 @@
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
@@ -141,16 +141,6 @@ describe("EventTournamentResolver authorization (declared policies)", () => {
     ["recalculateEventTournamentRankingPoints", ["re-sync:points"]],
     ["syncEvent", ["sync:tournament"]],
   ] as const)("%s needs one of %j", async (method, permissions) => {
-    await expect(authorizationOutcome(EventTournamentResolver, method, {})).resolves.toBe(
-      "UNAUTHENTICATED"
-    );
-    await expect(
-      authorizationOutcome(EventTournamentResolver, method, { user: testPlayer([]) })
-    ).resolves.toBe("PERMISSION_DENIED");
-    for (const permission of permissions) {
-      await expect(
-        authorizationOutcome(EventTournamentResolver, method, { user: testPlayer([permission]) })
-      ).resolves.toBe("allowed");
-    }
+    await expectRequiresAny(EventTournamentResolver, method, permissions);
   });
 });

@@ -162,8 +162,8 @@ describe("RankingPlaceResolver — cache integration", () => {
       )._sequelize.transaction.mockResolvedValue(transaction);
       const admin = userWith(["edit:ranking"]);
 
-      await resolver.updateRankingPlace(admin, { id: "place-1", single: 8 } as never);
-      await resolver.newRankingPlace(admin, { playerId: "player-1", single: 8 } as never);
+      await resolver.updateRankingPlace({ id: "place-1", single: 8 } as never);
+      await resolver.newRankingPlace({ playerId: "player-1", single: 8 } as never);
 
       expect(update).toHaveBeenCalledWith({ id: "place-1", single: 8 }, expect.anything());
       expect(create).toHaveBeenCalled();

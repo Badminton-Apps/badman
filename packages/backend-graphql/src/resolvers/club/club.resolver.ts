@@ -199,7 +199,7 @@ export class ClubsResolver {
 
   @Authorize(globalClaim(Permission.AddClub))
   @Mutation(() => Club)
-  async createClub(@User() user: Player, @Args("data") newClubData: ClubNewInput) {
+  async createClub(@Args("data") newClubData: ClubNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

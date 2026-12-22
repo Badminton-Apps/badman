@@ -1,4 +1,4 @@
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   AdminSetting,
@@ -1936,19 +1936,7 @@ describe("EncounterCompetitionResolver authorization (declared policies)", () =>
   it.each([["recalculateEncounterCompetitionRankingPoints", ["re-sync:points"]]] as const)(
     "%s needs one of %j",
     async (method, permissions) => {
-      await expect(authorizationOutcome(EncounterCompetitionResolver, method, {})).resolves.toBe(
-        "UNAUTHENTICATED"
-      );
-      await expect(
-        authorizationOutcome(EncounterCompetitionResolver, method, { user: testPlayer([]) })
-      ).resolves.toBe("PERMISSION_DENIED");
-      for (const permission of permissions) {
-        await expect(
-          authorizationOutcome(EncounterCompetitionResolver, method, {
-            user: testPlayer([permission]),
-          })
-        ).resolves.toBe("allowed");
-      }
+      await expectRequiresAny(EncounterCompetitionResolver, method, permissions);
     }
   );
 });

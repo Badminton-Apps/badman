@@ -1,4 +1,4 @@
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
@@ -44,12 +44,12 @@ describe("CronJobResolver", () => {
     it("returns list of cron jobs", async () => {
       const list = [{ id: "j1" }] as unknown as CronJob[];
       jest.spyOn(CronJob, "findAll").mockResolvedValue(list);
-      expect(await resolver.cronJobs(buildUser(true), {} as any)).toEqual(list);
+      expect(await resolver.cronJobs({} as any)).toEqual(list);
     });
 
     it("returns an empty list when there are no cron jobs", async () => {
       jest.spyOn(CronJob, "findAll").mockResolvedValue([]);
-      expect(await resolver.cronJobs(buildUser(true), {} as any)).toEqual([]);
+      expect(await resolver.cronJobs({} as any)).toEqual([]);
     });
   });
 
@@ -77,7 +77,7 @@ describe("CronJobResolver", () => {
     it("throws NotFoundException when cron job not found", async () => {
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(null);
       await expect(
-        resolver.updateCronJob(buildUser(true), { id: "missing" } as any)
+        resolver.updateCronJob({ id: "missing" } as any)
       ).rejects.toThrow(NotFoundException);
       expect(mockTransaction.rollback).toHaveBeenCalled();
     });
@@ -87,7 +87,7 @@ describe("CronJobResolver", () => {
         update: jest.fn().mockResolvedValue({ id: "j-uuid" }),
       } as unknown as CronJob;
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(fakeCronJob);
-      const result = await resolver.updateCronJob(buildUser(true), { id: "j-uuid" } as any);
+      const result = await resolver.updateCronJob({ id: "j-uuid" } as any);
       expect(fakeCronJob.update).toHaveBeenCalled();
       expect(mockCronService.onModuleInit).toHaveBeenCalled();
       expect(mockTransaction.commit).toHaveBeenCalled();
@@ -108,7 +108,7 @@ describe("CronJobResolver", () => {
       } as unknown as CronJob;
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(fakeCronJob);
 
-      await resolver.updateCronJob(buildUser(true), { id: "j-uuid" } as any);
+      await resolver.updateCronJob({ id: "j-uuid" } as any);
 
       expect(order).toEqual(["commit", "onModuleInit"]);
     });
@@ -124,7 +124,7 @@ describe("CronJobResolver", () => {
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(fakeCronJob);
 
       await expect(
-        resolver.updateCronJob(buildUser(true), { id: "j-uuid" } as any)
+        resolver.updateCronJob({ id: "j-uuid" } as any)
       ).resolves.toEqual({ id: "j-uuid" });
 
       expect(mockTransaction.commit).toHaveBeenCalled();
@@ -140,7 +140,7 @@ describe("CronJobResolver", () => {
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(fakeCronJob);
 
       await expect(
-        resolver.updateCronJob(buildUser(true), { id: "j-uuid" } as any)
+        resolver.updateCronJob({ id: "j-uuid" } as any)
       ).resolves.toEqual({ id: "j-uuid" });
 
       expect(mockTransaction.commit).toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe("CronJobResolver", () => {
       } as unknown as CronJob;
       jest.spyOn(CronJob, "findByPk").mockResolvedValue(fakeCronJob);
       await expect(
-        resolver.updateCronJob(buildUser(true), { id: "j-uuid" } as any)
+        resolver.updateCronJob({ id: "j-uuid" } as any)
       ).rejects.toThrow("db fail");
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(mockTransaction.commit).not.toHaveBeenCalled();
@@ -167,16 +167,6 @@ describe("CronJobResolver authorization (declared policies)", () => {
     ["runCronJob", ["change:job"]],
     ["updateCronJob", ["change:job"]],
   ] as const)("%s needs one of %j", async (method, permissions) => {
-    await expect(authorizationOutcome(CronJobResolver, method, {})).resolves.toBe(
-      "UNAUTHENTICATED"
-    );
-    await expect(
-      authorizationOutcome(CronJobResolver, method, { user: testPlayer([]) })
-    ).resolves.toBe("PERMISSION_DENIED");
-    for (const permission of permissions) {
-      await expect(
-        authorizationOutcome(CronJobResolver, method, { user: testPlayer([permission]) })
-      ).resolves.toBe("allowed");
-    }
+    await expectRequiresAny(CronJobResolver, method, permissions);
   });
 });

@@ -1,10 +1,9 @@
 import { alsoRunInTimezone } from "../../../../../jest.also-run-in-timezone";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException } from "@nestjs/common";
 import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Sequelize } from "sequelize-typescript";
 import { SettingResolver } from "./setting.resolver";
-import { AdminSetting, AdminSettingUpdateInput, Player } from "@badman/backend-database";
+import { AdminSetting, AdminSettingUpdateInput } from "@badman/backend-database";
 
 describe("SettingResolver", () => {
   let resolver: SettingResolver;
@@ -111,50 +110,13 @@ describe("SettingResolver", () => {
       await expect(call("enrollment", null)).resolves.toBe("UNAUTHENTICATED");
     });
 
-    it("refuses a setting that does not exist", async () => {
+    it("refuses a holder of the setting's permission when the setting does not exist", async () => {
       await expect(call(null, ["change:enrollment"])).resolves.toBe("PERMISSION_DENIED");
     });
   });
 
   describe("updateAdminSetting (mutation)", () => {
-    const mockUser = (hasPermission: boolean) =>
-      ({
-        hasAnyPermission: jest.fn().mockResolvedValue(hasPermission),
-      }) as unknown as Player;
-
-    it("should throw NotFoundException when setting does not exist", async () => {
-      const user = mockUser(true);
-      const updateData = { id: "some-uuid", enabled: true } as any;
-
-      jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(null);
-
-      await expect(resolver.updateAdminSetting(user, updateData)).rejects.toThrow(
-        NotFoundException
-      );
-
-      expect(mockTransaction.rollback).toHaveBeenCalled();
-    });
-
-    it("should throw NotFoundException when no permissions are configured for the setting key", async () => {
-      const user = mockUser(true);
-      const updateData = { id: "some-uuid", enabled: true } as any;
-
-      const mockSettingInstance = {
-        key: "unknown-key",
-        update: jest.fn(),
-      };
-
-      jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(mockSettingInstance as any);
-
-      await expect(resolver.updateAdminSetting(user, updateData)).rejects.toThrow(
-        NotFoundException
-      );
-
-      expect(mockTransaction.rollback).toHaveBeenCalled();
-    });
-
     it("should update and commit when authorized and setting exists", async () => {
-      const user = mockUser(true);
       const updateData = { id: "some-uuid", enabled: true } as any;
 
       const updatedSetting = { ...updateData, key: "enrollment", startDate: null, endDate: null };
@@ -165,7 +127,7 @@ describe("SettingResolver", () => {
 
       jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(mockSettingInstance as any);
 
-      const result = await resolver.updateAdminSetting(user, updateData);
+      const result = await resolver.updateAdminSetting(updateData);
 
       expect(result).toEqual(updatedSetting);
       expect(mockSettingInstance.update).toHaveBeenCalledWith(updateData, {
@@ -179,7 +141,6 @@ describe("SettingResolver", () => {
     // the evening before in UTC. The `date` column would keep the UTC day, one
     // day early, so the resolver stores the Brussels calendar date (BAD-399).
     it("stores the day the admin picked in Brussels, not the UTC day", async () => {
-      const user = mockUser(true);
       const updateData = {
         id: "some-uuid",
         enabled: true,
@@ -194,7 +155,7 @@ describe("SettingResolver", () => {
         .spyOn(AdminSetting, "findByPk")
         .mockResolvedValue(mockSettingInstance as unknown as AdminSetting);
 
-      await resolver.updateAdminSetting(user, updateData);
+      await resolver.updateAdminSetting(updateData);
 
       expect(mockSettingInstance.update).toHaveBeenCalledWith(
         { id: "some-uuid", enabled: true, startDate: "2027-05-01", endDate: "2027-05-22" },
@@ -203,7 +164,6 @@ describe("SettingResolver", () => {
     });
 
     it("clears a date that is sent as null and keeps a date that is not sent", async () => {
-      const user = mockUser(true);
       const updateData = { id: "some-uuid", endDate: null } as unknown as AdminSettingUpdateInput;
       const mockSettingInstance = {
         key: "enrollment",
@@ -213,7 +173,7 @@ describe("SettingResolver", () => {
         .spyOn(AdminSetting, "findByPk")
         .mockResolvedValue(mockSettingInstance as unknown as AdminSetting);
 
-      await resolver.updateAdminSetting(user, updateData);
+      await resolver.updateAdminSetting(updateData);
 
       expect(mockSettingInstance.update).toHaveBeenCalledWith(
         { id: "some-uuid", endDate: null },
@@ -222,7 +182,6 @@ describe("SettingResolver", () => {
     });
 
     it("should rollback on unexpected errors", async () => {
-      const user = mockUser(true);
       const updateData = { id: "some-uuid", enabled: true } as any;
 
       const mockSettingInstance = {
@@ -232,7 +191,7 @@ describe("SettingResolver", () => {
 
       jest.spyOn(AdminSetting, "findByPk").mockResolvedValue(mockSettingInstance as any);
 
-      await expect(resolver.updateAdminSetting(user, updateData)).rejects.toThrow("DB error");
+      await expect(resolver.updateAdminSetting(updateData)).rejects.toThrow("DB error");
 
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(mockTransaction.commit).not.toHaveBeenCalled();

@@ -27,7 +27,7 @@ export class FaqResolver {
   // resolver runs; the inline check goes when every check is converted (BAD-474).
   @Authorize(globalClaim(Permission.AddFaq))
   @Mutation(() => Faq)
-  async createFaq(@User() user: Player, @Args("data") data: FaqNewInput) {
+  async createFaq(@Args("data") data: FaqNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -50,7 +50,7 @@ export class FaqResolver {
 
   @Authorize(globalClaim(Permission.EditFaq))
   @Mutation(() => Faq)
-  async updateFaq(@User() user: Player, @Args("data") data: FaqUpdateInput) {
+  async updateFaq(@Args("data") data: FaqUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {

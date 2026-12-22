@@ -1,4 +1,4 @@
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
@@ -124,16 +124,6 @@ describe("RankingGroupsResolver authorization (declared policies)", () => {
     ["addSubEventsToRankingGroup", ["add:event"]],
     ["removeSubEventsToRankingGroup", ["remove:event"]],
   ] as const)("%s needs one of %j", async (method, permissions) => {
-    await expect(authorizationOutcome(RankingGroupsResolver, method, {})).resolves.toBe(
-      "UNAUTHENTICATED"
-    );
-    await expect(
-      authorizationOutcome(RankingGroupsResolver, method, { user: testPlayer([]) })
-    ).resolves.toBe("PERMISSION_DENIED");
-    for (const permission of permissions) {
-      await expect(
-        authorizationOutcome(RankingGroupsResolver, method, { user: testPlayer([permission]) })
-      ).resolves.toBe("allowed");
-    }
+    await expectRequiresAny(RankingGroupsResolver, method, permissions);
   });
 });

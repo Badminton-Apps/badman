@@ -110,10 +110,7 @@ export class RankingSystemResolver {
 
   @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
-  async createRankingSystem(
-    @User() user: Player,
-    @Args("data") createRankingSystemData: RankingSystemNewInput
-  ) {
+  async createRankingSystem(@Args("data") createRankingSystemData: RankingSystemNewInput) {
     const transaction = await this._sequelize.transaction();
 
     try {
@@ -160,10 +157,7 @@ export class RankingSystemResolver {
 
   @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
-  async updateRankingSystem(
-    @User() user: Player,
-    @Args("data") updateRankingSystemData: RankingSystemUpdateInput
-  ) {
+  async updateRankingSystem(@Args("data") updateRankingSystemData: RankingSystemUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
 

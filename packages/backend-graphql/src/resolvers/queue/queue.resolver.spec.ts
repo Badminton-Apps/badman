@@ -1,4 +1,4 @@
-import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { getQueueToken } from "@nestjs/bull";
@@ -301,15 +301,9 @@ describe("QueueResolver authorization (declared policies)", () => {
   it.each(["queueStats", "queueJobs", "retryQueueJob"] as const)(
     "%s needs change:job",
     async (method) => {
-      await expect(authorizationOutcome(QueueResolver, method, {})).resolves.toBe(
-        "UNAUTHENTICATED"
-      );
-      await expect(
-        authorizationOutcome(QueueResolver, method, { user: testPlayer(["edit:competition"]) })
-      ).resolves.toBe("PERMISSION_DENIED");
-      await expect(
-        authorizationOutcome(QueueResolver, method, { user: testPlayer(["change:job"]) })
-      ).resolves.toBe("allowed");
+      await expectRequiresAny(QueueResolver, method, ["change:job"], {
+        refused: ["edit:competition"],
+      });
     }
   );
 });

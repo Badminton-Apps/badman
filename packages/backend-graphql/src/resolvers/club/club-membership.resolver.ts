@@ -1,4 +1,4 @@
-import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
 import { Logger } from "@nestjs/common";
 import {
@@ -29,7 +29,6 @@ export class ClubPlayerMembershipsResolver {
   @Authorize(globalClaim(Permission.ChangeTransfer))
   @Query(() => PagedClubPlayerMembership)
   async clubPlayerMemberships(
-    @User() user: Player,
     @Args() listArgs: ListArgs
   ): Promise<{ count: number; rows: ClubPlayerMembership[] }> {
     return ClubPlayerMembership.findAndCountAll(ListArgs.toFindOptions(listArgs));

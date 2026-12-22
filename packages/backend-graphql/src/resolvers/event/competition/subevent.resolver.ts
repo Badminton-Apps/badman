@@ -242,7 +242,6 @@ export class SubEventCompetitionResolver {
   @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => SubEventCompetition)
   async updateSubEventCompetition(
-    @User() user: Player,
     @Args("data") updateData: SubEventCompetitionUpdateInput
   ): Promise<SubEventCompetition> {
     const subEventCompetition = await SubEventCompetition.findByPk(updateData.id);

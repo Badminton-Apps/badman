@@ -10,7 +10,7 @@ import { ErrorCode } from "../../utils/error-codes";
 import { QueueJob, QueueStats } from "./queue.object";
 
 /** Permission required for every operation on this resolver. */
-const QUEUE_PERMISSION = globalClaim(Permission.ChangeJob);
+const JOB_ADMIN = globalClaim(Permission.ChangeJob);
 
 /** The states a job can be listed by. Bull knows more, these are the useful ones. */
 const LISTABLE_STATES = ["waiting", "active", "delayed", "failed"] as const;
@@ -25,13 +25,13 @@ export class QueueResolver {
     @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue
   ) {}
 
-  @Authorize(QUEUE_PERMISSION)
+  @Authorize(JOB_ADMIN)
   @Query(() => [QueueStats])
   async queueStats(): Promise<QueueStats[]> {
     return Promise.all(this._allQueues().map(([name, queue]) => this._statsFor(name, queue)));
   }
 
-  @Authorize(QUEUE_PERMISSION)
+  @Authorize(JOB_ADMIN)
   @Query(() => [QueueJob])
   async queueJobs(
     @User() user: Player,
@@ -55,7 +55,7 @@ export class QueueResolver {
     return jobs.map((job) => this._toQueueJob(job, queueName, listableState));
   }
 
-  @Authorize(QUEUE_PERMISSION)
+  @Authorize(JOB_ADMIN)
   @Mutation(() => QueueJob)
   async retryQueueJob(
     @User() user: Player,
