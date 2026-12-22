@@ -74,6 +74,7 @@ Provinces get a real permission level: a province table, roles linked to a provi
 | 10 | **Queues**: default job options, `BaseProcessor` with failure handling, Sentry in ranking and Flanders workers, admin view for all queues, awaited `add` | US7 · FR-031–034 | 8 | 2.5 |
 | 11 | **Error classification and `any`**: client-facing plain errors to registry codes, lint rule, production `any` removed | FR-021, 039 | 1 | 3–4 |
 | 12 | **Provinces**: table, enums, `EventCompetition.provinceId`, province roles, `CompetitionScopeService`, `competition(...)` helper, about 20 checks, admin list of events without a province | US6 · FR-026–030 | 6; Badminton Vlaanderen's answers for the claim list | 6.5–9 |
+| 13 | **Reads declare a policy** (BAD-486, amendment 2026-12-22): every query and field resolver carries a marker, guards on field resolvers, unmarked reads refused; reads no screen needs for a caller closed | FR-001a | 4, 6 | 1.5 |
 
 **Total**: about 36–41 dev-days of backend work. Frontend tickets come on top:
 - `PERMISSION_DENIED` handling;

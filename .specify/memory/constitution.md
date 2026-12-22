@@ -1,6 +1,15 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 3.2.0 → 3.3.0
+Bump rationale: MINOR. Principle III and the Auth stack line: reads declare a
+  marker too. Every GraphQL query and field resolver carries `@Public()`,
+  `@LoggedIn()`, `@Authenticated()` or `@Authorize(...)`, and the guard refuses
+  one without, like a mutation (BAD-486). Public data stays public, declared.
+Templates requiring updates: none.
+
+Previous report
+---------------
 Version change: 3.1.0 → 3.2.0
 Bump rationale: MINOR. Principle I: new and changed update inputs list the
   fields an update may change with `PickType`, so a new column is not writable by accident and
@@ -101,8 +110,8 @@ desync locales and corrupt generated types.
 Every GraphQL mutation that performs writes MUST acquire a Sequelize transaction,
 commit on success, and roll back on any thrown error.
 
-**Declared authorization**: every GraphQL mutation and every REST route MUST
-carry a marker from `@badman/backend-authorization`, on the method or its class
+**Declared authorization**: every GraphQL mutation, query and field resolver,
+and every REST route, MUST carry a marker from `@badman/backend-authorization`, on the method or its class
 (a method marker replaces the class marker; two on one holder fail at load): `@Authorize(...)`
 with one or more policies, `@Public()`, `@LoggedIn()`, or `@Authenticated()` (a
 valid login without a linked player; only for linking a login to a player).
@@ -112,8 +121,9 @@ a caller for whom no policy passes gets `PERMISSION_DENIED`. Rules beyond a
 claim live in named policies next to their domain, as pure functions with unit
 tests. The declaration test (`apps/api/src/authorization-declarations/`) fails
 for any unmarked operation; operations from before this rule are on its
-allow-list until converted, and new operations MUST NOT be added to it. A query
-stays public without a marker unless it returns non-public data.
+allow-list until converted, and new operations MUST NOT be added to it. Reads
+follow the same rule (BAD-486): public data is declared `@Public()`, and a read
+without a marker is refused.
 Slug-or-UUID lookups MUST branch on `IsUUID(id)` (`findByPk` vs.
 `findOne({ where: { slug } })`). Paged results MUST use an inline `@ObjectType()`
 returning `{ count: number; rows: T[] }`, and filter operators MUST flow through
@@ -196,9 +206,8 @@ amendment to this constitution:
 - **GraphQL**: Apollo, code-first via `@nestjs/graphql`.
 - **Auth**: Auth0 JWKS (RS256) validated by global `PermGuard`; the global
   `PolicyGuard` then enforces each operation's declared marker (principle III).
-  Writes are deny by default once the declaration allow-list is empty
-  (BAD-474); until then the declaration test is the gate for unmarked writes.
-  Queries are public unless marked. Errors reach
+  Writes (BAD-474) and reads (BAD-486) are deny by default: an operation
+  without a marker is refused, and the declaration tests fail on it. Errors reach
   clients with a registry code (`UNAUTHENTICATED`, `PERMISSION_DENIED`,
   `NOT_FOUND`, `BAD_USER_INPUT`, `INTERNAL_ERROR`, or a domain code) through one
   GraphQL `formatError` and the API's REST exception filter. The `@User()`
@@ -266,4 +275,4 @@ it does, the author MUST cite the relevant principle. Violations MUST either
 be fixed before merge or justified in `Complexity Tracking` of the feature's
 implementation plan.
 
-**Version**: 3.2.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-10
+**Version**: 3.3.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown — placeholder 2026-04-29 | **Last Amended**: 2026-12-22

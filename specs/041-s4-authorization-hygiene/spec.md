@@ -193,7 +193,7 @@ When rights, roles or important records change, admins can see who did what and 
 
 ### Edge Cases
 
-- A public read used by the frontend (calendars, standings, team pages) must keep working anonymously; making writes deny-by-default must not close public reads.
+- A public read used by the frontend (calendars, standings, team pages) must keep working anonymously; making reads deny-by-default (FR-001a) must not close public reads: they are declared public.
 - Background workers and the CP generator call services without a user; they need an explicit system policy, not the anonymous user.
 - A player can hold the same claim through several roles and directly; removing one source must not remove access granted by another.
 - Data that is public under C320 (series, calendar, results, and the players of games that have a result) stays public even when it contains player names. A line-up for an encounter that has not been played is not public; FR-040 says who may see it and from when.
@@ -212,6 +212,7 @@ When rights, roles or important records change, admins can see who did what and 
 
 - **FR-001**: Every GraphQL mutation and every REST route that writes or returns non-public data MUST declare a policy: public, logged in, or one or more claims with their scope.
 - **FR-002**: An automated test MUST fail when a mutation or such a route has no declared policy.
+- **FR-001a** (amended 2026-12-22, BAD-486): Every GraphQL query and every field resolver MUST declare a policy the same way (public, logged in, or one or more claims with their scope). A read without a declaration MUST be refused, and the test of FR-002 MUST fail on it. Data that is public today and that the frontend shows stays public, declared as public; a read is only closed for callers no screen needs it for.
 - **FR-003**: Policies MUST be enforced in one place, so a resolver cannot forget the check; the existing hand-written checks MUST move to declared policies.
 - **FR-004**: Every permission string used in a policy MUST be grantable by a claim in the catalog; an automated test MUST check this. Permission strings MUST come from shared constants, not string literals.
 - **FR-005**: Every mutation and REST route that is unchecked or only checks login today MUST get the policy that matches its effect, with tests for allowed and refused callers.

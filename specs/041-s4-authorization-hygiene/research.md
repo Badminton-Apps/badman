@@ -199,3 +199,17 @@ Rationale:
 **Tests**: one case per role in FR-040, before and after the planned start: own captain, own temporary captain, own roster player, own club's `edit:team` and `enter:results` holders, `change-any:encounter` and `edit-any:club` holders; the opposing captain, roster player and club team admin; the game leader before and after the start; an unrelated player; anonymous. Plus: a moved encounter follows its new start, players of games with a result stay public, and a played encounter keeps the saved line-up limited. Each on the saved line-up and on the players of games without a result.
 
 **Alternatives rejected**: changing when games are created. It does not cover the saved line-up, and the result form needs the pre-filled games.
+
+## R20. Reads declare a policy (FR-001a, BAD-486)
+
+**Decision**: queries and field resolvers carry a marker like mutations. The declaration scanner and the runtime metadata test cover `@Query` and `@ResolveField`, and `PolicyGuard` refuses an unmarked read. Guards run on field resolvers (`fieldResolverEnhancers: ["guards"]`), so a field's marker is enforced. `PermGuard` marks the request once it has checked the token and returns at once on later calls. Every existing read was declared in one go: public data `@Public()`, and reads with an existing rule the matching marker. Reads that hide data for some callers keep doing so inside (field middleware or the resolver), declared `@Public()`, because refusing a field is an error the frontend would have to handle.
+
+**What changed for callers**: only reads no frontend screen uses for those callers. The list of worker services now needs the job right, and the team index calculation refuses anonymous callers through its marker instead of inside (same `UNAUTHENTICATED` code). The reads the security assessment listed without a rule (comments, encounter change requests, who entered or accepted a result, role members, hall availability, settings) stay as they are for now: the frontend shows them, and closing them needs a frontend change first.
+
+**Cost**: about 4 µs per field resolver call, measured on 6000 calls of a trivial resolver (55 ms without guards, 78 ms with). A list of 500 encounters with six field resolvers each adds about 11 ms.
+
+**Alternatives rejected**:
+- Field markers checked only by the tests, not at runtime: an `@Authorize` on a field would look enforced without being so.
+- A global field middleware: it runs on every scalar field too, not only on resolver methods.
+- An allow-list of undeclared reads that only shrinks: not needed, because every read was declared at once.
+
