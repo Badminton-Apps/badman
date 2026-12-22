@@ -1,3 +1,4 @@
+import { jobRequestId, RequestContext } from "@badman/backend-logging";
 import { SyncQueue } from "@badman/backend-queue";
 import { InjectQueue, OnGlobalQueueError, OnGlobalQueueFailed, Processor } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
@@ -24,16 +25,24 @@ export class GlobalConsumer implements OnModuleInit {
       err instanceof Error ? err.message : err != null ? String(err) : "unknown error";
     const stack = err instanceof Error ? err.stack : undefined;
     this.logger.error(`Queue error: ${message}`, stack);
-    Sentry.setTag("queue", SyncQueue);
-    if (err) {
-      Sentry.captureException(err);
-    } else {
-      Sentry.captureMessage(`Queue error: ${message}`, "error");
-    }
+    Sentry.withScope((scope) => {
+      scope.setTag("queue", SyncQueue);
+      if (err) {
+        Sentry.captureException(err);
+      } else {
+        Sentry.captureMessage(`Queue error: ${message}`, "error");
+      }
+    });
   }
 
   @OnGlobalQueueFailed()
   async onError(jobId: string, err: Error | undefined) {
+    // A global event runs outside the job: log and report under the job's request id.
+    const requestId = jobRequestId({ id: jobId, queue: { name: SyncQueue } });
+    return RequestContext.run(requestId, () => this.reportFailure(jobId, err, requestId));
+  }
+
+  private async reportFailure(jobId: string, err: Error | undefined, requestId: string) {
     const errorMessage =
       err instanceof Error ? err.message : err != null ? String(err) : "unknown error";
     const errorStack = err instanceof Error ? err.stack : undefined;
@@ -59,17 +68,18 @@ export class GlobalConsumer implements OnModuleInit {
       );
 
       const errorIdentifier = getErrorIdentifier(err);
+      // Job data can hold names and emails: it stays in the log, Sentry only gets ids (BAD-473).
       Sentry.withScope((scope) => {
         scope.setFingerprint(["sync-job-failed", jobName, errorIdentifier]);
         scope.setTag("queue", SyncQueue);
         scope.setTag("job_name", jobName);
         scope.setTag("error_identifier", errorIdentifier);
+        scope.setTag("request_id", requestId);
         scope.setContext("bullJob", {
           jobId,
           jobName,
           attemptsMade: String(attemptsMade),
           attemptsTotal: String(attemptsTotal),
-          data: jobData,
         });
         if (err) {
           Sentry.captureException(err);
@@ -88,6 +98,7 @@ export class GlobalConsumer implements OnModuleInit {
         scope.setTag("queue", SyncQueue);
         scope.setTag("job_name", "unknown");
         scope.setTag("error_identifier", errorIdentifier);
+        scope.setTag("request_id", requestId);
         scope.setContext("bullJob", { jobId, errorMessage });
         if (err) {
           Sentry.captureException(err);

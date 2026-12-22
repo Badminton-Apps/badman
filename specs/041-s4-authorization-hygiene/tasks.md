@@ -91,12 +91,12 @@ Each phase is one ticket (one branch off `feat/refactor`, stacked where phases t
 
 ## Phase 9: Audit, request id, logging (BAD-473, slice 8, US8)
 
-- [ ] T053 [P] [US8] Test, then `RequestContext` on `AsyncLocalStorage` in packages/backend-logging/src/request-context.ts; Fastify hook in apps/api/src/main.ts (`x-request-id` or new UUID)
-- [ ] T054 [US8] Winston format adds the request id in packages/backend-logging/src/logging.module.ts; production log level `info` by default
-- [ ] T055 [US8] Sentry: `sendDefaultPii: false`, user id only, request id tag in apps/api/src/instrument.ts and apps/worker/sync/src/instrument.ts; send unclassified field resolver errors to Sentry from `formatError` (they skip the exception filter); `extensions.requestId` and a REST `requestId` on errors
+- [x] T053 [P] [US8] Test, then `RequestContext` on `AsyncLocalStorage` in packages/backend-logging/src/request-context.ts; Fastify hook in apps/api/src/main.ts (`x-request-id` or new UUID)
+- [x] T054 [US8] Winston format adds the request id in packages/backend-logging/src/logging.module.ts; production log level `info` by default
+- [x] T055 [US8] Sentry: `sendDefaultPii: false`, user id only, request id tag in apps/api/src/instrument.ts and apps/worker/sync/src/instrument.ts; send unclassified field resolver errors to Sentry from `formatError` (they skip the exception filter); `extensions.requestId` and a REST `requestId` on errors
 - [ ] T056 [US8] New `LoggingAction` values in packages/utils/src/lib/enums/loggingAction.enum.ts; an `AuditService` in GQL/services/audit.service.ts writing `{ entity, id, before, after, requestId }`
 - [ ] T057 [US8] Tests, then audit entries for role changes, role members, role deletes and claim changes in GQL/resolvers/security/
-- [ ] T058 [US8] Replace `console.*` in library packages with the shared logger (not backend-generator)
+- [x] T058 [US8] Replace `console.*` in library packages with the shared logger (not backend-generator)
 
 ## Phase 10: Soft delete (BAD-475, slice 9, US5)
 

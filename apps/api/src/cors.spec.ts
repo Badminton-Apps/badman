@@ -1,4 +1,4 @@
-import { corsOriginCheck, parseCorsOrigins } from "./cors";
+import { corsOptions, corsOriginCheck, parseCorsOrigins } from "./cors";
 
 const answer = (configured: string | undefined, origin: string | undefined) =>
   new Promise<boolean | undefined>((resolve, reject) =>
@@ -51,5 +51,18 @@ describe("CORS origins (BAD-470)", () => {
 
   it("answers a request without an Origin header, such as a server or a script", async () => {
     await expect(answer("https://badman.example", undefined)).resolves.toBe(true);
+  });
+});
+
+describe("CORS options", () => {
+  it("lets browsers read the request id of a response (BAD-473)", () => {
+    expect(corsOptions(undefined).exposedHeaders).toEqual(["x-request-id"]);
+  });
+
+  it("keeps the methods, credentials and origin check", () => {
+    const options = corsOptions("https://badman.example");
+    expect(options.credentials).toBe(true);
+    expect(options.methods).toEqual(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+    expect(typeof options.origin).toBe("function");
   });
 });

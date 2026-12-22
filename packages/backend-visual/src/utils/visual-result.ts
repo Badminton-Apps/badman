@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { z } from "zod";
 
 import { asArray } from "./visual-parsing";
@@ -35,11 +36,13 @@ const arrayOf = <S extends z.ZodTypeAny>(
  * Logs a warning so we can observe what values are actually being dropped
  * in production and remove this guard once the upstream data stabilises.
  */
+const logger = new Logger("VisualResult");
+
 const dropPrimitive =
   (field: string) =>
   (v: unknown): unknown => {
     if (v !== undefined && (typeof v !== "object" || v === null)) {
-      console.warn(`[visual] unexpected primitive for "${field}" — dropping:`, v);
+      logger.warn(`unexpected primitive for "${field}", dropping: ${String(v)}`);
       return undefined;
     }
     return v;

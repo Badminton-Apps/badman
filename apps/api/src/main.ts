@@ -11,7 +11,8 @@ import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app";
-import { corsOriginCheck } from "./cors";
+import { corsOptions } from "./cors";
+import { registerRequestContext } from "./request-context";
 
 import fmp from "@fastify/multipart";
 import { RedisIoAdapter } from "@badman/backend-websockets";
@@ -50,6 +51,9 @@ async function bootstrap() {
     }
   }
 
+  registerRequestContext(app.getHttpAdapter().getInstance());
+  Logger.debug("Request ids enabled");
+
   app.setGlobalPrefix("api");
   Logger.debug("Set global prefix");
 
@@ -63,12 +67,7 @@ async function bootstrap() {
 
   Logger.debug("Compression enabled");
 
-  app.enableCors({
-    origin: corsOriginCheck(configService.get<string>("CORS_ORIGINS")),
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    credentials: true,
-    optionsSuccessStatus: 200,
-  });
+  app.enableCors(corsOptions(configService.get<string>("CORS_ORIGINS")));
   Logger.debug("Cors enabled");
 
   app.enableVersioning({

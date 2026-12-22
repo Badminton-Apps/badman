@@ -5,9 +5,9 @@ import {
   Standing,
   Team,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { promotionFlags, runParallel, sortStanding } from "@badman/utils";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, JobId } from "bull";
 import { Transaction } from "sequelize";
@@ -20,7 +20,7 @@ export class DrawStandingCompetitionProcessor {
 
   constructor(private readonly _transactionManager: TransactionManager) {}
 
-  @Process(Sync.ProcessSyncCompetitionDrawStanding)
+  @ProcessJob(Sync.ProcessSyncCompetitionDrawStanding)
   async ProcessSyncCompetitionDrawStanding(
     job: Job<{
       // transaction

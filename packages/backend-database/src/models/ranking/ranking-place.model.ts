@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { Logger } from "@nestjs/common";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -450,7 +451,7 @@ export class RankingPlace extends Model {
         }
       }
     } catch (e) {
-      console.error(e);
+      new Logger(RankingPlace.name).error(e);
     }
   }
 

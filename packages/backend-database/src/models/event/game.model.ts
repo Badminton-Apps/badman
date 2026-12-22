@@ -1,5 +1,6 @@
 // import { SocketEmitter, EVENTS } from '../../../sockets';
 import { GameStatus, GameType, LoggingAction } from "@badman/utils";
+import { Logger } from "@nestjs/common";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -327,7 +328,7 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
 
     // Only update if scores have actually changed
     if (encounter.homeScore !== scores.home || encounter.awayScore !== scores.away) {
-      console.log(
+      new Logger(Game.name).log(
         `Updating encounter score for encounter ${encounter.id} with scores ${scores.home} - ${scores.away}`
       );
       await encounter.update(

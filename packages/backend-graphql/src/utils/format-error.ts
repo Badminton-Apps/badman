@@ -1,5 +1,7 @@
 import { unwrapResolverError } from "@apollo/server/errors";
+import { RequestContext } from "@badman/backend-logging";
 import { HttpException, Logger } from "@nestjs/common";
+import * as Sentry from "@sentry/nestjs";
 import { GraphQLFormattedError } from "graphql";
 import { ErrorCode } from "./error-codes";
 
@@ -16,6 +18,8 @@ export interface FormatErrorOptions {
    */
   hideInternalMessages: boolean;
   logger?: Pick<Logger, "error">;
+  /** Sends an unclassified error to Sentry; Sentry's own by default. */
+  captureException?: (error: unknown) => unknown;
 }
 
 /**
@@ -58,13 +62,16 @@ export function refusedPolicies(exception: HttpException): string[] | undefined 
  *
  * - A code the thrower set is kept (registry codes, Apollo's request errors).
  * - Nest HTTP exceptions get the code for their status.
- * - Anything else is `INTERNAL_ERROR` and is logged here, the only place
- *   GraphQL errors are logged. Errors of root resolvers also reach Sentry
- *   through the API's global exception filter; field resolvers have no filter.
+ * - Anything else is `INTERNAL_ERROR`, carries the request id so a report
+ *   can be found in the logs (BAD-473), and is logged here. Errors other than
+ *   `HttpException`s also go to Sentry: field resolvers have no exception
+ *   filter, so this is the only place their errors reach it, and Sentry skips
+ *   an error the API's global filter already sent.
  */
 export function createFormatError({
   hideInternalMessages,
   logger = new Logger("GraphQL"),
+  captureException = (error: unknown) => Sentry.captureException(error),
 }: FormatErrorOptions) {
   return (formatted: GraphQLFormattedError, error: unknown): GraphQLFormattedError => {
     const original = unwrapResolverError(error);
@@ -96,13 +103,18 @@ export function createFormatError({
     } else {
       logger.error(String(original));
     }
+    // An HttpException is an outcome the code chose (even a 5xx), not a crash: log it only.
+    if (!(original instanceof HttpException)) captureException(original);
+
+    const requestId = RequestContext.currentRequestId();
+    const internal = { code: ErrorCode.INTERNAL_ERROR, ...(requestId ? { requestId } : {}) };
 
     if (hideInternalMessages) {
       return {
         message: INTERNAL_ERROR_MESSAGE,
         ...(formatted.locations ? { locations: formatted.locations } : {}),
         ...(formatted.path ? { path: formatted.path } : {}),
-        extensions: { code: ErrorCode.INTERNAL_ERROR },
+        extensions: internal,
       };
     }
 
@@ -110,6 +122,6 @@ export function createFormatError({
     // only Apollo's debug stacktrace, which production turns off (BAD-470).
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { originalError, status: _status, ...extensions } = formatted.extensions ?? {};
-    return { ...formatted, extensions: { ...extensions, code: ErrorCode.INTERNAL_ERROR } };
+    return { ...formatted, extensions: { ...extensions, ...internal } };
   };
 }

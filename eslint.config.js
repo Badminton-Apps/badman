@@ -96,6 +96,35 @@ module.exports = [
       ],
     },
   })),
+  // Production code logs through the Nest Logger (the shared winston logger), so log lines carry
+  // the request id and the configured level (BAD-473). Code that runs in a browser page
+  // (puppeteer `evaluate`) disables this per line.
+  {
+    files: ["**/src/**/*.ts"],
+    ignores: ["**/*.spec.ts", "**/_testing/**", "**/__tests__/**"],
+    rules: { "no-console": "error" },
+  },
+  // Job handlers use @ProcessJob, which gives every job a request id in its logs and Sentry
+  // events (BAD-473). process-job.ts is the one place that wraps @Process.
+  {
+    files: ["**/*.ts"],
+    ignores: ["**/process-job.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@nestjs/bull",
+              importNames: ["Process"],
+              message:
+                "Use @ProcessJob from @badman/backend-queue, so the job carries a request id.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   ...compat.config({ env: { jest: true, node: true } }).map((config) => ({
     ...config,
     files: ["**/*.spec.ts", "**/*.spec.tsx", "**/*.spec.js", "**/*.spec.jsx"],

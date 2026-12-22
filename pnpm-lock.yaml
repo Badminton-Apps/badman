@@ -1115,6 +1115,9 @@ importers:
       '@badman/backend-enrollment':
         specifier: workspace:*
         version: link:../backend-competition/enrollment
+      '@badman/backend-logging':
+        specifier: workspace:*
+        version: link:../backend-logging
       '@badman/backend-notifications':
         specifier: workspace:*
         version: link:../backend-notifications
@@ -1236,6 +1239,9 @@ importers:
       '@nestjs/config':
         specifier: ^4.0.0
         version: 4.0.4(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@sentry/nestjs':
+        specifier: ^10.43.0
+        version: 10.57.0(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.1.26)
       nest-winston:
         specifier: ^1.10.2
         version: 1.10.2(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(winston@3.19.0)
@@ -1372,6 +1378,9 @@ importers:
 
   packages/backend-queue:
     dependencies:
+      '@badman/backend-logging':
+        specifier: workspace:*
+        version: link:../backend-logging
       '@badman/utils':
         specifier: workspace:*
         version: link:../utils
@@ -1384,6 +1393,9 @@ importers:
       '@nestjs/config':
         specifier: ^4.0.0
         version: 4.0.4(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@sentry/nestjs':
+        specifier: ^10.43.0
+        version: 10.57.0(@nestjs/common@11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.1.26)
       bull:
         specifier: ^4.16.5
         version: 4.16.5
@@ -1654,6 +1666,9 @@ importers:
 
   packages/utils:
     dependencies:
+      '@nestjs/common':
+        specifier: ^11.0.0
+        version: 11.1.26(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       date-fns:
         specifier: ^4.1.0
         version: 4.4.0

@@ -1,5 +1,9 @@
 import Joi from "joi";
 
+/** The log levels `LOG_LEVEL` accepts: winston's npm levels, most severe first. */
+export const LOG_LEVELS = ["error", "warn", "info", "http", "verbose", "debug", "silly"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
 export const configSchema = Joi.object({
   // default values
   NODE_ENV: Joi.string()
@@ -80,6 +84,11 @@ export const configSchema = Joi.object({
 
   CLIENT_URL: Joi.string().uri().required(),
   LOGTAIL_TOKEN: Joi.string().optional(),
+  /** Log level; defaults to `info` in production and `debug` elsewhere (spec 041, FR-038). */
+  LOG_LEVEL: Joi.string()
+    .valid(...LOG_LEVELS)
+    .empty("")
+    .optional(),
   SENTRY_DSN: Joi.when("NODE_ENV", {
     is: "production",
     then: Joi.string().uri().optional(),
@@ -270,6 +279,7 @@ export type ConfigType = {
   QUEUE_JOB_TIMEOUT_MS?: number;
   CLIENT_URL: string;
   LOGTAIL_TOKEN?: string;
+  LOG_LEVEL?: LogLevel;
   AUTH0_ISSUER_URL: string;
   AUTH0_AUDIENCE: string;
   VISUAL_SYNC_ENABLED: boolean;

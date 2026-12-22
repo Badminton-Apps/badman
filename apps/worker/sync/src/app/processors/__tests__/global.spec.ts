@@ -3,27 +3,21 @@ import { Logger } from "@nestjs/common";
 import { GlobalConsumer } from "../global";
 import { SyncQueue } from "@badman/backend-queue";
 import { Job, Queue } from "bull";
+import * as Sentry from "@sentry/nestjs";
+import { RequestContext } from "@badman/backend-logging";
+
+const scope = {
+  setFingerprint: jest.fn(),
+  setTag: jest.fn(),
+  setContext: jest.fn(),
+};
 
 jest.mock("@sentry/nestjs", () => ({
   setTag: jest.fn(),
   setContext: jest.fn(),
   captureException: jest.fn(),
   captureMessage: jest.fn(),
-  withScope: jest.fn(
-    (
-      callback: (scope: {
-        setFingerprint: () => void;
-        setTag: () => void;
-        setContext: () => void;
-      }) => void
-    ) => {
-      callback({
-        setFingerprint: jest.fn(),
-        setTag: jest.fn(),
-        setContext: jest.fn(),
-      });
-    }
-  ),
+  withScope: jest.fn((callback: (s: typeof scope) => void) => callback(scope)),
 }));
 
 describe("GlobalConsumer", () => {
@@ -53,6 +47,7 @@ describe("GlobalConsumer", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.clearAllMocks();
   });
 
   describe("onError", () => {
@@ -204,6 +199,53 @@ describe("GlobalConsumer", () => {
       expect(message).toContain("EnterScores");
       expect(message).toContain("job-6914");
       expect(stack).toBeUndefined();
+    });
+  });
+
+  describe("Sentry (BAD-473)", () => {
+    const job = {
+      id: "job-123",
+      name: "enter-scores",
+      data: { encounterId: "enc-1" },
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+    } as Partial<Job>;
+
+    it("tags a failed job with its queue and job id as request id", async () => {
+      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+
+      await consumer.onError("job-123", new Error("boom"));
+
+      expect(scope.setTag).toHaveBeenCalledWith("request_id", `${SyncQueue}:job-123`);
+    });
+
+    it("logs the failure under the job's request id", async () => {
+      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+      let loggedUnder: string | undefined;
+      loggerErrorSpy.mockImplementation(() => {
+        loggedUnder = RequestContext.currentRequestId();
+      });
+
+      await consumer.onError("job-123", new Error("boom"));
+
+      expect(loggedUnder).toBe(`${SyncQueue}:job-123`);
+    });
+
+    it("keeps the job data out of Sentry", async () => {
+      (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+
+      await consumer.onError("job-123", new Error("boom"));
+
+      const contexts = scope.setContext.mock.calls.map(([, context]) => context);
+      expect(contexts).not.toContainEqual(expect.objectContaining({ data: expect.anything() }));
+      expect(JSON.stringify(contexts)).not.toContain("enc-1");
+    });
+
+    it("tags a queue error on its own scope, not globally", () => {
+      consumer.onGlobalError(new Error("redis down"));
+
+      expect(Sentry.setTag).not.toHaveBeenCalled();
+      expect(scope.setTag).toHaveBeenCalledWith("queue", SyncQueue);
     });
   });
 

@@ -12,6 +12,9 @@ import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
 jest.mock("@sentry/nestjs", () => ({
   setTag: jest.fn(),
   setContext: jest.fn(),
+  // @ProcessJob runs every job in its own Sentry scope.
+  withIsolationScope: (callback: (scope: { setTag: jest.Mock }) => unknown) =>
+    callback({ setTag: jest.fn() }),
 }));
 
 // ──────────────────────────────────────────────────────────────────────────────

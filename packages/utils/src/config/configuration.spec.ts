@@ -92,4 +92,25 @@ describe("configSchema", () => {
       );
     });
   });
+
+  describe("LOG_LEVEL (BAD-473)", () => {
+    const keysOf = (env: Record<string, unknown>) =>
+      failingKeys(env).filter((key) => key === "LOG_LEVEL");
+
+    it.each(["error", "warn", "info", "http", "verbose", "debug", "silly"])(
+      "accepts %s",
+      (level) => {
+        expect(keysOf({ LOG_LEVEL: level })).toEqual([]);
+      }
+    );
+
+    it("treats a blank value as not set", () => {
+      expect(keysOf({ LOG_LEVEL: "" })).toEqual([]);
+      expect(validate({ LOG_LEVEL: "" }).value.LOG_LEVEL).toBeUndefined();
+    });
+
+    it("rejects an unknown level", () => {
+      expect(keysOf({ LOG_LEVEL: "loud" })).toEqual(["LOG_LEVEL"]);
+    });
+  });
 });

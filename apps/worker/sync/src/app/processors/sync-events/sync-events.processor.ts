@@ -1,8 +1,8 @@
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, ProcessJob } from "@badman/backend-queue";
 import { PointsService } from "@badman/backend-ranking";
 import { VisualService, XmlTournament, XmlTournamentTypeID } from "@badman/backend-visual";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 import * as Sentry from "@sentry/nestjs";
@@ -45,7 +45,7 @@ export class SyncEventsProcessor {
     this._tournamentSync = new TournamentSyncer(this.visualService, pointService);
   }
 
-  @Process({
+  @ProcessJob({
     name: Sync.SyncEvents,
   })
   async syncEvents(
