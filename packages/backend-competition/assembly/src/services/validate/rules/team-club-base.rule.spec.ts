@@ -57,4 +57,19 @@ describe("TeamClubBaseRule (C320 art. 51§6)", () => {
     const result = await validate({ single1: a, single2: b, double1: [a, c] });
     expect(result.valid).toBe(true);
   });
+
+  // Badminton Vlaanderen (BAD-454, S4-V5, S4-V26): a substitute only breaks
+  // the rule when he actually comes in, which Badman does not know when the
+  // line-up is saved. Example: Jan, a base player of 1H, as substitute of 2H.
+  it("only warns for a base player of another team as substitute", async () => {
+    const result = await validate({ single1: a, subtitudes: [x] });
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      {
+        message: "all.competition.team-assembly.errors.club-base-other-team",
+        params: { player: { id: "x", fullName: "x" } },
+      },
+    ]);
+  });
 });

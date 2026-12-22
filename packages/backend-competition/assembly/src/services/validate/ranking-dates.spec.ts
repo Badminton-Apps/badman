@@ -109,6 +109,7 @@ describe("AssemblyValidationService ranking dates (BAD-407)", () => {
             ? ({ id: "assembly-1", rankingDate: keptRankingDate } as unknown as Assembly)
             : null
         );
+      jest.spyOn(internals, "fetchOtherLineUps").mockResolvedValue([]);
       const fetch = jest
         .spyOn(internals, "batchFetchPlayersWithCache")
         .mockImplementation(async (ids) =>

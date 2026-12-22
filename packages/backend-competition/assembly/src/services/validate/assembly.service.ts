@@ -17,6 +17,8 @@ import {
 } from "@badman/backend-database";
 import { ValidationService } from "@badman/backend-validation";
 import {
+  BRUSSELS_TIME_ZONE,
+  brusselsDayRange,
   competitionLevels,
   DisciplineLevels,
   getBestPlayers,
@@ -26,10 +28,18 @@ import {
   LevelType,
   savedLineUpOrderRankingDate,
   SubEventTypeEnum,
+  toCalendarDate,
 } from "@badman/utils";
 import { Logger, OnModuleDestroy } from "@nestjs/common";
+import moment from "moment-timezone";
+import { Op } from "sequelize";
 import { attachRankingPlaces } from "../ranking-places";
-import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../models";
+import {
+  AssemblyOutput,
+  AssemblyValidationData,
+  AssemblyValidationError,
+  OtherLineUp,
+} from "../../models";
 import {
   bindsBasePlayers,
   PlayerClubRule,
@@ -38,10 +48,14 @@ import {
   PlayerMaxGamesRule,
   PlayerMinLevelRule,
   PlayerOrderRule,
+  PlayerOtherLineUpRule,
+  PlayerSubstituteLevelRule,
   SamePairsRule,
   TeamBaseIndexRule,
   TeamClubBaseRule,
+  TeamCompleteRule,
   TeamSubeventIndexRule,
+  TeamSubstitutesRule,
 } from "./rules";
 
 export class AssemblyValidationService
@@ -96,6 +110,10 @@ export class AssemblyValidationService
     await this.registerRule(PlayerGenderRule);
     await this.registerRule(PlayerClubRule);
     await this.registerRule(SamePairsRule);
+    await this.registerRule(TeamCompleteRule);
+    await this.registerRule(TeamSubstitutesRule);
+    await this.registerRule(PlayerSubstituteLevelRule);
+    await this.registerRule(PlayerOtherLineUpRule);
 
     this._logger.log("Rules initialized");
   }
@@ -512,8 +530,8 @@ export class AssemblyValidationService
           ? encounter?.homeTeamId
           : undefined;
 
-    const [players, subs, orderPlaces, club, clubMemberships, opponentAssembly] = await Promise.all(
-      [
+    const [players, subs, orderPlaces, club, clubMemberships, opponentAssembly, otherLineUps] =
+      await Promise.all([
         idPlayers.length > 0
           ? this.fetchPlayersWithRankings(idPlayers, system, event.season)
           : Promise.resolve([]),
@@ -546,8 +564,11 @@ export class AssemblyValidationService
               order: [["updatedAt", "DESC"]],
             })
           : null,
-      ]
-    );
+        // The club's line-ups on the same day, for players on two (BAD-454)
+        encounter?.date && lineUpIds.length > 0
+          ? this.fetchOtherLineUps(encounter, team)
+          : Promise.resolve([] as OtherLineUp[]),
+      ]);
     const opponentLineUp = opponentAssembly?.assembly;
     const membershipsByPlayer = new Map<string, ClubPlayerMembership[]>();
     for (const m of clubMemberships) {
@@ -601,6 +622,7 @@ export class AssemblyValidationService
             opponentLineUp.double4,
           ]
         : undefined,
+      otherLineUps,
       single1: players.find((p) => p.id === args.single1),
       single2: players.find((p) => p.id === args.single2),
       single3: players.find((p) => p.id === args.single3),
@@ -627,6 +649,91 @@ export class AssemblyValidationService
       ) as [Player, Player],
       subtitudes: subs,
     };
+  }
+
+  /**
+   * The saved line-ups of the club's teams for the encounters on the same day
+   * in Brussels as `encounter`, except the team's own line-up for it
+   * (BAD-454). A player only plays competition for one club in a season, so
+   * the club's teams are where a second line-up can be. Three queries, only
+   * for an encounter with a date and a line-up with players.
+   */
+  private async fetchOtherLineUps(
+    encounter: EncounterCompetition,
+    team: Team
+  ): Promise<OtherLineUp[]> {
+    if (!encounter.date || !team.clubId) {
+      return [];
+    }
+    const day = toCalendarDate(new Date(encounter.date));
+    const { start, endExclusive } = brusselsDayRange({ from: day, to: day });
+
+    const clubTeams = await Team.findAll({
+      attributes: ["id", "name"],
+      where: { clubId: team.clubId, season: team.season },
+    });
+    const clubTeamIds = clubTeams.map((t) => t.id);
+    if (clubTeamIds.length === 0) {
+      return [];
+    }
+
+    const encounters = await EncounterCompetition.findAll({
+      attributes: ["id", "date", "homeTeamId", "awayTeamId"],
+      where: {
+        date: { [Op.gte]: start, [Op.lt]: endExclusive },
+        [Op.or]: [{ homeTeamId: clubTeamIds }, { awayTeamId: clubTeamIds }],
+      },
+      include: [
+        { model: Team, as: "home", attributes: ["id", "name"] },
+        { model: Team, as: "away", attributes: ["id", "name"] },
+      ],
+    });
+    if (encounters.length === 0) {
+      return [];
+    }
+
+    const assemblies = await Assembly.findAll({
+      attributes: ["id", "encounterId", "teamId", "assembly", "updatedAt"],
+      where: { encounterId: encounters.map((e) => e.id), teamId: clubTeamIds },
+      // Older encounters can have several rows per team: the newest wins.
+      order: [["updatedAt", "DESC"]],
+    });
+
+    const seen = new Set<string>();
+    const lineUps: OtherLineUp[] = [];
+    for (const row of assemblies) {
+      const key = `${row.encounterId}|${row.teamId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (row.encounterId === encounter.id && row.teamId === team.id) continue;
+
+      const other = encounters.find((e) => e.id === row.encounterId);
+      const clubTeam = clubTeams.find((t) => t.id === row.teamId);
+      if (!other?.date || !clubTeam) continue;
+
+      const lineUp = row.assembly ?? {};
+      const date = new Date(other.date);
+      lineUps.push({
+        encounterId: other.id,
+        date,
+        time: moment(date).tz(BRUSSELS_TIME_ZONE).format("HH:mm"),
+        home: other.home ? { id: other.home.id, name: other.home.name } : undefined,
+        away: other.away ? { id: other.away.id, name: other.away.name } : undefined,
+        team: { id: clubTeam.id, name: clubTeam.name },
+        playerIds: [
+          lineUp.single1,
+          lineUp.single2,
+          lineUp.single3,
+          lineUp.single4,
+          ...(lineUp.double1 ?? []),
+          ...(lineUp.double2 ?? []),
+          ...(lineUp.double3 ?? []),
+          ...(lineUp.double4 ?? []),
+          ...(lineUp.subtitudes ?? []),
+        ].filter((id): id is string => !!id),
+      });
+    }
+    return lineUps;
   }
 
   private async getDrawAndSubEvent(

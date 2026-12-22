@@ -43,6 +43,7 @@ import {
   PlayerOrderRule,
   PlayerOrderRuleDoubleParams,
   PlayerOrderRuleSingleParams,
+  PlayerOtherLineUpRule,
   SamePairsRule,
   TeamBaseIndexRule,
   TeamBaseIndexRuleParams,
@@ -372,6 +373,123 @@ describe("AssemblyValidationService", () => {
 
         const validation = await validateRepeatedPair();
 
+        expect(validation.warnings).toEqual([]);
+      });
+    });
+
+    describe("Rule [PlayerOtherLineUpRule] (BAD-454)", () => {
+      beforeEach(async () => {
+        await service.clearRules();
+        await service.registerRule(PlayerOtherLineUpRule, {
+          activated: true,
+        });
+        // This encounter of team 1 starts on Saturday 12 December 2020 at 14:00.
+        await encounter.update({
+          date: new Date("2020-12-12T14:00:00.000+01:00"),
+          homeTeamId: team.id,
+        });
+      });
+
+      /** A saved line-up of `lineUpTeam` for an encounter at `date`. */
+      const otherLineUp = async (lineUpTeam: Team, date: string, playerIds: string[]) => {
+        const other = await EncounterCompetition.create({
+          date: new Date(date),
+          homeTeamId: lineUpTeam.id,
+        } as EncounterCompetition);
+        await Assembly.create({
+          encounterId: other.id,
+          teamId: lineUpTeam.id,
+          assembly: { single1: playerIds[0], subtitudes: playerIds.slice(1) },
+        } as Assembly);
+        return other;
+      };
+
+      const secondTeam = async (clubId?: string) => {
+        const second = await Team.create({
+          name: "team 2",
+          type: SubEventTypeEnum.MX,
+          teamNumber: 2,
+          season: event.season,
+          clubId,
+        } as Team);
+        return second;
+      };
+
+      const validateLineUp = () =>
+        service.validate({
+          systemId: system.id,
+          teamId: team?.id,
+          encounterId: encounter.id,
+          single1: player666.id,
+          single2: player777.id,
+        });
+
+      it("reports a player on the line-up of another team of the club 2h later", async () => {
+        const team2 = await secondTeam(team.clubId);
+        const other = await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.valid).toBe(false);
+        expect(validation.errors).toEqual([
+          {
+            message: "all.competition.team-assembly.errors.player-other-line-up",
+            params: expect.objectContaining({
+              player: { id: player666.id, fullName: player666.fullName },
+              team: { id: team2.id, name: team2.name },
+              encounter: expect.objectContaining({ id: other.id, time: "16:00" }),
+            }),
+          },
+        ]);
+      });
+
+      it("warns for a substitute on a line-up 3h later", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-12T17:00:00.000+01:00", [player999.id, player777.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.valid).toBe(true);
+        expect(validation.warnings).toEqual([
+          expect.objectContaining({
+            message: "all.competition.team-assembly.warnings.player-other-line-up",
+            params: expect.objectContaining({
+              player: expect.objectContaining({ id: player777.id }),
+            }),
+          }),
+        ]);
+      });
+
+      it("ignores a line-up on another day", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-13T10:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("ignores line-ups of other clubs", async () => {
+        const otherClub = await ClubBuilder.Create().WithName("club 2").Build();
+        const team2 = await secondTeam(otherClub.id);
+        await otherLineUp(team2, "2020-12-12T14:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+      });
+
+      it("does not compare with the team's own saved line-up for this encounter", async () => {
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: team.id,
+          assembly: { single1: player666.id },
+        } as Assembly);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
         expect(validation.warnings).toEqual([]);
       });
     });
