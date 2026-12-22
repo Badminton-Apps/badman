@@ -132,7 +132,7 @@ describe("assertEnrollmentOpen", () => {
     });
   });
 
-  it.each(ENROLLMENT_AFTER_DEADLINE_CLAIMS)(
+  it.each(ENROLLMENT_AFTER_DEADLINE_CLAIMS.map((claim) => claim.name))(
     "lets Badminton Vlaanderen (%s) change enrollments after the deadline",
     async (claim) => {
       const findOne = jest
@@ -143,7 +143,11 @@ describe("assertEnrollmentOpen", () => {
       await expect(
         assertEnrollmentOpen(user, new Date("2027-08-01T08:00:00.000Z"))
       ).resolves.toBeUndefined();
-      expect(user.hasAnyPermission).toHaveBeenCalledWith(ENROLLMENT_AFTER_DEADLINE_CLAIMS);
+      expect(user.hasAnyPermission).toHaveBeenCalledWith([
+        "change:enrollment",
+        "edit:competition",
+        "edit-any:club",
+      ]);
       expect(findOne).not.toHaveBeenCalled();
     }
   );

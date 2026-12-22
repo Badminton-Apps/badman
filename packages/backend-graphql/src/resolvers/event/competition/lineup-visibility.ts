@@ -1,3 +1,4 @@
+import { forClub, holds, Permission } from "@badman/backend-authorization";
 import {
   Assembly,
   AssemblyData,
@@ -80,7 +81,7 @@ async function resolveLineupAccessForAll(
   if (!user?.id) return encounters.map(() => NO_ACCESS);
   const userId = user.id;
 
-  if (await user.hasAnyPermission(["change-any:encounter", "edit-any:club"])) {
+  if (await holds(user, Permission.ChangeAnyEncounter, Permission.EditAnyClub)) {
     return encounters.map(() => FULL_ACCESS);
   }
 
@@ -143,7 +144,11 @@ async function resolveLineupAccessForAll(
         isInLineup(userId, lineup)
     );
     if (placed) return true;
-    return user.hasAnyPermission([`${team.clubId}_edit:team`, `${team.clubId}_enter:results`]);
+    return holds(
+      user,
+      forClub(team.clubId, Permission.EditTeam),
+      forClub(team.clubId, Permission.EnterResults)
+    );
   };
 
   return Promise.all(

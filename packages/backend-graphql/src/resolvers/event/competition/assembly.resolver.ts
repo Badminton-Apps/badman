@@ -1,5 +1,5 @@
 import { AssemblyInput, AssemblyOutput, AssemblyValidationService } from "@badman/backend-assembly";
-import { User } from "@badman/backend-authorization";
+import { forClub, holds, LoggedIn, Permission, User } from "@badman/backend-authorization";
 import {
   Assembly,
   EncounterCompetition,
@@ -151,6 +151,8 @@ export class AssemblyResolver {
       .sort(sortPlayers);
   }
 
+  // Logged in; the team's staff and the timing are checked inside.
+  @LoggedIn()
   @Mutation(() => Assembly)
   async createAssembly(@User() user: Player, @Args("assembly") assembly: AssemblyInput) {
     if (!assembly) throw new Error("Assembly is required");
@@ -353,10 +355,14 @@ export class AssemblyResolver {
       return true;
     }
 
-    const staffClaims = ["change-any:encounter", "edit-any:club"];
-    const clubClaims = [`${team.clubId}_edit:team`, `${team.clubId}_enter:results`];
-    const hasClaim = await user.hasAnyPermission(
-      started ? staffClaims : [...staffClaims, ...clubClaims]
+    const staffClaims = [Permission.ChangeAnyEncounter, Permission.EditAnyClub];
+    const clubClaims = [
+      forClub(team.clubId, Permission.EditTeam),
+      forClub(team.clubId, Permission.EnterResults),
+    ];
+    const hasClaim = await holds(
+      user,
+      ...(started ? staffClaims : [...staffClaims, ...clubClaims])
     );
     if (hasClaim) return true;
 
@@ -365,7 +371,7 @@ export class AssemblyResolver {
       return true;
     }
 
-    if (started && (isCaptain || (await user.hasAnyPermission(clubClaims)))) {
+    if (started && (isCaptain || (await holds(user, ...clubClaims)))) {
       this._refuseLogged(user, encounter, team, () => assertEncounterNotStarted(encounter, now));
     }
     return false;

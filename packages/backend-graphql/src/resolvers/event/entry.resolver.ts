@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, clubClaim, globalClaim, Permission, User } from "@badman/backend-authorization";
 import {
   Club,
   DrawCompetition,
@@ -15,7 +15,7 @@ import {
 import { TeamEnrollmentOutput } from "@badman/backend-enrollment";
 import { NotificationService } from "@badman/backend-notifications";
 import { ConfigType } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -118,6 +118,10 @@ export class EventEntryResolver {
     return this.enrollmentValidationCache.getForTeam(team);
   }
 
+  @Authorize(
+    clubClaim(Permission.EditClub, (args: { clubId?: string }) => args.clubId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => FinishEventEntryResult)
   async finishEventEntry(
     @User() user: Player,
@@ -131,10 +135,6 @@ export class EventEntryResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission([clubId + "_edit:club", "edit-any:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to enroll a club`);
     }
 
     const club = await Club.findByPk(clubId);

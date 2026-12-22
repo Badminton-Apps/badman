@@ -1,3 +1,4 @@
+import { holds, Permission } from "@badman/backend-authorization";
 import { Club, Comment, Player, SubEventCompetition } from "@badman/backend-database";
 import {
   EnrollmentValidationError,
@@ -87,7 +88,7 @@ export class SubmitEnrollmentService {
     // (4) Phase A: write each team without final teamNumber/name/abbreviation.
     // Each team is checked against the club first (BAD-482); only a global club
     // admin may continue another club's team link.
-    const allowOtherClubLink = await user.hasAnyPermission(["edit-any:club"]);
+    const allowOtherClubLink = await holds(user, Permission.EditAnyClub);
     const coreResults: {
       teamId: string;
       link: string;

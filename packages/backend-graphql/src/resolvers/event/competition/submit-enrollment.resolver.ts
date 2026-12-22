@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { forClub, holds, LoggedIn, Permission, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { NotificationService } from "@badman/backend-notifications";
 import { Logger } from "@nestjs/common";
@@ -21,6 +21,7 @@ export class SubmitEnrollmentResolver {
     private readonly _sequelize: Sequelize
   ) {}
 
+  @LoggedIn()
   @Mutation(() => SubmitEnrollmentResult)
   async submitEnrollment(
     @User() user: Player,
@@ -36,7 +37,8 @@ export class SubmitEnrollmentResolver {
       throw e;
     }
 
-    if (!(await user.hasAnyPermission([`${clubId}_edit:club`, "edit-any:club"]))) {
+    // Checked here, after the club id is validated, for the PERMISSION_DENIED + clubId contract.
+    if (!(await holds(user, forClub(clubId, Permission.EditClub), Permission.EditAnyClub))) {
       throw new GraphQLError("Permission denied", {
         extensions: { code: ErrorCode.PERMISSION_DENIED, clubId },
       });
@@ -44,7 +46,7 @@ export class SubmitEnrollmentResolver {
 
     await assertEnrollmentOpen(user);
 
-    const confirmed = await user.hasAnyPermission(["change:transfer"]);
+    const confirmed = await holds(user, Permission.ChangeTransfer);
     const transaction = await this._sequelize.transaction();
 
     try {

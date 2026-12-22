@@ -1,3 +1,4 @@
+import { forClub, holds, Permission } from "@badman/backend-authorization";
 import {
   EncounterChange,
   EncounterChangeDate,
@@ -76,16 +77,18 @@ export class EncounterChangeService {
     const homeTeam = await encounter.getHome();
     const awayTeam = await encounter.getAway();
 
-    const isHome = await user.hasAnyPermission([
-      `${homeTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const isHome = await holds(
+      user,
+      forClub(homeTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     const isAway =
       !isHome &&
-      (await user.hasAnyPermission([
-        `${awayTeam.clubId}_change:encounter`,
-        "change-any:encounter",
-      ]));
+      (await holds(
+        user,
+        forClub(awayTeam.clubId, Permission.ChangeEncounter),
+        Permission.ChangeAnyEncounter
+      ));
 
     if (!isHome && !isAway) {
       this.logger.warn(`[propose] permission denied userId=${user.id} encounterId=${encounter.id}`);
@@ -223,10 +226,11 @@ export class EncounterChangeService {
     }
     const awayTeam = await encounter.getAway();
 
-    const isAway = await user.hasAnyPermission([
-      `${awayTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const isAway = await holds(
+      user,
+      forClub(awayTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     if (!isAway) {
       this.logger.warn(
         `[triage] permission denied userId=${user.id} encounterChangeId=${encounterChange.id}`
@@ -398,10 +402,11 @@ export class EncounterChangeService {
     }
 
     const homeTeam = await encounter.getHome();
-    const isHome = await user.hasAnyPermission([
-      `${homeTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const isHome = await holds(
+      user,
+      forClub(homeTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     if (!isHome) {
       this.logger.warn(`[finalize] permission denied userId=${user.id} dateId=${changeDate.id}`);
       throw new GraphQLError("Only the home team may finalize an encounter date change", {

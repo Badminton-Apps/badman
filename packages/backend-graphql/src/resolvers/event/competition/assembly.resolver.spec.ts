@@ -1,3 +1,4 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import {
@@ -1093,3 +1094,14 @@ describe("mergeLineUp", () => {
 });
 
 alsoRunInTimezone(__filename, "UTC");
+
+describe("AssemblyResolver.createAssembly authorization (declared policy)", () => {
+  it("needs a login; the permission is checked inside", async () => {
+    await expect(authorizationOutcome(AssemblyResolver, "createAssembly", {})).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(AssemblyResolver, "createAssembly", { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
+  });
+});

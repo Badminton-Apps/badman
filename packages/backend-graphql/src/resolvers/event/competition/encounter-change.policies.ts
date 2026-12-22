@@ -1,4 +1,4 @@
-import { loadOnce, PolicyContext } from "@badman/backend-authorization";
+import { loadOnce, Policy, PolicyContext } from "@badman/backend-authorization";
 import { EncounterCompetition } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
 
@@ -10,13 +10,15 @@ async function clubsOfEncounter(args: EncounterArgs, context: PolicyContext<unkn
   if (!id || !IsUUID(id)) return null;
   return loadOnce(context, `EncounterClubs:${id}`, async () => {
     const found = await EncounterCompetition.findByPk(id, {
-      attributes: ["id"],
+      attributes: ["id", "gameLeaderId"],
       include: [
         { association: "home", attributes: ["id", "clubId"] },
         { association: "away", attributes: ["id", "clubId"] },
       ],
     });
-    return found ? { home: found.home?.clubId, away: found.away?.clubId } : null;
+    return found
+      ? { home: found.home?.clubId, away: found.away?.clubId, gameLeaderId: found.gameLeaderId }
+      : null;
   });
 }
 
@@ -29,3 +31,13 @@ export async function homeClubOfEncounter(args: EncounterArgs, context: PolicyCo
 export async function awayClubOfEncounter(args: EncounterArgs, context: PolicyContext<unknown>) {
   return (await clubsOfEncounter(args, context))?.away;
 }
+
+/** The caller is the game leader of `args.encounterId`. */
+export const gameLeaderOfEncounter: Policy<EncounterArgs> = {
+  name: "gameLeaderOfEncounter",
+  async can(context) {
+    if (!context.user?.id) return false;
+    const encounter = await clubsOfEncounter(context.args, context as PolicyContext<unknown>);
+    return !!encounter?.gameLeaderId && encounter.gameLeaderId === context.user.id;
+  },
+};

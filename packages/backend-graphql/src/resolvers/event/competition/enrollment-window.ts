@@ -1,3 +1,4 @@
+import { holds, Permission } from "@badman/backend-authorization";
 import { AdminSetting, Player } from "@badman/backend-database";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
@@ -12,9 +13,9 @@ export const ENROLLMENT_SETTING_KEY = "enrollment";
  * and Badminton Vlaanderen enters them (C320 art. 22§1; BAD-399).
  */
 export const ENROLLMENT_AFTER_DEADLINE_CLAIMS = [
-  "change:enrollment",
-  "edit:competition",
-  "edit-any:club",
+  Permission.ChangeEnrollment,
+  Permission.EditCompetition,
+  Permission.EditAnyClub,
 ];
 
 export type EnrollmentPeriod = SettingPeriod;
@@ -45,7 +46,7 @@ export function enrollmentPeriod(
  * this, so the deadline is the same for all of them.
  */
 export async function assertEnrollmentOpen(user: Player, now: Date = new Date()): Promise<void> {
-  if (await user.hasAnyPermission(ENROLLMENT_AFTER_DEADLINE_CLAIMS)) {
+  if (await holds(user, ...ENROLLMENT_AFTER_DEADLINE_CLAIMS)) {
     return;
   }
 
