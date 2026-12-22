@@ -109,9 +109,153 @@ describe("TeamsResolver.createTeam", () => {
     jest
       .spyOn(AdminSetting, "findOne")
       .mockResolvedValue({ enabled: true, startDate: null, endDate: null } as AdminSetting);
+    // Default: no other club uses the link (BAD-482)
+    jest.spyOn(Team, "findAll").mockResolvedValue([]);
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  // A new team only takes a captain, locations and a link of its own club (BAD-482).
+  describe("club checks (BAD-482)", () => {
+    const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";
+    const PLAYER = "22222222-3333-4444-8555-666666666666";
+    const LOCATION = "33333333-4444-4555-8666-777777777777";
+    const clubAdmin = () =>
+      ({
+        id: "user-uuid",
+        hasAnyPermission: jest.fn(async (asked: string[]) =>
+          asked.includes(`${CLUB_UUID}_edit:club`)
+        ),
+      }) as unknown as Player;
+    const globalAdmin = () =>
+      ({
+        id: "user-uuid",
+        hasAnyPermission: jest.fn(async (asked: string[]) => asked.includes("edit-any:club")),
+      }) as unknown as Player;
+
+    const refusedField = async (promise: Promise<unknown>) => {
+      const err = (await promise.then(
+        () => undefined,
+        (e: unknown) => e
+      )) as GraphQLError;
+      expect(err).toBeInstanceOf(GraphQLError);
+      expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+      return err.extensions["field"];
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Club, "findByPk").mockResolvedValue(stubClub());
+    });
+
+    it("refuses a captain without a confirmed membership of the club", async () => {
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+      const create = jest.spyOn(Team, "create");
+
+      await expect(
+        refusedField(resolver.createTeam(baseInput({ captainId: PLAYER }), false, clubAdmin()))
+      ).resolves.toBe("captainId");
+      expect(create).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    it("accepts a captain who is a member of the club", async () => {
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue({ id: "m" } as never);
+      jest.spyOn(Team, "create").mockResolvedValue(stubCreatedTeam());
+
+      const result = await resolver.createTeam(
+        baseInput({ captainId: PLAYER }),
+        false,
+        clubAdmin()
+      );
+      expect(result.alreadyExisted).toBe(false);
+    });
+
+    it.each(["prefferedLocationId", "prefferedLocation2Id"] as const)(
+      "refuses %s of another club",
+      async (field) => {
+        jest
+          .spyOn(Location, "findByPk")
+          .mockResolvedValue({ id: LOCATION, clubId: OTHER_CLUB } as Location);
+        const create = jest.spyOn(Team, "create");
+
+        await expect(
+          refusedField(resolver.createTeam(baseInput({ [field]: LOCATION }), false, clubAdmin()))
+        ).resolves.toBe(field);
+        expect(create).not.toHaveBeenCalled();
+      }
+    );
+
+    it("refuses a link an earlier team of another club uses", async () => {
+      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2025 } as Team]);
+      const create = jest.spyOn(Team, "create");
+
+      await expect(
+        refusedField(resolver.createTeam(baseInput({ link: "their-link" }), false, clubAdmin()))
+      ).resolves.toBe("link");
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("never returns another club's team for the same season as already existing", async () => {
+      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2026 } as Team]);
+      jest
+        .spyOn(Team, "findOne")
+        .mockResolvedValue({ id: "their-team", clubId: OTHER_CLUB } as unknown as Team);
+
+      await expect(
+        refusedField(resolver.createTeam(baseInput({ link: "their-link" }), false, globalAdmin()))
+      ).resolves.toBe("link");
+    });
+
+    it("lets a global club admin continue another club's link from an earlier season", async () => {
+      jest.spyOn(Team, "findAll").mockResolvedValue([{ clubId: OTHER_CLUB, season: 2025 } as Team]);
+      jest.spyOn(Team, "findOne").mockResolvedValue(null);
+      jest.spyOn(Team, "create").mockResolvedValue(stubCreatedTeam());
+
+      const result = await resolver.createTeam(
+        baseInput({ link: "their-link" }),
+        false,
+        globalAdmin()
+      );
+      expect(result.alreadyExisted).toBe(false);
+    });
+
+    it("matches an existing team for the same season only within the club", async () => {
+      const findOne = jest.spyOn(Team, "findOne").mockResolvedValue(null);
+      jest.spyOn(Team, "create").mockResolvedValue(stubCreatedTeam());
+
+      await resolver.createTeam(baseInput({ link: "own-link" }), false, clubAdmin());
+
+      expect(findOne.mock.calls[0][0]?.where).toEqual({
+        link: "own-link",
+        season: 2026,
+        clubId: CLUB_UUID,
+      });
+    });
+
+    it("createTeams refuses the whole batch when one team has a captain of another club", async () => {
+      jest
+        .spyOn(ClubPlayerMembership, "findOne")
+        .mockResolvedValueOnce({ id: "m" } as never)
+        .mockResolvedValueOnce(null);
+      jest.spyOn(Team, "max").mockResolvedValue(0);
+      jest.spyOn(Team, "create").mockResolvedValue(stubCreatedTeam());
+
+      await expect(
+        refusedField(
+          resolver.createTeams(
+            [
+              baseInput({ captainId: PLAYER, teamNumber: 1 }),
+              baseInput({ captainId: PLAYER, teamNumber: 2, name: "TC 2" }),
+            ],
+            false,
+            clubAdmin()
+          )
+        )
+      ).resolves.toBe("captainId");
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+  });
 
   // One deadline for every enrollment path (C320 art. 21§1, 22§1; BAD-399).
   describe("enrollment window", () => {
@@ -429,6 +573,8 @@ describe("TeamsResolver.createTeams", () => {
       ],
     }).compile();
     resolver = module.get<TeamsResolver>(TeamsResolver);
+    // Default: no other club uses the link (BAD-482)
+    jest.spyOn(Team, "findAll").mockResolvedValue([]);
   });
 
   afterEach(() => jest.restoreAllMocks());

@@ -86,6 +86,11 @@ Update inputs list the fields an update may change (BAD-469). A field that the f
   - availability `locationId`: another location of the same club only;
   - `updateGame`: the game must belong to the encounter in `linkId` (`field: "gameId"`);
   - player `sub`: the stored value or the `N/A` placeholder is ignored; clearing it unlinks the login (`edit-any:player`); any other value is refused, because a login is linked through `claimAccount`. `createPlayer` refuses a login.
+- **Creating teams** (`createTeam`, `createTeams`, `submitEnrollment`; BAD-482) applies the same rules to the values sent, refused with `BAD_USER_INPUT` and `field`:
+  - `captainId`: a confirmed membership of the club that has not ended;
+  - `prefferedLocationId` / `prefferedLocation2Id` (`preferredLocationId` in `submitEnrollment`): a location of the club;
+  - `link`: the earlier teams with that link belong to the club. `edit-any:club` may continue another club's link from an earlier season (a club merger). Another club's team with the link in the same season is refused for everyone, so the `(link, season)` match of `createTeam` only returns the club's own team;
+  - `submitEnrollment` adds `inputIndex` to the refusal; for a team that already exists it checks only a captain or location that changes.
 - **Other behaviour changes:**
   - `RoleUpdateInput.claims` is now optional; without it the role keeps its claims;
   - `updatePlayer` needs `edit-any:player`; the per-player permission it also accepted could never match.

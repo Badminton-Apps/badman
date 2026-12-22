@@ -1,5 +1,12 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { Team, TeamPlayerMembership } from "@badman/backend-database";
+import {
+  ClubPlayerMembership,
+  Location,
+  Team,
+  TeamPlayerMembership,
+} from "@badman/backend-database";
+import { GraphQLError } from "graphql";
+import { ErrorCode } from "../../utils";
 import { TeamWriteService } from "./team-write.service";
 
 describe("TeamWriteService", () => {
@@ -46,9 +53,109 @@ describe("TeamWriteService", () => {
       providers: [TeamWriteService],
     }).compile();
     service = module.get<TeamWriteService>(TeamWriteService);
+    // Club checks (BAD-482) pass by default: no other club uses the link, the
+    // captain is a member and the location is the club's.
+    jest.spyOn(Team, "findAll").mockResolvedValue([]);
+    jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue({ id: "m" } as never);
+    jest
+      .spyOn(Location, "findByPk")
+      .mockResolvedValue({ id: "location-uuid", clubId: "club-uuid" } as never);
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  // ── club checks (BAD-482) ───────────────────────────────────────────────────
+
+  describe("upsertTeamCore club checks (BAD-482)", () => {
+    const CAPTAIN = "55555555-5555-4555-8555-555555555555";
+    const LOCATION = "66666666-6666-4666-8666-666666666666";
+
+    const refusal = async (promise: Promise<unknown>) => {
+      const err = (await promise.then(
+        () => undefined,
+        (e: unknown) => e
+      )) as GraphQLError;
+      expect(err).toBeInstanceOf(GraphQLError);
+      expect(err.extensions["code"]).toBe(ErrorCode.BAD_USER_INPUT);
+      return err.extensions;
+    };
+
+    it("refuses a link an earlier team of another club uses, before any write", async () => {
+      jest
+        .spyOn(Team, "findAll")
+        .mockResolvedValue([{ clubId: "other-club", season: 2024 } as Team]);
+      const findOne = jest.spyOn(Team, "findOne");
+      const create = jest.spyOn(Team, "create");
+
+      await expect(
+        refusal(service.upsertTeamCore(makeTxArgs({ link: "their-link", txIndex: 2 })))
+      ).resolves.toMatchObject({ field: "link", inputIndex: 2 });
+      expect(findOne).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("lets a global club admin continue another club's link", async () => {
+      jest
+        .spyOn(Team, "findAll")
+        .mockResolvedValue([{ clubId: "other-club", season: 2024 } as Team]);
+      jest.spyOn(Team, "findOne").mockResolvedValue(null);
+      const create = jest.spyOn(Team, "create").mockResolvedValue(fakeTeam() as never);
+      jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+
+      await service.upsertTeamCore(makeTxArgs({ link: "their-link", allowOtherClubLink: true }));
+
+      expect(create).toHaveBeenCalled();
+    });
+
+    it("refuses a new team's captain without a confirmed membership of the club", async () => {
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+      const create = jest.spyOn(Team, "create");
+
+      await expect(
+        refusal(service.upsertTeamCore(makeTxArgs({ captainId: CAPTAIN, txIndex: 1 })))
+      ).resolves.toMatchObject({ field: "captainId", inputIndex: 1 });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("refuses a new team's location of another club", async () => {
+      jest
+        .spyOn(Location, "findByPk")
+        .mockResolvedValue({ id: LOCATION, clubId: "other-club" } as never);
+      const create = jest.spyOn(Team, "create");
+
+      await expect(
+        refusal(service.upsertTeamCore(makeTxArgs({ prefferedLocationId: LOCATION })))
+      ).resolves.toMatchObject({ field: "preferredLocationId", inputIndex: 0 });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("refuses a changed captain on an existing team", async () => {
+      const team = fakeTeam({ captainId: "old-captain" });
+      jest.spyOn(Team, "findOne").mockResolvedValue(team as never);
+      jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+
+      await expect(
+        refusal(service.upsertTeamCore(makeTxArgs({ link: "link-uuid", captainId: CAPTAIN })))
+      ).resolves.toMatchObject({ field: "captainId" });
+      expect(team.update).not.toHaveBeenCalled();
+    });
+
+    it("does not check the captain and location an existing team already has", async () => {
+      const team = fakeTeam({ captainId: CAPTAIN, prefferedLocationId: LOCATION });
+      jest.spyOn(Team, "findOne").mockResolvedValue(team as never);
+      jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+      const findMembership = jest.spyOn(ClubPlayerMembership, "findOne").mockResolvedValue(null);
+      const findLocation = jest.spyOn(Location, "findByPk").mockResolvedValue(null);
+
+      const result = await service.upsertTeamCore(
+        makeTxArgs({ link: "link-uuid", captainId: CAPTAIN, prefferedLocationId: LOCATION })
+      );
+
+      expect(result.alreadyExisted).toBe(true);
+      expect(findMembership).not.toHaveBeenCalled();
+      expect(findLocation).not.toHaveBeenCalled();
+    });
+  });
 
   // ── upsertTeamCore ─────────────────────────────────────────────────────────
 
@@ -174,10 +281,12 @@ describe("TeamWriteService", () => {
       const createSpy = jest.spyOn(Team, "create").mockResolvedValue(team as never);
       jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
 
-      await service.upsertTeamCore(makeTxArgs({ captainId: "captain-uuid" }));
+      await service.upsertTeamCore(
+        makeTxArgs({ captainId: "77777777-7777-4777-8777-777777777777" })
+      );
 
       expect(createSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ captainId: "captain-uuid" }),
+        expect.objectContaining({ captainId: "77777777-7777-4777-8777-777777777777" }),
         expect.anything()
       );
     });

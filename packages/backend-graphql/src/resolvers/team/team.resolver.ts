@@ -39,6 +39,11 @@ import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
+import {
+  assertCaptainAndLocationsOfClub,
+  assertLinkOfClub,
+  isClubLocation,
+} from "./team-club-fields";
 import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
 
 @Resolver(() => Team)
@@ -138,15 +143,32 @@ export class TeamsResolver {
       });
     }
 
+    // The link is checked before the (link, season) match, so a team of another
+    // club is never returned as this club's (BAD-482).
+    await assertLinkOfClub({
+      link: newTeamData.link,
+      clubId: dbClub.id,
+      season: newTeamData.season as number,
+      allowOtherClubLink: await user.hasAnyPermission(["edit-any:club"]),
+      transaction,
+    });
+
     if (newTeamData.link) {
       const existing = await Team.findOne({
-        where: { link: newTeamData.link, season: newTeamData.season },
+        where: { link: newTeamData.link, season: newTeamData.season, clubId: dbClub.id },
         transaction,
       });
       if (existing) {
         return { result: { teamId: existing.id, clubId: dbClub.id, alreadyExisted: true } };
       }
     }
+
+    await assertCaptainAndLocationsOfClub({
+      clubId: dbClub.id,
+      captain: { field: "captainId", id: newTeamData.captainId },
+      locations: PREFERRED_LOCATION_FIELDS.map((field) => ({ field, id: newTeamData[field] })),
+      transaction,
+    });
 
     if (!newTeamData.teamNumber) {
       const types = [newTeamData.type];
@@ -361,7 +383,7 @@ export class TeamsResolver {
 
   @Mutation(() => TeamResult, {
     description:
-      "Create a team for a club. Idempotent on (link, season): when an existing team is found for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, INTERNAL_ERROR). Only Badminton Vlaanderen can create teams outside the enrollment period.",
+      "Create a team for a club. Idempotent on (link, season): when the club already has a team for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, BAD_USER_INPUT, INTERNAL_ERROR). BAD_USER_INPUT names the field: a captain without a confirmed membership of the club (captainId), a preferred location of another club (prefferedLocationId, prefferedLocation2Id), or a link of another club's team (link; only edit-any:club may continue another club's link from an earlier season). Only Badminton Vlaanderen can create teams outside the enrollment period.",
   })
   async createTeam(
     @Args("data") newTeamData: TeamNewInput,
@@ -1151,19 +1173,6 @@ async function assertClubExists(clubId: string, transaction?: Transaction) {
       extensions: { code: ErrorCode.CLUB_NOT_FOUND, clubId },
     });
   }
-}
-
-async function isClubLocation(
-  locationId: string,
-  clubId: string | undefined,
-  transaction?: Transaction
-) {
-  if (!clubId || !IsUUID(locationId)) return false;
-  const location = await Location.findByPk(locationId, {
-    attributes: ["id", "clubId"],
-    transaction,
-  });
-  return location?.clubId === clubId;
 }
 
 @Resolver(() => TeamWithPlayerMembershipType)

@@ -84,7 +84,10 @@ export class SubmitEnrollmentService {
       });
     }
 
-    // (4) Phase A: write each team without final teamNumber/name/abbreviation
+    // (4) Phase A: write each team without final teamNumber/name/abbreviation.
+    // Each team is checked against the club first (BAD-482); only a global club
+    // admin may continue another club's team link.
+    const allowOtherClubLink = await user.hasAnyPermission(["edit-any:club"]);
     const coreResults: {
       teamId: string;
       link: string;
@@ -107,6 +110,7 @@ export class SubmitEnrollmentService {
         players: team.players,
         txId,
         txIndex: i,
+        allowOtherClubLink,
         transaction,
       });
       coreResults.push({ ...core, inputIndex: i });

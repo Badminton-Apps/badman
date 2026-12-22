@@ -103,6 +103,41 @@ describe("SubmitEnrollmentService", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  // ── Club checks (BAD-482) ──────────────────────────────────────────────────
+
+  it("lets only a global club admin continue another club's team link", async () => {
+    const asked: string[][] = [];
+    const user = (allowed: boolean) =>
+      ({
+        id: "user-uuid",
+        hasAnyPermission: jest.fn(async (perms: string[]) => {
+          asked.push(perms);
+          return allowed;
+        }),
+      }) as never;
+
+    await service.run({
+      input: makeInput(),
+      user: user(false),
+      confirmed: false,
+      transaction: fakeTransaction,
+    });
+    expect(teamWriteService.upsertTeamCore).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowOtherClubLink: false })
+    );
+
+    await service.run({
+      input: makeInput(),
+      user: user(true),
+      confirmed: false,
+      transaction: fakeTransaction,
+    });
+    expect(teamWriteService.upsertTeamCore).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowOtherClubLink: true })
+    );
+    expect(asked).toContainEqual(["edit-any:club"]);
+  });
+
   // ── Happy path ─────────────────────────────────────────────────────────────
 
   it("happy path — 1 new team — returns full result", async () => {
