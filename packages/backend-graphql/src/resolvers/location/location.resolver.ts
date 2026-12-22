@@ -4,6 +4,7 @@ import {
   globalClaim,
   PolicyContext,
   User,
+  Permission,
 } from "@badman/backend-authorization";
 import {
   Availability,
@@ -136,7 +137,10 @@ export class LocationResolver {
   }
 
   /** The club a location belongs to stays (BAD-469). */
-  @Authorize(clubClaim("edit:location", clubOfLocation), globalClaim("edit-any:club"))
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Location)
   async updateLocation(@Args("data") updateLocationData: LocationUpdateInput): Promise<Location> {
     const transaction = await this._sequelize.transaction();

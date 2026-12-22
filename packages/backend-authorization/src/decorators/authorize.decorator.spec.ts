@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { Permission } from "../permissions";
 import { globalClaim } from "../policies";
 import {
   Authenticated,
@@ -15,7 +16,7 @@ function metaOf(target: object): PolicyMeta | undefined {
 
 describe("authorization markers", () => {
   it("@Authorize stores its policies on the handler", () => {
-    const policy = globalClaim("edit:faq");
+    const policy = globalClaim(Permission.EditFaq);
     class Resolver {
       @Authorize(policy)
       update() {
@@ -68,7 +69,7 @@ describe("authorization markers", () => {
     expect(() => {
       class Resolver {
         @Public()
-        @Authorize(globalClaim("edit:faq"))
+        @Authorize(globalClaim(Permission.EditFaq))
         update() {
           return true;
         }

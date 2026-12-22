@@ -1,4 +1,9 @@
-import { Auth0UserinfoService, CurrentLogin } from "@badman/backend-authorization";
+import {
+  Auth0UserinfoService,
+  CurrentLogin,
+  holds,
+  Permission,
+} from "@badman/backend-authorization";
 import {
   ClubPlayerMembership,
   Player,
@@ -18,9 +23,9 @@ import { ProfileClaimResult, ProfileClaimStatus } from "./profile-claim.types";
 const LIST_LIMIT = 200;
 
 /** Club claim that lets a club admin decide on claims for the club's members. */
-export const CLUB_APPROVER_CLAIM = "edit:club";
+export const CLUB_APPROVER_CLAIM = Permission.EditClub;
 /** Global claim that lets an admin decide on every claim. */
-export const GLOBAL_APPROVER_CLAIM = "edit-any:player";
+export const GLOBAL_APPROVER_CLAIM = Permission.EditAnyPlayer;
 
 function badInput(message: string, field: string) {
   return new GraphQLError(message, {
@@ -44,7 +49,7 @@ const FREE_PROFILE = { [Op.or]: [{ sub: { [Op.is]: null } }, { sub: "" }] };
 
 /** Clubs in which the caller holds the approver claim through a club role. */
 async function clubsApprovedBy(user: Player) {
-  const suffix = `_${CLUB_APPROVER_CLAIM}`;
+  const suffix = `_${CLUB_APPROVER_CLAIM.name}`;
   const permissions = await user.getPermissions();
   return permissions.filter((p) => p.endsWith(suffix)).map((p) => p.slice(0, -suffix.length));
 }
@@ -110,7 +115,7 @@ export class ProfileClaimService {
       limit: LIST_LIMIT,
     };
 
-    if (await user.hasAnyPermission([GLOBAL_APPROVER_CLAIM])) {
+    if (await holds(user, GLOBAL_APPROVER_CLAIM)) {
       return ProfileClaimRequest.findAll({ ...query, where: { status } });
     }
 

@@ -1,5 +1,12 @@
 import { PlayerTeamsLoaderService } from "../../loaders";
-import { Authorize, globalClaim, LoggedIn, selfPlayer, User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  globalClaim,
+  LoggedIn,
+  selfPlayer,
+  User,
+  Permission,
+} from "@badman/backend-authorization";
 import {
   Claim,
   Club,
@@ -349,7 +356,7 @@ export class PlayersResolver {
     return player.sub ? Setting.build({ playerId: player.id }) : null;
   }
 
-  @Authorize(globalClaim("add:player"))
+  @Authorize(globalClaim(Permission.AddPlayer))
   @Mutation(() => Player)
   async createPlayer(
     @Args("data") data: PlayerNewInput,
@@ -417,7 +424,7 @@ export class PlayersResolver {
     }
   }
 
-  @Authorize(globalClaim("edit-any:player"))
+  @Authorize(globalClaim(Permission.EditAnyPlayer))
   @Mutation(() => Player)
   async updatePlayer(@User() user: Player, @Args("data") data: PlayerUpdateInput) {
     // Do transaction
@@ -501,7 +508,7 @@ export class PlayersResolver {
 
   @Authorize(
     selfPlayer((args: { settings: SettingUpdateInput }) => args.settings?.playerId),
-    globalClaim("edit-any:player")
+    globalClaim(Permission.EditAnyPlayer)
   )
   @Mutation(() => Boolean)
   async updateSetting(@Args("settings") settingsInput: SettingUpdateInput): Promise<boolean> {

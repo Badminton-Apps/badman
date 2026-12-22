@@ -15,6 +15,7 @@ export * from "./ranking-source";
 export * from "./get-team-values";
 export * from "./i18n.generated";
 export * from "./is-uuid";
+export * from "./permissions";
 export * from "./languages";
 export * from "./promotion";
 export * from "./run-parallel";

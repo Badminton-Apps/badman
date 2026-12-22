@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Logger, Query, Res } from "@nestjs/common";
-import { Authorize, globalClaim } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { IsUUID } from "@badman/utils";
 import { toCSV, toXlsx } from "@badman/backend-utils";
 import { FastifyReply } from "fastify";
@@ -62,7 +62,7 @@ export class ExportController {
   ) {}
 
   // Every export declares its policy; the guard checks it before the handler runs.
-  @Authorize(globalClaim("export-teams:competition"))
+  @Authorize(globalClaim(Permission.ExportTeamsCompetition))
   @Get("teams")
   async getTeams(
     @Res() res: FastifyReply,
@@ -90,7 +90,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
-  @Authorize(globalClaim("export-exceptions:competition"))
+  @Authorize(globalClaim(Permission.ExportExceptionsCompetition))
   @Get("exceptions")
   async getExceptions(
     @Res() res: FastifyReply,
@@ -121,7 +121,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
-  @Authorize(globalClaim("export-locations:competition"))
+  @Authorize(globalClaim(Permission.ExportLocationsCompetition))
   @Get("locations")
   async getLocations(
     @Res() res: FastifyReply,
@@ -149,7 +149,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
-  @Authorize(globalClaim("edit:competition"))
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("enrollment")
   async getEnrollment(
     @Res() res: FastifyReply,
@@ -180,7 +180,7 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
-  @Authorize(globalClaim("edit:competition"))
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("avg-level")
   async getAvgLevel(
     @Res() res: FastifyReply,

@@ -1,4 +1,4 @@
-import { Policy } from "@badman/backend-authorization";
+import { forClub, holds, Policy } from "@badman/backend-authorization";
 import { ProfileClaimRequest } from "@badman/backend-database";
 import { IsUUID } from "@badman/utils";
 import { activeClubIdsOf } from "../../../utils";
@@ -8,7 +8,7 @@ type DecideArgs = { id?: string };
 
 /**
  * An admin of a club where the request's player has a confirmed membership
- * that runs today (research R5). Combine with `globalClaim("edit-any:player")`.
+ * that runs today (research R5). Combine with `globalClaim(GLOBAL_APPROVER_CLAIM)`.
  */
 export const clubAdminOfClaimedPlayer: Policy<DecideArgs> = {
   name: "clubAdminOfClaimedPlayer",
@@ -26,6 +26,6 @@ export const clubAdminOfClaimedPlayer: Policy<DecideArgs> = {
 
     const clubIds = await activeClubIdsOf(playerId);
     if (clubIds.length === 0) return false;
-    return user.hasAnyPermission(clubIds.map((clubId) => `${clubId}_${CLUB_APPROVER_CLAIM}`));
+    return holds(user, ...clubIds.map((clubId) => forClub(clubId, CLUB_APPROVER_CLAIM)));
   },
 };

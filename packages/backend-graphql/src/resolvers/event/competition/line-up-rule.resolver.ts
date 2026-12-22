@@ -1,5 +1,5 @@
 import { AssemblyValidationService } from "@badman/backend-assembly";
-import { Authorize, globalClaim, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, User, Permission } from "@badman/backend-authorization";
 import { Club, Logging, Player, Rule } from "@badman/backend-database";
 import { defaultRuleMeta, ruleMeta } from "@badman/backend-validation";
 import { LoggingAction } from "@badman/utils";
@@ -69,7 +69,7 @@ export class LineUpRuleResolver {
     private readonly sequelize: Sequelize
   ) {}
 
-  @Authorize(globalClaim("edit:competition"))
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Query(() => [LineUpRuleObject])
   async lineUpRules(): Promise<LineUpRuleObject[]> {
     const rows = await Rule.findAll({ where: { group: this.assemblyService.group } });
@@ -80,7 +80,7 @@ export class LineUpRuleResolver {
       .map((rule) => toObject(rule, byName.get(rule.name)));
   }
 
-  @Authorize(globalClaim("edit:competition"))
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => LineUpRuleObject)
   async updateLineUpRule(
     @User() user: Player,

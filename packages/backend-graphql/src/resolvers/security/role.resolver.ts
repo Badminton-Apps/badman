@@ -18,7 +18,7 @@ import {
 } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { Authorize, globalClaim, User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, User, Permission } from "@badman/backend-authorization";
 import { GraphQLError } from "graphql";
 import { AuditService } from "@badman/backend-database";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
@@ -158,7 +158,7 @@ export class RoleResolver {
    * (BAD-469). Every holder of the role then holds its claims there, so only
    * `edit:claims` holders may do this.
    */
-  @Authorize(globalClaim("edit:claims"))
+  @Authorize(globalClaim(Permission.EditClaims))
   @Mutation(() => Role)
   async relinkRole(
     @User() user: Player,
