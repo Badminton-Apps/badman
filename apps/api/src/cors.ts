@@ -41,7 +41,7 @@ export function corsOriginCheck(configured: string | undefined | null) {
 
 /**
  * The API's CORS settings. Browsers may read `x-request-id`, so the frontend can show the id
- * of a failed request (BAD-473).
+ * of a failed request (BAD-473), and `retry-after` of a rate-limited one (BAD-487).
  */
 export function corsOptions(configured: string | undefined | null) {
   return {
@@ -49,6 +49,6 @@ export function corsOptions(configured: string | undefined | null) {
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
     optionsSuccessStatus: 200,
-    exposedHeaders: ["x-request-id"],
+    exposedHeaders: ["x-request-id", "retry-after"],
   };
 }

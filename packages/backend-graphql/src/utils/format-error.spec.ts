@@ -38,7 +38,7 @@ describe("errorCodeForStatus", () => {
     [404, ErrorCode.NOT_FOUND],
     [409, ErrorCode.BAD_USER_INPUT],
     [422, ErrorCode.BAD_USER_INPUT],
-    [429, ErrorCode.BAD_USER_INPUT],
+    [429, ErrorCode.RATE_LIMITED],
     [500, ErrorCode.INTERNAL_ERROR],
     [503, ErrorCode.INTERNAL_ERROR],
   ])("maps %i to %s", (status, code) => {

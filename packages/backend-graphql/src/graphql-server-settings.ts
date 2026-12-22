@@ -1,11 +1,19 @@
-/** Environments that serve real users: they get the closed settings. */
-const DEPLOYED_ENVIRONMENTS = ["production", "staging"];
+import { integerSetting, isDeployedEnvironment } from "@badman/utils";
+import {
+  DEFAULT_QUERY_MAX_COST,
+  DEFAULT_QUERY_MAX_DEPTH,
+  QueryLimits,
+} from "./query-limits/query-limits";
 
 export interface GraphqlServerSettingsInput {
   /** `NODE_ENV`. */
   env?: string;
   /** `GRAPHQL_INTROSPECTION`; unset keeps introspection on. */
   introspection?: boolean | string;
+  /** `GRAPHQL_MAX_DEPTH`; unset keeps the default. */
+  maxDepth?: number | string;
+  /** `GRAPHQL_MAX_COST`; unset keeps the default. */
+  maxCost?: number | string;
 }
 
 export interface GraphqlServerSettings {
@@ -14,6 +22,8 @@ export interface GraphqlServerSettings {
   includeStacktraceInErrorResponses: boolean;
   /** Whether usage reporting sends the request variables (they can hold personal data). */
   sendVariableValues: { none: true };
+  /** Depth and cost limits for every operation (BAD-487). */
+  queryLimits: QueryLimits;
 }
 
 const asBoolean = (value: boolean | string | undefined): boolean | undefined => {
@@ -33,11 +43,18 @@ const asBoolean = (value: boolean | string | undefined): boolean | undefined => 
 export function graphqlServerSettings({
   env,
   introspection,
+  maxDepth,
+  maxCost,
 }: GraphqlServerSettingsInput): GraphqlServerSettings {
-  const deployed = DEPLOYED_ENVIRONMENTS.includes(env ?? "");
+  // Environments that serve real users get the closed settings.
+  const deployed = isDeployedEnvironment(env);
   return {
     introspection: asBoolean(introspection) ?? true,
     includeStacktraceInErrorResponses: !deployed,
     sendVariableValues: { none: true },
+    queryLimits: {
+      maxDepth: integerSetting(maxDepth) ?? DEFAULT_QUERY_MAX_DEPTH,
+      maxCost: integerSetting(maxCost) ?? DEFAULT_QUERY_MAX_COST,
+    },
   };
 }

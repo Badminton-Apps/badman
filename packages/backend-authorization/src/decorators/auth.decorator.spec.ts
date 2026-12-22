@@ -9,6 +9,7 @@ import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { generateKeyPairSync } from "crypto";
 import { SigningKeyNotFoundError } from "jwks-rsa";
+import { TokenVerifier } from "../services/token-verifier.service";
 import { AUTH_PAYLOAD_KEY } from "../utils";
 import { AllowAnonymous } from "./anonymous.decorator";
 import { PermGuard } from "./auth.decorator";
@@ -92,14 +93,15 @@ describe("PermGuard (BAD-471)", () => {
     const config = {
       get: (key: string) => ({ AUTH0_ISSUER_URL: ISSUER, AUTH0_AUDIENCE: AUDIENCE })[key],
     } as unknown as ConfigService;
-    guard = new PermGuard(jwt, new Reflector(), config);
+    const verifier = new TokenVerifier(jwt, config);
+    guard = new PermGuard(new Reflector(), verifier);
     getSigningKey = jest.fn(async (kid: string) => {
       if (kid !== "key-2") {
         throw new SigningKeyNotFoundError(`Unable to find a signing key that matches '${kid}'`);
       }
       return { getPublicKey: () => current.publicKey };
     });
-    (guard as unknown as { jwksClient: { getSigningKey: jest.Mock } }).jwksClient = {
+    (verifier as unknown as { jwksClient: { getSigningKey: jest.Mock } }).jwksClient = {
       getSigningKey,
     };
   });

@@ -70,6 +70,14 @@ export const ErrorCode = {
   // teams, or a team with encounters (BAD-472); extensions { entity, id }, for deleteTeams
   // { entity, clubId, season, teamIds }. See specs/041-s4-authorization-hygiene/contracts.
   HAS_HISTORY: "HAS_HISTORY",
+
+  // Request limits (BAD-487). A query nested too deep or asking for too much data, refused
+  // before any resolver runs; extensions { limit: "depth" | "cost", max, actual? }.
+  // (packages/backend-graphql/src/query-limits/query-limits.ts)
+  QUERY_TOO_COMPLEX: "QUERY_TOO_COMPLEX",
+  // Too many requests from one caller (HTTP 429 with a Retry-After header); extensions
+  // { retryAfter } in seconds. (apps/api/src/rate-limit.ts)
+  RATE_LIMITED: "RATE_LIMITED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

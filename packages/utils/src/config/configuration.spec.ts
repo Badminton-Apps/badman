@@ -93,6 +93,56 @@ describe("configSchema", () => {
     });
   });
 
+  describe("request limits (BAD-487)", () => {
+    const LIMIT_KEYS = [
+      "RATE_LIMIT_MODE",
+      "GRAPHQL_MAX_DEPTH",
+      "GRAPHQL_MAX_COST",
+      "RATE_LIMIT_MAX",
+      "RATE_LIMIT_WINDOW_MS",
+      "RATE_LIMIT_FRONTEND_MAX",
+      "RATE_LIMIT_FRONTEND_KEY",
+      "TRUST_PROXY_HOPS",
+    ];
+    const keysOf = (env: Record<string, unknown>) =>
+      failingKeys(env).filter((key) => LIMIT_KEYS.includes(key));
+
+    it("accepts them set or blank", () => {
+      expect(
+        keysOf({
+          RATE_LIMIT_MODE: "enforce",
+          GRAPHQL_MAX_DEPTH: "12",
+          GRAPHQL_MAX_COST: "100000",
+          RATE_LIMIT_MAX: "300",
+          RATE_LIMIT_WINDOW_MS: "60000",
+          RATE_LIMIT_FRONTEND_MAX: "3000",
+          RATE_LIMIT_FRONTEND_KEY: "k".repeat(32),
+          TRUST_PROXY_HOPS: "1",
+        })
+      ).toEqual([]);
+      expect(keysOf(Object.fromEntries(LIMIT_KEYS.map((key) => [key, ""])))).toEqual([]);
+    });
+
+    it.each(["off", "log", "enforce"])("accepts RATE_LIMIT_MODE=%s", (mode) => {
+      expect(keysOf({ RATE_LIMIT_MODE: mode })).toEqual([]);
+    });
+
+    it("rejects an unknown mode, limits under one, a short window and a short frontend key", () => {
+      expect(
+        keysOf({
+          RATE_LIMIT_MODE: "strict",
+          GRAPHQL_MAX_DEPTH: "0",
+          GRAPHQL_MAX_COST: "-1",
+          RATE_LIMIT_MAX: "0",
+          RATE_LIMIT_WINDOW_MS: "500",
+          RATE_LIMIT_FRONTEND_MAX: "many",
+          RATE_LIMIT_FRONTEND_KEY: "short",
+          TRUST_PROXY_HOPS: "-1",
+        })
+      ).toEqual(expect.arrayContaining(LIMIT_KEYS));
+    });
+  });
+
   describe("LOG_LEVEL (BAD-473)", () => {
     const keysOf = (env: Record<string, unknown>) =>
       failingKeys(env).filter((key) => key === "LOG_LEVEL");

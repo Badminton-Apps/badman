@@ -65,13 +65,24 @@ All GraphQL errors pass through one `formatError`:
 | `UnauthorizedException` | `UNAUTHENTICATED` |
 | `ForbiddenException` | `PERMISSION_DENIED` |
 | `NotFoundException` | `NOT_FOUND` (new registry code) |
-| `BadRequestException`, other 4xx | `BAD_USER_INPUT` (validation messages joined with `; `) |
+| `BadRequestException`, other 4xx | `BAD_USER_INPUT` (validation messages joined with `; `); a 429 is `RATE_LIMITED` |
 | `GraphQLError` with any other code set by the thrower (domain codes, Apollo request errors) | Unchanged |
 | Anything else, including 5xx | `INTERNAL_ERROR`. The original is logged once and sent to Sentry, both by `formatError` (field resolver errors skip the exception filter; Sentry ignores an error the filter already sent). Nest's `originalError` and `status` extensions are dropped. The message is replaced by "Something went wrong" once BAD-477 has classified the remaining plain errors (`hideInternalMessages`); until then it stays visible. `extensions.requestId` carries the request id, also returned in the `x-request-id` response header, so a report can be found in the logs. |
 
 REST uses the same mapping in the API's exception filter: body `{ statusCode, code, message, requestId }`, plus `policies` on a refusal, and "Internal server error" for unclassified errors. A status below 400 (e.g. 202 "still generating") passes through without a code. Messages of 5xx `HttpException`s pass through on both sides until BAD-477.
 
 Why `requestId` sits on every REST error but only on GraphQL `INTERNAL_ERROR`: a REST response holds one error, so its body can carry the id at no cost, the same id the `x-request-id` header carries. A GraphQL response can hold several errors, and the `extensions` of each classified code are a documented payload clients pin their behaviour to; adding the id there would change every payload for no use, since a classified error is an expected outcome the client handles itself. Only an unexpected failure needs the id to be traced in the logs. Every GraphQL response still carries the id in its `x-request-id` header.
+
+## Request limits (BAD-487)
+
+Two refusals happen before any resolver or handler runs, so no marker or policy is involved:
+
+| Refusal | Status | Client receives |
+| --- | --- | --- |
+| GraphQL query nested deeper than `GRAPHQL_MAX_DEPTH`, or costing more than `GRAPHQL_MAX_COST` | 400 | `QUERY_TOO_COMPLEX`, `extensions { limit: "depth" \| "cost", max, actual }` (`actual` is missing when the query is too large to measure) |
+| More requests from one caller than `RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW_MS`, GraphQL and REST together, with `RATE_LIMIT_MODE=enforce` | 429 | On `/graphql` a GraphQL response `{ errors: [{ message, extensions: { code: "RATE_LIMITED", retryAfter } }] }` as `application/graphql-response+json`, so Apollo Client reads it; on REST the usual body `{ statusCode, code: "RATE_LIMITED", message, retryAfter, requestId }`. Both with a `Retry-After` header in seconds, which browsers may read. In the default `log` mode nothing is refused; the API only logs a warning. |
+
+`__typename` is free. `__schema` and `__type` count for cost like any field and have their own depth limit of 15 instead of `GRAPHQL_MAX_DEPTH`; the introspection query type generation sends is 15 deep and costs about 16,400. The cost model, the caller key and the exempt routes are in contracts/graphql-changes.md.
 
 ## Testing a declaration
 
