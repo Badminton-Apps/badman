@@ -1,4 +1,6 @@
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   BelongsToMany,
   Column,
@@ -25,6 +27,7 @@ import {
   BelongsToManySetAssociationsMixin,
   BelongsToSetAssociationMixin,
   BuildOptions,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -43,13 +46,30 @@ import { GameType, SubEventTypeEnum } from "@badman/utils";
 import { EventEntry } from "../entry.model";
 import { Field, ID, Int, ObjectType } from "@nestjs/graphql";
 import { Relation } from "../../../wrapper";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 })
 @ObjectType({ description: "A SubEventTournament" })
 export class SubEventTournament extends Model {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: SubEventTournament, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   constructor(values?: Partial<SubEventTournament>, options?: BuildOptions) {
     super(values, options);
   }

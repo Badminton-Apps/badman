@@ -1,5 +1,6 @@
 // import { SocketEmitter, EVENTS } from '../../../sockets';
 import { GameStatus, GameType, LoggingAction } from "@badman/utils";
+import { Logger } from "@nestjs/common";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -61,6 +62,7 @@ import { Court } from "./court.model";
 import { GamePlayerMembership } from "./game-player.model";
 import { Logging } from "../system/logging.model";
 import { DrawTournament } from "./tournament";
+import { forceHardDestroy } from "../../soft-delete/hard-destroy";
 
 export const WINNER_STATUS = {
   NOT_YET_PLAYED: 0,
@@ -83,10 +85,26 @@ export const VALID_WINNER_VALUES = Object.values(WINNER_STATUS);
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 } as TableOptions)
 @ObjectType({ description: "A Game" })
 export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<Game>> {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: Game, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   @Default(DataType.UUIDV4)
   @IsUUID(4)
   @PrimaryKey
@@ -100,6 +118,8 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index("games_played_at_idx")
   @Field(() => Date, { nullable: true })
   @Column(DataType.DATE)
   playedAt?: Date;
@@ -179,7 +199,7 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
   @Column(DataType.STRING)
   linkType?: string;
 
-  @BelongsTo(() => Court, "courtId")
+  @BelongsTo(() => Court, { foreignKey: "courtId", onDelete: "SET NULL" })
   court?: Relation<Court>;
 
   @ForeignKey(() => Court)
@@ -263,7 +283,12 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
     if (options.individualHooks) {
       return;
     }
-    const games = await Game.findAll({ where: options.where, transaction: options.transaction });
+    // Hidden games too (BAD-506): the destroy is a hard delete of every matching game.
+    const games = await Game.findAll({
+      where: options.where,
+      transaction: options.transaction,
+      paranoid: false,
+    });
     await Game.logDeletedGames(games, options.transaction);
   }
 
@@ -325,7 +350,7 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
 
     // Only update if scores have actually changed
     if (encounter.homeScore !== scores.home || encounter.awayScore !== scores.away) {
-      console.log(
+      new Logger(Game.name).log(
         `Updating encounter score for encounter ${encounter.id} with scores ${scores.home} - ${scores.away}`
       );
       await encounter.update(

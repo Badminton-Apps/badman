@@ -24,8 +24,6 @@
     "@nestjs/core": "^11.0.0",
     "bull": "^4.16.5",
     "moment": "^2.30.1",
-    "moment-timezone": "^0.5.47",
-    "puppeteer": "^23.11.1",
     "sequelize": "^6.37.5",
     "sequelize-typescript": "^2.1.6",
     "xlsx": "file:../../vendor/xlsx-0.20.3.tgz"

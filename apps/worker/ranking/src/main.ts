@@ -1,3 +1,5 @@
+import "./instrument";
+
 import { RedisIoAdapter } from "@badman/backend-websockets";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";

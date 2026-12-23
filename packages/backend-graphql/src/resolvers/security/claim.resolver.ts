@@ -1,8 +1,11 @@
 import { Claim, Player } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { LoggingAction } from "@badman/utils";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, Field, ID, InputType, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
+import { AuditService } from "@badman/backend-database";
 import { ListArgs } from "../../utils";
 
 @InputType()
@@ -22,6 +25,7 @@ export class ClaimResolver {
   private readonly logger = new Logger(ClaimResolver.name);
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Claim)
   async claim(@Args("id", { type: () => ID }) id: string): Promise<Claim> {
     const claim = await Claim.findByPk(id);
@@ -32,11 +36,13 @@ export class ClaimResolver {
     return claim;
   }
 
+  @Public()
   @Query(() => [Claim])
   async claims(@Args() listArgs: ListArgs): Promise<Claim[]> {
     return Claim.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditClaims))
   @Mutation(() => Boolean)
   async assignClaim(
     @User() user: Player,
@@ -44,10 +50,6 @@ export class ClaimResolver {
     @Args("playerId", { type: () => ID }) playerId: string,
     @Args("active") active: boolean
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission([`edit:claims`]))) {
-      throw new UnauthorizedException(`You do not have permission to edit claims`);
-    }
-
     const transaction = await this._sequelize.transaction();
     try {
       const player = await Player.findByPk(playerId, {
@@ -58,11 +60,7 @@ export class ClaimResolver {
         throw new NotFoundException(`${Player.name}: ${playerId}`);
       }
 
-      if (active) {
-        await player.addClaim(claimId, { transaction });
-      } else {
-        await player.removeClaim(claimId, { transaction });
-      }
+      await this.setClaim(user, player, claimId, active, transaction);
 
       await transaction.commit();
       this.logger.warn(
@@ -76,15 +74,12 @@ export class ClaimResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditClaims))
   @Mutation(() => Boolean)
   async assignClaims(
     @User() user: Player,
     @Args("claims", { type: () => [ClaimInput] }) claims: ClaimInput[]
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["edit:claims"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit claims`);
-    }
-
     const transaction = await this._sequelize.transaction();
     try {
       for (const { playerId, claimId, active } of claims) {
@@ -94,11 +89,7 @@ export class ClaimResolver {
           throw new NotFoundException(`Player not found: ${playerId}`);
         }
 
-        if (active) {
-          await player.addClaim(claimId, { transaction });
-        } else {
-          await player.removeClaim(claimId, { transaction });
-        }
+        await this.setClaim(user, player, claimId, active, transaction);
 
         this.logger.warn(
           `[permission-change] actor=${user.id} action=${active ? "grant" : "revoke"} target=${playerId} claim=${claimId}`
@@ -112,6 +103,33 @@ export class ClaimResolver {
       await transaction.rollback();
       throw error;
     }
+  }
+
+  /** Grants or revokes one claim and records it in the same transaction (BAD-473). */
+  private async setClaim(
+    user: Player,
+    player: Player,
+    claimId: string,
+    active: boolean,
+    transaction: Transaction
+  ) {
+    const had = await player.hasClaim(claimId, { transaction });
+    if (active) {
+      await player.addClaim(claimId, { transaction });
+    } else {
+      await player.removeClaim(claimId, { transaction });
+    }
+    await AuditService.record(
+      {
+        action: LoggingAction.ClaimChanged,
+        actorId: user.id,
+        entity: "Player",
+        id: player.id,
+        before: { claimId, active: had },
+        after: { claimId, active },
+      },
+      transaction
+    );
   }
 
   // @Mutation(returns => Claim)

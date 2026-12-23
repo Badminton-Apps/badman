@@ -1,8 +1,9 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
-import { RankingQueue, SyncQueue } from "@badman/backend-queue";
+import { jobRequestId } from "@badman/backend-logging";
+import { Badminton, jobDataIds, RankingQueue, SyncQueue } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, UnauthorizedException } from "@nestjs/common";
+import { Logger } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Job, Queue } from "bull";
 import { GraphQLError } from "graphql";
@@ -10,7 +11,7 @@ import { ErrorCode } from "../../utils/error-codes";
 import { QueueJob, QueueStats } from "./queue.object";
 
 /** Permission required for every operation on this resolver. */
-const QUEUE_PERMISSION = "change:job";
+const JOB_ADMIN = globalClaim(Permission.ChangeJob);
 
 /** The states a job can be listed by. Bull knows more, these are the useful ones. */
 const LISTABLE_STATES = ["waiting", "active", "delayed", "failed"] as const;
@@ -22,16 +23,18 @@ export class QueueResolver {
 
   constructor(
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue,
-    @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue
+    @InjectQueue(RankingQueue) private readonly _rankingQueue: Queue,
+    @InjectQueue(Badminton.Belgium.Flanders.Points) private readonly _pointsQueue: Queue,
+    @InjectQueue(Badminton.Belgium.Flanders.Places) private readonly _placesQueue: Queue
   ) {}
 
+  @Authorize(JOB_ADMIN)
   @Query(() => [QueueStats])
-  async queueStats(@User() user: Player): Promise<QueueStats[]> {
-    await this._assertPermission(user);
-
+  async queueStats(): Promise<QueueStats[]> {
     return Promise.all(this._allQueues().map(([name, queue]) => this._statsFor(name, queue)));
   }
 
+  @Authorize(JOB_ADMIN)
   @Query(() => [QueueJob])
   async queueJobs(
     @User() user: Player,
@@ -39,8 +42,6 @@ export class QueueResolver {
     @Args("state", { type: () => String }) state: string,
     @Args("limit", { type: () => Int, nullable: true, defaultValue: 50 }) limit: number
   ): Promise<QueueJob[]> {
-    await this._assertPermission(user);
-
     const queue = this._getQueue(queueName);
     const listableState = this._getState(state);
 
@@ -57,19 +58,18 @@ export class QueueResolver {
     return jobs.map((job) => this._toQueueJob(job, queueName, listableState));
   }
 
+  @Authorize(JOB_ADMIN)
   @Mutation(() => QueueJob)
   async retryQueueJob(
     @User() user: Player,
     @Args("queue", { type: () => String }) queueName: string,
     @Args("id", { type: () => ID }) id: string
   ): Promise<QueueJob> {
-    await this._assertPermission(user);
-
     const queue = this._getQueue(queueName);
     const job = await queue.getJob(id);
 
     if (!job) {
-      // Bull evicts finished jobs on a small window (removeOnComplete / removeOnFail),
+      // Bull evicts finished jobs after their retention (job-policy.ts in backend-queue),
       // so a job disappearing is routine rather than exceptional. Give clients a code
       // they can distinguish from a genuine failure.
       throw new GraphQLError(`Job ${id} not found in queue ${queueName}`, {
@@ -98,6 +98,50 @@ export class QueueResolver {
     return retried;
   }
 
+  /**
+   * Discards a failed job an admin has dealt with (spec 041, FR-033). Only failed jobs: a job
+   * that waits or runs belongs to a worker.
+   */
+  @Authorize(JOB_ADMIN)
+  @Mutation(() => QueueJob)
+  async removeQueueJob(
+    @User() user: Player,
+    @Args("queue", { type: () => String }) queueName: string,
+    @Args("id", { type: () => ID }) id: string
+  ): Promise<QueueJob> {
+    const queue = this._getQueue(queueName);
+    const job = await queue.getJob(id);
+
+    if (!job) {
+      throw new GraphQLError(`Job ${id} not found in queue ${queueName}`, {
+        extensions: { code: ErrorCode.QUEUE_JOB_NOT_FOUND, jobId: id, queue: queueName },
+      });
+    }
+
+    const state = await job.getState();
+    if (state !== "failed") {
+      throw new GraphQLError(`Job ${id} is in state '${state}', only failed jobs can be removed`, {
+        extensions: { code: ErrorCode.INVALID_STATE, jobId: id, queue: queueName, state },
+      });
+    }
+
+    const removed = this._toQueueJob(job, queueName, "removed");
+    try {
+      await job.remove();
+    } catch (error) {
+      // Bull refuses a job that is locked: a worker picked it up after a retry in between.
+      if (error instanceof Error && error.message === `Could not remove job ${job.id}`) {
+        throw new GraphQLError(`Job ${id} changed state before it could be removed`, {
+          extensions: { code: ErrorCode.INVALID_STATE, jobId: id, queue: queueName },
+        });
+      }
+      throw error;
+    }
+    this.logger.log(`Removed failed job ${id} (${job.name}) from queue ${queueName}`);
+
+    return removed;
+  }
+
   // Between getState() and retry() a worker can pick the job up or Bull can evict it;
   // Bull then rejects with one of these messages.
   private _retryRaceError(error: unknown, id: string, queueName: string): unknown {
@@ -118,16 +162,13 @@ export class QueueResolver {
     return error;
   }
 
-  private async _assertPermission(user: Player): Promise<void> {
-    if (!(await user.hasAnyPermission([QUEUE_PERMISSION]))) {
-      throw new UnauthorizedException(`You do not have permission to inspect the queues`);
-    }
-  }
-
+  /** Every queue a worker processes, so failed jobs of each are visible (spec 041, FR-033). */
   private _allQueues(): [string, Queue][] {
     return [
       [SyncQueue, this._syncQueue],
       [RankingQueue, this._rankingQueue],
+      [Badminton.Belgium.Flanders.Points, this._pointsQueue],
+      [Badminton.Belgium.Flanders.Places, this._placesQueue],
     ];
   }
 
@@ -187,7 +228,9 @@ export class QueueResolver {
       queue: queueName,
       name: job.name,
       state,
-      data: job.data === undefined ? undefined : JSON.stringify(job.data),
+      // Job data can hold names and emails (a sub-event job carries its draws): ids only (FR-037).
+      data: job.data === undefined ? undefined : JSON.stringify(jobDataIds(job.data) ?? {}),
+      requestId: jobRequestId({ id: job.id, queue: { name: queueName } }),
       failedReason: job.failedReason ?? undefined,
       attemptsMade: job.attemptsMade ?? 0,
       attemptsTotal: job.opts?.attempts ?? 1,

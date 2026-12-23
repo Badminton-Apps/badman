@@ -1,5 +1,6 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { GraphQLError } from "graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -152,18 +153,16 @@ describe("EventEntryResolver.finishEventEntry", () => {
   });
 
   // Case #1: unauthorized user
-  it("throws UnauthorizedException when user lacks permission", async () => {
-    const user = userWithPermission(false);
-    jest.spyOn(Club, "findByPk").mockResolvedValue(stubClub());
-
-    await expect(
-      resolver.finishEventEntry(user, CLUB_UUID, 2026, "new@example.com")
-    ).rejects.toThrow(UnauthorizedException);
-
-    // No model writes
-    expect(mockTransaction.commit).not.toHaveBeenCalled();
-    expect(mockTransaction.rollback).not.toHaveBeenCalled();
-    expect(mockNotificationService.notifyEnrollment).not.toHaveBeenCalled();
+  it("needs edit:club of the club, or edit-any:club", async () => {
+    const call = (permissions?: string[]) =>
+      authorizationOutcome(EventEntryResolver, "finishEventEntry", {
+        args: { clubId: CLUB_UUID, season: 2026, email: "new@example.com" },
+        user: permissions ? testPlayer(permissions) : undefined,
+      });
+    await expect(call()).resolves.toBe("UNAUTHENTICATED");
+    await expect(call(["other_edit:club", "edit:club"])).resolves.toBe("PERMISSION_DENIED");
+    await expect(call([`${CLUB_UUID}_edit:club`])).resolves.toBe("allowed");
+    await expect(call(["edit-any:club"])).resolves.toBe("allowed");
   });
 
   // Case #2: unknown clubId

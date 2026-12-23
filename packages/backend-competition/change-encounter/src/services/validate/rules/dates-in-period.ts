@@ -5,8 +5,14 @@ import {
   EncounterValidationError,
 } from "../../../models";
 import { Rule } from "./_rule.base";
-import { getSeasonPeriod } from "@badman/utils";
-import moment from "moment";
+import {
+  CalendarRange,
+  competitionSeasonWindow,
+  encounterSeason,
+  isInCompetitionSeason,
+  toCalendarDate,
+} from "@badman/utils";
+import { format, getYear, isSameDay, parseISO } from "date-fns";
 
 export type DatePeriodRuleParams = {
   encounterId: string;
@@ -29,43 +35,51 @@ export class DatePeriodRule extends Rule {
     const warnings = [] as EncounterValidationError<DatePeriodRuleParams>[];
     const valid = true;
     const { suggestedDates, encounter, season } = changeEncounter;
-    const period = getSeasonPeriod(season);
+    const effectiveSeason = season || encounterSeason();
+    const period = competitionSeasonWindow(effectiveSeason);
 
-    const err = this.isBetween(encounter.date, [...period], encounter.id);
-    if (err) {
-      errors.push(err);
+    // Without suggested dates the encounter's current date is checked. With
+    // suggested dates only those count: the encounter is being moved away from
+    // its current date, which may be outside the period (a May encounter).
+    if (!suggestedDates?.length) {
+      const err = this.isBetween(encounter.date, effectiveSeason, period, encounter.id);
+      if (err) {
+        errors.push(err);
+      }
     }
 
-    // if we have suggested dates for the working encounter, we need to check if that date would give a warning
-    if (suggestedDates && encounter) {
-      const warns = suggestedDates.map((suggestedDate) => {
-        // Check if the suggested date is the same as the current date
-        if (moment(suggestedDate.date).isSame(encounter.date, "day")) {
-          return {
-            message: "all.competition.change-encounter.errors.same-date" as any,
+    if (suggestedDates?.length && encounter) {
+      const today = toCalendarDate(new Date());
+
+      for (const suggestedDate of suggestedDates) {
+        // A date in the past can never be played: an error, not a warning (BAD-466).
+        // Compared on the Brussels calendar date, so a time earlier today still counts.
+        if (toCalendarDate(new Date(suggestedDate.date)) < today) {
+          errors.push({
+            message: "all.competition.change-encounter.errors.past-date",
+            params: {
+              encounterId: encounter.id,
+              date: suggestedDate.date,
+              currentDate: new Date(),
+            },
+          } as EncounterValidationError<DatePeriodRuleParams>);
+          continue;
+        }
+
+        // Same day as the current date, or outside the period: a warning
+        if (encounter.date && isSameDay(suggestedDate.date, encounter.date)) {
+          warnings.push({
+            message: "all.competition.change-encounter.errors.same-date",
             params: {
               encounterId: encounter.id,
               date: suggestedDate.date,
               currentDate: encounter.date,
             },
-          } as EncounterValidationError<DatePeriodRuleParams>;
+          } as EncounterValidationError<DatePeriodRuleParams>);
+          continue;
         }
 
-        // Check if the suggested date is in the past
-        if (moment(suggestedDate.date).isBefore(moment(), "day")) {
-          return {
-            message: "all.competition.change-encounter.errors.past-date" as any,
-            params: {
-              encounterId: encounter.id,
-              date: suggestedDate.date,
-              currentDate: moment().toDate(),
-            },
-          } as EncounterValidationError<DatePeriodRuleParams>;
-        }
-
-        return this.isBetween(suggestedDate.date, [...period], encounter.id);
-      });
-      for (const warn of warns) {
+        const warn = this.isBetween(suggestedDate.date, effectiveSeason, period, encounter.id);
         if (warn) {
           warnings.push(warn);
         }
@@ -80,17 +94,13 @@ export class DatePeriodRule extends Rule {
   }
 
   private isBetween(
-    inputDate?: Date,
-    period?: [string, string],
+    inputDate: Date | undefined,
+    season: number,
+    period: CalendarRange,
     encounterId?: string
   ): EncounterValidationError<DatePeriodRuleParams> | null {
     if (!inputDate) {
       this.logger.warn("No date provided");
-      return null;
-    }
-
-    if (!period) {
-      this.logger.warn("No period provided");
       return null;
     }
 
@@ -99,18 +109,15 @@ export class DatePeriodRule extends Rule {
       return null;
     }
 
-    const date = moment(inputDate);
-    const isBetween = date.isBetween(period[0], period[1], "day", "[]");
-
-    if (!isBetween) {
+    if (!isInCompetitionSeason(inputDate, season)) {
       return {
         message: "all.competition.change-encounter.errors.date-out-of-period",
         params: {
           encounterId,
-          date: date.toDate(),
-          season: date.year(),
-          periodStart: moment(period[0]).format("DD/MM/YYYY"),
-          periodEnd: moment(period[1]).format("DD/MM/YYYY"),
+          date: new Date(inputDate),
+          season: getYear(inputDate),
+          periodStart: format(parseISO(period.from), "dd/MM/yyyy"),
+          periodEnd: format(parseISO(period.to), "dd/MM/yyyy"),
         },
       };
     }

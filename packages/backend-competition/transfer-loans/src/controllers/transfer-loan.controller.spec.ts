@@ -3,7 +3,7 @@ import { UploadGuard } from "@badman/backend-utils";
 import { MultipartFile, MultipartValue } from "@fastify/multipart";
 import { GUARDS_METADATA } from "@nestjs/common/constants";
 import { FastifyReply } from "fastify";
-import { ChangeTransferGuard } from "../guards";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { TransferLoanController } from "./transfer-loan.controller";
 import { TransferService } from "../services/transfers.service";
 import { LoansService } from "../services/loans.service.ts";
@@ -54,10 +54,18 @@ describe("TransferLoanController", () => {
   }
 
   describe("POST process", () => {
-    it("authorizes with ChangeTransferGuard before UploadGuard reads the body", () => {
+    it("reads the body with UploadGuard only; the global PolicyGuard runs before it", () => {
       expect(
         Reflect.getMetadata(GUARDS_METADATA, TransferLoanController.prototype.process)
-      ).toEqual([ChangeTransferGuard, UploadGuard]);
+      ).toEqual([UploadGuard]);
+    });
+
+    it("needs change:transfer", async () => {
+      const call = (user?: unknown) =>
+        authorizationOutcome(TransferLoanController, "process", { user, http: true });
+      await expect(call()).resolves.toBe("UNAUTHENTICATED");
+      await expect(call(testPlayer(["edit:competition"]))).resolves.toBe("PERMISSION_DENIED");
+      await expect(call(testPlayer(["change:transfer"]))).resolves.toBe("allowed");
     });
 
     it("routes to TransferService when transferOrLoan=transfer", async () => {

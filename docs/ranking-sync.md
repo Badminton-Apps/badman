@@ -4,6 +4,17 @@
 
 Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranking data from Visual Reality (`VR_API`) into local Postgres tables. Doc serves as reference + caveat list. Specifically: behavior when sync stops days/weeks then restarts on stale data.
 
+### Source of truth (BAD-405)
+
+The publications on toernooi.nl are the source of truth for rankings; Badman does not calculate them itself (Badminton Vlaanderen, 2026-11-27, S3-V1). For a federation system (`rankingSystem = VISUAL`, `isFederationRankingSystem` in `@badman/utils`) Badman's own calculation never writes ranking places:
+
+- `CalculationService.updateRanking` skips the places of a federation system with a warning; it still (re)calculates its points, which are Badman's own. The places worker skips a federation system, and `PlaceService.createUpdateRanking` refuses one, because it deletes the places of a date before writing new ones.
+- The `Update Ranking <system>` cron job is created inactive for a federation system, and switched off when it already exists.
+- `copyPlacesPoints` refuses a federation system as destination. A copy of the federation system (`copyRankingSystem`) becomes BVL, which calculates the same, so simulations run on the copy.
+- Corrections by hand (`newRankingPlace`, `updateRankingPlace`, `removeRankingPlace`) need `edit:ranking`, the ranking administrator (S3-V4). Editing the player is not enough.
+
+Besides this sync, only a few placeholders are written: a player created by hand gets start levels (`createPlayer`, BAD-408) and the sync's default-ranking step fills a missing last place. Neither overwrites a published place.
+
 ---
 
 ## 1. Global Overview
@@ -15,7 +26,7 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 - **Consumer** = `SyncRankingProcessor` in worker-sync app ([sync-ranking.processor.ts](../apps/worker/sync/src/app/processors/sync-ranking/sync-ranking.processor.ts)) — single Bull processor.
 - **Orchestrator** = `RankingSyncer` ([ranking-sync.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-sync.ts)) — pipeline of `ProcessStep`s + per-publication transactions.
 - **HTTP client** = `VisualService` ([visual.service.ts](../libs/backend/visual/src/services/visual.service.ts)) — axios + retry, XML → JSON via fast-xml-parser.
-- **Recalc cron** = parallel cron `Update Ranking <system>` enqueues `RankingQueue` job for `BelgiumFlandersPlacesService` to (re)compute *places* (level changes) when `calculationLastUpdate` advanced.
+- **Recalc cron** = parallel cron `Update Ranking <system>` enqueues `RankingQueue` job for `BelgiumFlandersPlacesService` to (re)compute *places* (level changes) when `calculationLastUpdate` advanced. Never for a federation system (see below).
 
 ---
 
@@ -89,6 +100,7 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
               └────────────────────────────────────┘
 
            ── parallel cron, same 14:00 daily ──
+           (inactive for the federation system, BAD-405)
            Update Ranking <system>  (cron.ts:138)
            guard: getRankingPeriods(system,
                   calculationLastUpdate, now) > 0
@@ -116,7 +128,7 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 |---|---|
 | [sync-ranking.processor.ts](../apps/worker/sync/src/app/processors/sync-ranking/sync-ranking.processor.ts) | `@Processor(SyncQueue)` → `@Process(Sync.SyncRanking)`. Opens OUTER tx, calls `RankingSyncer.process()`, manages `CronJob.running/amount/lastRun`. |
 | [ranking-sync.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-sync.ts) | `RankingSyncer` class. Pipeline of `ProcessStep`s + per-publication inner-tx loop. |
-| [ranking-utils.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-utils.ts) | `isPublicationUsedForUpdate()` — month bitmask (`updateMonths=[0,2,4,6,8,10]`) + hardcoded "fucked dates" list (2021 federation glitch). |
+| [ranking-utils.ts](../apps/worker/sync/src/app/processors/sync-ranking/ranking-utils.ts) | `isPublicationUsedForUpdate()` — first Monday (or the day after) of an evaluation month + hardcoded "fucked dates" list (2021 federation glitch). `evaluationMonths()` gives the months from the system's update interval: every month since 2024 (BAD-406). |
 | [utils/correctWrongPlayers.ts](../apps/worker/sync/src/app/utils) | Hardcoded memberId → memberId fixes for federation typos. |
 | [utils/lock-renewal.ts](../apps/worker/sync/src/app/utils) | `startLockRenewal(job)` — Bull lock renewal heartbeat for long-running job. |
 
@@ -132,13 +144,13 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 | [libs/backend/queue/src/queues.ts](../libs/backend/queue/src/queues.ts) | `SyncQueue="sync"`, `RankingQueue="ranking"`. |
 | [libs/backend/queue/src/events/sync.ts](../libs/backend/queue/src/events/sync.ts) | `Sync.SyncRanking`, `Sync.CheckRanking` enums. |
 | [libs/backend/queue/src/events/ranking.ts](../libs/backend/queue/src/events/ranking.ts) | `UpdateRankingJob` shape. |
-| [libs/backend/queue/src/sync-job-options.ts](../libs/backend/queue/src/sync-job-options.ts) | Default Bull options: `attempts:3`, `backoff exp 60s`, `removeOnComplete:true`, `removeOnFail:false`. |
+| [packages/backend-queue/src/job-policy.ts](../packages/backend-queue/src/job-policy.ts) | Bull options per job: default `attempts:3`, `backoff exp 60s`, completed kept 7 days, failed 30 days; `CheckRanking` and `UpdateRanking` run once. |
 
 ### Models (`@badman/backend-database`, schema=`ranking`)
 | File | Role |
 |---|---|
 | [ranking-system.model.ts](../libs/backend/database/src/models/ranking/ranking-system.model.ts) | Per-system config + watermarks: `calculationLastUpdate`, `updateLastUpdate` (default 2016-08-31), `calculationInterval{Amount,Unit}`, `updateInterval{Amount,Unit}`, `period{Amount,Unit}`, `inactivity*`, `calculateUpdates`, `runCurrently`, point-cap formulas. |
-| [ranking-place.model.ts](../libs/backend/database/src/models/ranking/ranking-place.model.ts) | Composite UNIQUE on `(rankingDate, playerId, systemId)` (`unique_constraint`) + same triple BTREE index `ranking_index`. Hooks `@AfterCreate/Update/Upsert/BulkCreate/BulkUpdate` → `updateLatestRankings()` upserts `RankingLastPlace` (only forward in time) + `updateGameRanking()` walks all games between this `rankingDate` and next, `findOrCreate`s `GamePlayerMembership`. |
+| [ranking-place.model.ts](../libs/backend/database/src/models/ranking/ranking-place.model.ts) | Composite UNIQUE on `(rankingDate, playerId, systemId)` (`unique_constraint`). The duplicate `ranking_index` was dropped in S2 (BAD-412). Hooks `@AfterCreate/Update/Upsert/BulkCreate/BulkUpdate` → `updateLatestRankings()` upserts `RankingLastPlace` (only forward in time) + `updateGameRanking()` walks all games between this `rankingDate` and next, `findOrCreate`s `GamePlayerMembership`. |
 | [ranking-last-place.model.ts](../libs/backend/database/src/models/ranking/ranking-last-place.model.ts) | Single most-recent place per (player,system). Used by GraphQL queries to avoid joining on `RankingPlace` history. |
 | [ranking-point.model.ts](../libs/backend/database/src/models/ranking/ranking-point.model.ts) | Per-game contribution. Index on `(playerId, systemId)`. Owned by recalc pipeline, not by sync. |
 | [cron-job.model.ts](../libs/backend/database/src/models/system/cron-job.model.ts) | `name`, `cronTime`, `running`, `amount`, `lastRun`, `meta:{queueName,jobName,arguments}`, `type:'sync'\|'ranking'`. Acts as DB-backed scheduler config + simple in-flight counter. |
@@ -206,10 +218,11 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 - Mitigations present: chunk=500, `global.gc()` per publication, `await sleep(2s)` per pub, `sleep(1s)` per chunk, `startLockRenewal` heartbeat.
 - Backfill of years still risks: outer-tx-too-old, lock renewal lag if `setTimeout` event loop blocked, OOM if a single publication has very large player set.
 
-### L. `attempts: 3, exponential 60s` on sync-job-options vs `30s` on cron-queued
-- Cron path uses 30s base ([cron.ts:119](../libs/backend/orchestrator/src/crons/cron.ts#L119)). Direct/manual job path uses 60s base. Inconsistent behavior under retry.
+### L. ~~`attempts: 3, exponential 60s` on sync-job-options vs `30s` on cron-queued~~
+- Fixed in BAD-476: the cron, manual and direct paths all take the job's policy from `job-policy.ts` (60s base).
 
 ### M. Recalc cron predicate
+- Not for the federation system: its cron job is inactive and the calculation skips its places (BAD-405). This applies to systems Badman calculates itself.
 - `Update Ranking <system>` cron fires only if `getRankingPeriods(calculationLastUpdate, now).length > 0`.
 - Predicate uses `calculationLastUpdate`. After successful sync run, watermark = latest publication. Next day, recalc fires only if a new period boundary crossed. Healthy under normal cadence.
 - After backfill that catches the watermark up to "today": recalc may need to process dozens of periods at once — `BelgiumFlandersPlacesService` queues per-player jobs → can flood `RankingQueue`.
@@ -244,8 +257,8 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
   - This bypasses default window. Inner loop processes every visible publication in range.
   - Watermark already at "latest" — that's OK; sync still upserts.
   - Hooks fire heavily: `updateGameRanking` walks games for each player×publication. **Expect long runtime + DB load**.
-- After backfill, manually re-enqueue `Ranking.UpdateRanking` per affected `RankingSystem` to recompute places, OR temporarily `system.calculationLastUpdate = <pre-gap-date>` so the recalc cron picks up the periods automatically. **The latter is safer** — ensures `getRankingPeriods()` returns the missing intervals.
-- If `calculateUpdates=false` on the system (default for inactive ones), recalc cron is gated off — won't auto-recover even with watermark rewind.
+- The backfill restores the federation system's places: they come from the publications, never from a recalculation (BAD-405).
+- For orphaned points in the gap, enqueue `Ranking.UpdateRanking` with `recalculatePoints: true` for the federation system; it recalculates points only. A system Badman calculates itself also needs its places recomputed: re-enqueue `Ranking.UpdateRanking` for it, or rewind its `calculationLastUpdate` to the pre-gap date so `getRankingPeriods()` returns the missing intervals.
 
 ### Key insight
 > Sync code treats "default window" as a soft constraint, but treats "watermark" as a hard global pointer to "latest publication seen by federation API". These two diverge during gaps. The ONLY mechanism that closes a divergence is an operator passing explicit `start`/`stop`. Nothing in the code computes a backfill window from the watermark.
@@ -267,7 +280,7 @@ Full picture of how "Ranking Sync" works in Badman: pulls Belgian Flanders ranki
 - [libs/backend/database/src/models/ranking/ranking-system.model.ts](../libs/backend/database/src/models/ranking/ranking-system.model.ts) — watermarks
 - [libs/backend/database/src/models/ranking/ranking-place.model.ts](../libs/backend/database/src/models/ranking/ranking-place.model.ts) — unique constraint + side-effect hooks
 - [libs/backend/orchestrator/src/crons/cron.ts](../libs/backend/orchestrator/src/crons/cron.ts) — schedule + dedup + recalc gating
-- [libs/backend/queue/src/sync-job-options.ts](../libs/backend/queue/src/sync-job-options.ts) — Bull retry config
+- [packages/backend-queue/src/job-policy.ts](../packages/backend-queue/src/job-policy.ts) — Bull retry and retention per job
 
 ## 7. Verification (how to validate this analysis live)
 

@@ -9,9 +9,9 @@ import {
   Team,
   Logging,
 } from "@badman/backend-database";
-import { SyncQueue, Sync, TransactionManager } from "@badman/backend-queue";
+import { SyncQueue, Sync, TransactionManager, ProcessJob } from "@badman/backend-queue";
 import { MailingService } from "@badman/backend-mailing";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Job } from "bull";
@@ -96,6 +96,8 @@ export class EnterScoresProcessor {
     return error;
   }
 
+  // The players, event, game leader and teams read deleted rows too (paranoid: false): a result
+  // is entered as it was played, also when one of them was deleted since (BAD-475).
   private async loadEncounter(encounterId: string): Promise<EncounterCompetition> {
     const encounter = await EncounterCompetition.findByPk(encounterId, {
       attributes: [
@@ -127,6 +129,7 @@ export class EnterScoresProcessor {
             {
               attributes: ["id", "memberId", "gender", "firstName", "lastName"],
               model: Player,
+              paranoid: false,
             },
           ],
         },
@@ -141,6 +144,7 @@ export class EnterScoresProcessor {
                 {
                   attributes: ["id", "visualCode", "season"],
                   model: EventCompetition,
+                  paranoid: false,
                 },
               ],
             },
@@ -149,6 +153,7 @@ export class EnterScoresProcessor {
         {
           model: Player,
           as: "gameLeader",
+          paranoid: false,
         },
         {
           model: Assembly,
@@ -157,11 +162,13 @@ export class EnterScoresProcessor {
           model: Team,
           as: "home",
           attributes: ["id", "name", "type"],
+          paranoid: false,
         },
         {
           model: Team,
           as: "away",
           attributes: ["id", "name", "type"],
+          paranoid: false,
         },
       ],
     });
@@ -774,7 +781,7 @@ export class EnterScoresProcessor {
     }
   }
 
-  @Process({
+  @ProcessJob({
     name: Sync.EnterScores,
     concurrency: 1,
   })

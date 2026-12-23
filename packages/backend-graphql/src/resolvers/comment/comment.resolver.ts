@@ -1,4 +1,12 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  forClub,
+  holds,
+  Permission,
+  Public,
+  selfPlayer,
+  User,
+} from "@badman/backend-authorization";
 import {
   Comment,
   CommentNewInput,
@@ -19,6 +27,7 @@ import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { PlayerLoaderService } from "../../loaders";
 import { ListArgs } from "../../utils";
+import { authorOfComment, commentAuthor } from "./comment.policies";
 
 @Resolver(() => Comment)
 export class CommentResolver {
@@ -30,6 +39,7 @@ export class CommentResolver {
     private playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => Comment)
   async comment(@Args("id", { type: () => ID }) id: string): Promise<Comment> {
     const comment = await Comment.findByPk(id);
@@ -40,16 +50,19 @@ export class CommentResolver {
     return comment;
   }
 
+  @Public()
   @Query(() => [Comment])
   async comments(@Args() listArgs: ListArgs): Promise<Comment[]> {
     return Comment.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Player, { nullable: true })
   async player(@Parent() comment: Comment): Promise<Player | null> {
     return this.playerLoader.load(comment.playerId);
   }
 
+  @Authorize(commentAuthor)
   @Mutation(() => Comment)
   async addComment(
     @Args("data") newCommentData: CommentNewInput,
@@ -72,8 +85,8 @@ export class CommentResolver {
         throw new NotFoundException(`${newCommentData.linkType}: ${newCommentData.linkId}`);
       }
 
-      // const recipe = await this.recipesService.create(newCommentData);
       const [comment] = await Comment.findOrCreate({
+        transaction,
         where: {
           playerId: user.id,
           linkId: newCommentData.linkId,
@@ -120,11 +133,10 @@ export class CommentResolver {
     }
   }
 
+  /** The author edits the text; what the comment is attached to stays (BAD-469). */
+  @Authorize(selfPlayer(authorOfComment))
   @Mutation(() => Comment)
-  async updateComment(
-    @Args("data") updateCommentData: CommentUpdateInput,
-    @User() user: Player
-  ): Promise<Comment> {
+  async updateComment(@Args("data") updateCommentData: CommentUpdateInput): Promise<Comment> {
     const transaction = await this._sequelize.transaction();
     try {
       const dbComment = await Comment.findByPk(updateCommentData.id, {
@@ -135,29 +147,9 @@ export class CommentResolver {
         throw new NotFoundException(`${Comment.name}: ${updateCommentData.id}`);
       }
 
-      if (dbComment.playerId !== user?.id) {
-        throw new UnauthorizedException(`You do not have permission to edit this comment`);
+      if (updateCommentData.message !== undefined) {
+        await dbComment.update({ message: updateCommentData.message }, { transaction });
       }
-
-      if (!updateCommentData?.linkType) {
-        throw new BadRequestException(`linkType is required`);
-      }
-
-      if (!updateCommentData?.linkId) {
-        throw new BadRequestException(`linkId is required`);
-      }
-
-      const link = await this.getLink(updateCommentData.linkType, updateCommentData.linkId);
-      if (!link) {
-        throw new NotFoundException(`${updateCommentData.linkType}: ${updateCommentData.linkId}`);
-      }
-
-      await dbComment.update(
-        { ...dbComment.toJSON(), ...updateCommentData },
-        {
-          transaction,
-        }
-      );
 
       await transaction.commit();
       return dbComment;
@@ -187,12 +179,16 @@ export class CommentResolver {
     user: Player,
     transaction: Transaction
   ) {
-    const home = await link.getHome();
-    const away = await link.getAway();
+    const home = await link.getHome({ paranoid: false });
+    const away = await link.getAway({ paranoid: false });
 
     // Scope the permission to the side being commented on: comment.clubId comes from the client.
     if (
-      !(await user.hasAnyPermission([`${comment.clubId}_change:encounter`, "change-any:encounter"]))
+      !(await holds(
+        user,
+        forClub(comment.clubId, Permission.ChangeEncounter),
+        Permission.ChangeAnyEncounter
+      ))
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this comment`);
     }
@@ -218,15 +214,16 @@ export class CommentResolver {
       transaction,
     });
 
-    const home = await link.getHome();
-    const away = await link.getAway();
+    const home = await link.getHome({ paranoid: false });
+    const away = await link.getAway({ paranoid: false });
 
     if (
       !(
-        (await user.hasAnyPermission([
-          `${comment.clubId}_change:encounter`,
-          "change-any:encounter",
-        ])) || encounter?.gameLeaderId === comment.playerId
+        (await holds(
+          user,
+          forClub(comment.clubId, Permission.ChangeEncounter),
+          Permission.ChangeAnyEncounter
+        )) || encounter?.gameLeaderId === comment.playerId
       )
     ) {
       throw new UnauthorizedException(`You do not have permission to edit this comment`);

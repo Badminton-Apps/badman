@@ -46,7 +46,7 @@ export class PlannerService {
             name?: string;
           };
           preferredDay?: string;
-          preferredTime?: Date;
+          preferredTime?: string;
         }[];
       };
     } = {};

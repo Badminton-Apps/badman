@@ -4,6 +4,7 @@ import { LoggingModule } from "@badman/backend-logging";
 import { QueueModule } from "@badman/backend-queue";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
+import { SentryModule } from "@sentry/nestjs/setup";
 import versionPackage from "../version.json";
 import { PlacesProcessor } from "./places.processor";
 import { BelgiumFlandersPlacesModule } from "@badman/belgium-flanders-places";
@@ -11,6 +12,7 @@ import { configSchema, load } from "@badman/utils";
 
 @Module({
   imports: [
+    SentryModule.forRoot(),
     ConfigModule.forRoot({
       cache: true,
       // Resolve .env at the workspace root via an absolute path: this file

@@ -42,16 +42,16 @@ Use the test script to enqueue EnterScores jobs:
    node scripts/test-enter-scores.js
    ```
 
-The script sends requests to `http://localhost:5010/api/v1/queue-job`. The worker picks up the jobs and, with `VISUAL_SYNC_ENABLED=true`, opens a visible browser window for each run.
+The script sends requests to `http://localhost:5010/api/v1/dev/queue-job`, a development-only route. The worker picks up the jobs and, with `VISUAL_SYNC_ENABLED=true`, opens a visible browser window for each run.
 
-**Authentication:** The queue-job endpoint normally requires a logged-in user with `change:job`. For local testing without a token (e.g. when OAuth2 gives an opaque token that causes "JWT malformed"), you can use a **dev-only bypass** — **NEVER set these in production.** Set `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH=true` and `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID=<player-uuid>` in `.env` (or `.env.prod-db`). Use a Player ID that has `change:job` permission. The API will then accept unauthenticated queue-job requests and impersonate that player. The bypass is **disabled** unless `NODE_ENV=development`; the API logs a startup warning when these vars are set.
+**Authentication:** `queue-job` requires a logged-in user with `change:job`. For local testing without a token (e.g. when OAuth2 gives an opaque token that causes "JWT malformed"), the script uses `dev/queue-job` instead — **NEVER set these in production.** Set `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH=true` and `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID=<player-uuid>` in `.env` (or `.env.prod-db`). Use a Player ID that has `change:job` permission. `dev/queue-job` then accepts requests without a login and queues them as that player. The API only loads the route when `NODE_ENV=development`, and logs a startup warning when these vars are set.
 
 ## 5. Optional environment variables
 
 | Variable | Purpose |
 |----------|---------|
-| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH=true` | **DEV ONLY – NEVER IN PRODUCTION.** Allow unauthenticated queue-job requests; uses `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` as the impersonated user. Disabled when `NODE_ENV` ≠ development. |
-| `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID=<player-uuid>` | **DEV ONLY – NEVER IN PRODUCTION.** Player UUID with `change:job` to impersonate for unauthenticated queue-job when the bypass is enabled. |
+| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH=true` | **DEV ONLY – NEVER IN PRODUCTION.** Lets `dev/queue-job` accept requests without a login; uses `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` as the impersonated user. Disabled when `NODE_ENV` ≠ development. |
+| `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID=<player-uuid>` | **DEV ONLY – NEVER IN PRODUCTION.** Player UUID with `change:job` that `dev/queue-job` queues as. |
 | `ENTER_SCORES_ENABLED=true` | Actually save scores to toernooi.nl. Leave unset or `false` to only watch the flow without saving. |
 | `HANG_BEFORE_BROWSER_CLEANUP=true` | Keep the browser open after the job for inspection. You must clean up browser instances manually (see startup warning). |
 | `DEV_EMAIL_DESTINATION=your-email@example.com` | Receive success/failure email notifications. |
@@ -84,4 +84,4 @@ To test with real encounter data from production while keeping jobs on your mach
 
 ## Security: dev-only queue-job bypass
 
-The env vars `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` and `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` **disable authentication** for the `queue-job` endpoint when `NODE_ENV=development`. This is intended only for local testing (e.g. running the test script without a JWT). **Never set these in production or staging.** The API enforces that the bypass is **disabled** unless `NODE_ENV=development` and logs a startup warning when either var is set.
+The env vars `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` and `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` enable the `dev/queue-job` route, which accepts requests without a login. This is intended only for local testing (e.g. running the test script without a JWT). **Never set these in production or staging.** The API only loads the route when `NODE_ENV=development` (configuration validation also rejects the vars in production and staging) and logs a startup warning when either var is set.

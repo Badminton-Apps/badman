@@ -149,12 +149,15 @@ export async function addUnknownPlayer(
     await page.waitForFunction(
       (substring) => {
         const teamSelect = document.querySelector("#teamplayers");
+        // eslint-disable-next-line no-console -- runs in the browser page
         console.log("teamSelect found:", !!teamSelect);
         if (!teamSelect) return false;
         const options = Array.from(teamSelect.querySelectorAll("option"));
+        // eslint-disable-next-line no-console -- runs in the browser page
         console.log("options count:", options.length);
         for (const option of options) {
           if (option.textContent && option.textContent.includes(substring)) {
+            // eslint-disable-next-line no-console -- runs in the browser page
             console.log("option found with text:", option.textContent);
             return true;
           }

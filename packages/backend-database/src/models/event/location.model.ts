@@ -1,4 +1,13 @@
-import { Field, Float, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import {
+  Field,
+  Float,
+  ID,
+  InputType,
+  ObjectType,
+  OmitType,
+  PartialType,
+  PickType,
+} from "@nestjs/graphql";
 import type { Point } from "geojson";
 import {
   BelongsToGetAssociationMixin,
@@ -50,6 +59,8 @@ import { LocationEventTournamentMembership } from "./tournament/location-event-m
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted locations.
+  paranoid: true,
   schema: "event",
 } as TableOptions)
 @ObjectType({ description: "A Location" })
@@ -66,6 +77,11 @@ export class Location extends Model<InferAttributes<Location>, InferCreationAttr
 
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
+
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
 
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
@@ -106,7 +122,7 @@ export class Location extends Model<InferAttributes<Location>, InferCreationAttr
   @Column(DataType.GEOMETRY("POINT", 4326))
   coordinates?: Point;
 
-  @HasMany(() => Team, "prefferedLocationId")
+  @HasMany(() => Team, { foreignKey: "prefferedLocationId", onDelete: "SET NULL" })
   teams?: Relation<Team[]>;
 
   @BelongsToMany(() => EventTournament, () => LocationEventTournamentMembership)
@@ -185,9 +201,21 @@ export class PointInput {
   latitude?: number;
 }
 
+/** The club a location belongs to is fixed after creation (BAD-469). */
 @InputType()
 export class LocationUpdateInput extends PartialType(
-  OmitType(Location, ["createdAt", "updatedAt", "coordinates"] as const),
+  PickType(Location, [
+    "id",
+    "name",
+    "address",
+    "street",
+    "streetNumber",
+    "postalcode",
+    "city",
+    "state",
+    "phone",
+    "fax",
+  ] as const),
   InputType
 ) {
   @Field(() => PointInput)
@@ -199,6 +227,12 @@ export class LocationUpdateInput extends PartialType(
 
 @InputType()
 export class LocationNewInput extends PartialType(
-  OmitType(LocationUpdateInput, ["id"] as const),
+  OmitType(Location, ["createdAt", "updatedAt", "coordinates", "id"] as const),
   InputType
-) {}
+) {
+  @Field(() => PointInput, { nullable: true })
+  coordinates?: {
+    longitude?: number;
+    latitude?: number;
+  };
+}

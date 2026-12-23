@@ -5,6 +5,7 @@
     "@badman/utils": "workspace:*",
     "@badman/backend-cache": "workspace:*",
     "@badman/backend-queue": "workspace:*",
+    "@badman/backend-logging": "workspace:*",
     "tslib": "^2.8.1",
     "@nestjs/graphql": "^13.0.0",
     "@nestjs/common": "^11.0.0",

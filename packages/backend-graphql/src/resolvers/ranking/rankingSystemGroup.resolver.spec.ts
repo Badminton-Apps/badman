@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import {
   Game,
@@ -64,12 +65,6 @@ describe("RankingGroupsResolver", () => {
   });
 
   describe("addSubEventsToRankingGroup (mutation)", () => {
-    it("throws UnauthorizedException when user lacks add:event permission", async () => {
-      await expect(
-        resolver.addSubEventsToRankingGroup(buildUser(false), "rg-uuid", [], [])
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when ranking group not found", async () => {
       jest.spyOn(RankingGroup, "findByPk").mockResolvedValue(null);
       await expect(
@@ -115,17 +110,20 @@ describe("RankingGroupsResolver", () => {
   });
 
   describe("removeSubEventsToRankingGroup (mutation)", () => {
-    it("throws UnauthorizedException when user lacks remove:event permission", async () => {
-      await expect(
-        resolver.removeSubEventsToRankingGroup(buildUser(false), "rg-uuid", [], [])
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when ranking group not found", async () => {
       jest.spyOn(RankingGroup, "findByPk").mockResolvedValue(null);
       await expect(
         resolver.removeSubEventsToRankingGroup(buildUser(true), "missing", [], [])
       ).rejects.toThrow(NotFoundException);
     });
+  });
+});
+
+describe("RankingGroupsResolver authorization (declared policies)", () => {
+  it.each([
+    ["addSubEventsToRankingGroup", ["add:event"]],
+    ["removeSubEventsToRankingGroup", ["remove:event"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(RankingGroupsResolver, method, permissions);
   });
 });

@@ -32,10 +32,18 @@ export class EnrollmentInput {
   @Field(() => Int, { nullable: true })
   season?: number;
 
-  @Field(() => [ID], { nullable: true })
+  @Field(() => [ID], {
+    nullable: true,
+    description:
+      "Ignored. Only the loans on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   loans?: string[];
 
-  @Field(() => [ID], { nullable: true })
+  @Field(() => [ID], {
+    nullable: true,
+    description:
+      "Ignored. Only the transfers on Badminton Vlaanderen's list count for the membership check (BAD-400).",
+  })
   transfers?: string[];
 }
 
@@ -111,6 +119,13 @@ export class TeamEnrollmentOutput {
   @Field(() => Int, { nullable: true })
   maxBaseIndex?: number;
 
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      "The division limits do not apply: the team was promoted or relegated last season (C320 art. 25§5, BAD-402). Clients show a lock instead of a limit error.",
+  })
+  divisionLimitsExempt?: boolean;
+
   @Field(() => [EnrollmentValidationError], { nullable: "itemsAndList" })
   errors?: EnrollmentValidationError[];
 
@@ -132,8 +147,6 @@ export type RuleResult = {
 export class EnrollmentValidationData {
   club!: Club;
   teams!: EnrollmentValidationTeam[];
-  transfers!: string[];
-  loans!: string[];
   season!: number;
 }
 

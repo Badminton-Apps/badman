@@ -1,10 +1,17 @@
+jest.mock("@badman/backend-database", () => ({
+  ...jest.requireActual("@badman/backend-database"),
+  findEnrollmentRankingPlaces: jest.fn(),
+}));
+
 import { Test, TestingModule } from "@nestjs/testing";
 import {
   EventCompetition,
+  LatestRankingPlace,
   Player,
   RankingPlace,
   RankingSystem,
   SubEventCompetition,
+  findEnrollmentRankingPlaces,
 } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
 import { IndexCalculationService } from "./index-calculation.service";
@@ -163,10 +170,10 @@ describe("IndexCalculationService", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Validator's cutoff rule: rankingDate <= June 10 of season
+  // Enrollment ranking: newest update publication up to and including 7 May
   // -------------------------------------------------------------------------
-  describe("ranking-date cutoff", () => {
-    it("queries RankingPlace with rankingDate <= June 10 of season (validator's rule)", async () => {
+  describe("enrollment ranking (BAD-401)", () => {
+    it("looks up the enrollment ranking of the input's season", async () => {
       jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem());
       jest.spyOn(Player, "findAll").mockResolvedValue([stubPlayer("p1")]);
       const spy = jest
@@ -181,39 +188,46 @@ describe("IndexCalculationService", () => {
       ]);
 
       expect(spy).toHaveBeenCalledTimes(1);
-      // Positional args: (playerIds, systemId, cutoff, transaction)
-      const callArgs = spy.mock.calls[0] as unknown as [string[], string, Date, unknown];
-      const cutoff = callArgs[2];
-      expect(cutoff.getFullYear()).toBe(2024);
-      expect(cutoff.getMonth()).toBe(5); // June (0-indexed)
-      expect(cutoff.getDate()).toBe(10);
+      // Positional args: (playerIds, systemId, season, transaction)
+      const callArgs = spy.mock.calls[0] as unknown as [string[], string, number, unknown];
+      expect(callArgs[2]).toBe(2024);
     });
 
-    it("does not query for updatePossible (validator does not either)", async () => {
-      jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem());
-      jest.spyOn(Player, "findAll").mockResolvedValue([stubPlayer("p1")]);
-      const spy = jest
-        .spyOn(
-          service as unknown as { _fetchLatestPlacesPerPlayer: jest.Mock },
-          "_fetchLatestPlacesPerPlayer"
-        )
-        .mockResolvedValue([]);
+    it("fetches through the shared enrollment ranking lookup", async () => {
+      const lookup = findEnrollmentRankingPlaces as jest.MockedFunction<
+        typeof findEnrollmentRankingPlaces
+      >;
+      lookup.mockResolvedValue(
+        new Map([["p1", { playerId: "p1", single: 4, double: 5, mix: 6 } as LatestRankingPlace]])
+      );
 
-      await service.calculate([
-        { key: "k", type: SubEventTypeEnum.M, season: SEASON, players: [{ id: "p1" }] },
-      ]);
+      const rows = await (
+        service as unknown as {
+          _fetchLatestPlacesPerPlayer: (
+            ids: string[],
+            systemId: string,
+            season: number,
+            transaction?: unknown
+          ) => Promise<unknown[]>;
+        }
+      )._fetchLatestPlacesPerPlayer(["p1", "p2"], SYSTEM_ID, 2024);
 
-      // Helper signature takes (playerIds, systemId, cutoff, transaction) only —
-      // no updatePossible filter passes through.
-      expect(spy.mock.calls[0]).toHaveLength(4);
+      expect(lookup).toHaveBeenCalledWith({
+        playerIds: ["p1", "p2"],
+        systemId: SYSTEM_ID,
+        season: 2024,
+        transaction: undefined,
+      });
+      expect(rows).toEqual([{ playerId: "p1", single: 4, double: 5, mix: 6 }]);
+      lookup.mockReset();
     });
   });
 
   // -------------------------------------------------------------------------
   // min+2 fallback (validator parity)
   // -------------------------------------------------------------------------
-  describe("validator-parity per-discipline fallback (min+2)", () => {
-    it("defaults all components to amountOfLevels+2 when no RankingPlace row exists", async () => {
+  describe("missing levels (C700 art. 707.3 and 712)", () => {
+    it("gives a player without a ranking the lowest level in every discipline", async () => {
       const playerId = "player-norate-0000-0000-0000-000000000000";
 
       jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem({ amountOfLevels: 10 }));
@@ -234,14 +248,14 @@ describe("IndexCalculationService", () => {
 
       expect(result._tag).toBe("success");
       if (result._tag === "success") {
-        // min(10,10,10)+2 = 12 per discipline
-        expect(result.contributingPlayers[0].single).toBe(12);
-        expect(result.contributingPlayers[0].double).toBe(12);
-        expect(result.contributingPlayers[0].mix).toBe(12);
+        // The lowest level of a 10-level system, not 10 + 2.
+        expect(result.contributingPlayers[0].single).toBe(10);
+        expect(result.contributingPlayers[0].double).toBe(10);
+        expect(result.contributingPlayers[0].mix).toBe(10);
       }
     });
 
-    it("fills missing components with min(s,d,m)+2 when at least one component is rated", async () => {
+    it("gives a missing discipline the best level + 2", async () => {
       const playerId = "p1";
       jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem());
       jest.spyOn(Player, "findAll").mockResolvedValue([stubPlayer(playerId)]);
@@ -299,11 +313,8 @@ describe("IndexCalculationService", () => {
       });
 
       expect(result._tag).toBe("success");
-      // Cutoff on June 10 2024 — derived from sub-event's EventCompetition.season
-      const cutoff = placeSpy.mock.calls[0][2] as Date;
-      expect(cutoff.getFullYear()).toBe(2024);
-      expect(cutoff.getMonth()).toBe(5);
-      expect(cutoff.getDate()).toBe(10);
+      // Season 2024 — derived from sub-event's EventCompetition.season
+      expect(placeSpy.mock.calls[0][2]).toBe(2024);
     });
 
     it("returns SUB_EVENT_NOT_FOUND when subEventCompetitionId does not resolve", async () => {
@@ -360,8 +371,7 @@ describe("IndexCalculationService", () => {
       });
 
       // explicit season = 2024 wins, not sub-event's 2020
-      const cutoff = placeSpy.mock.calls[0][2] as Date;
-      expect(cutoff.getFullYear()).toBe(2024);
+      expect(placeSpy.mock.calls[0][2]).toBe(2024);
     });
   });
 
@@ -477,7 +487,7 @@ describe("IndexCalculationService", () => {
       jest.spyOn(Player, "findAll").mockResolvedValue([stubPlayer(playerId)]);
 
       // DB-side DISTINCT ON returns exactly one row per player.
-      const newer = stubPlace(playerId, 4, 4, 4, new Date(SEASON, 5, 5)); // June 5
+      const newer = stubPlace(playerId, 4, 4, 4, new Date(SEASON, 4, 5)); // May 5
       jest
         .spyOn(
           service as unknown as { _fetchLatestPlacesPerPlayer: jest.Mock },
@@ -603,6 +613,39 @@ describe("IndexCalculationService", () => {
       if (result._tag === "success") {
         expect(result.missingPlayerCount).toBe(2);
         expect(result.contributingPlayers).toHaveLength(2);
+        // Badminton Vlaanderen (BAD-401, S2-V3): no index without four base players.
+        expect(result.index).toBeNull();
+      }
+    });
+
+    it("has no index for a mixed team without two men and two women", async () => {
+      jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem());
+      jest
+        .spyOn(Player, "findAll")
+        .mockResolvedValue([
+          stubPlayer("p1", "M"),
+          stubPlayer("p2", "M"),
+          stubPlayer("p3", "M"),
+          stubPlayer("p4", "F"),
+        ]);
+      jest
+        .spyOn(
+          service as unknown as { _fetchLatestPlacesPerPlayer: jest.Mock },
+          "_fetchLatestPlacesPerPlayer"
+        )
+        .mockResolvedValue(["p1", "p2", "p3", "p4"].map((id) => stubPlace(id, 8, 8, 8)));
+
+      const result = await service.calculateOne({
+        key: "k",
+        type: SubEventTypeEnum.MX,
+        season: SEASON,
+        players: [{ id: "p1" }, { id: "p2" }, { id: "p3" }, { id: "p4" }],
+      });
+
+      expect(result._tag).toBe("success");
+      if (result._tag === "success") {
+        expect(result.index).toBeNull();
+        expect(result.missingPlayerCount).toBe(1);
       }
     });
   });
@@ -611,7 +654,7 @@ describe("IndexCalculationService", () => {
   // RankingPlace fetch failure tolerance
   // -------------------------------------------------------------------------
   describe("RankingPlace fetch error", () => {
-    it("falls back to default-fill (amountOfLevels+2) when the place fetch throws", async () => {
+    it("falls back to the lowest level when the place fetch throws", async () => {
       jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem({ amountOfLevels: 12 }));
       jest.spyOn(Player, "findAll").mockResolvedValue([stubPlayer("p1")]);
       jest
@@ -628,10 +671,10 @@ describe("IndexCalculationService", () => {
         players: [{ id: "p1" }],
       });
 
-      // No crash — all components default to amountOfLevels+2 = 14.
+      // No crash — all components default to the lowest level, 12.
       expect(result._tag).toBe("success");
       if (result._tag === "success") {
-        expect(result.contributingPlayers[0].single).toBe(14);
+        expect(result.contributingPlayers[0].single).toBe(12);
       }
     });
   });
@@ -676,7 +719,7 @@ describe("IndexCalculationService", () => {
       }
     });
 
-    it("M team, one unranked player: matches validator's min+2 fallback", async () => {
+    it("M team, one unranked player: counts level 12 for that player", async () => {
       jest.spyOn(RankingSystem, "findOne").mockResolvedValue(stubSystem());
       jest
         .spyOn(Player, "findAll")
@@ -707,8 +750,8 @@ describe("IndexCalculationService", () => {
 
       expect(result._tag).toBe("success");
       if (result._tag === "success") {
-        // Same setup as validator's "Player without RankingPlace falls back…" test → 64
-        expect(result.index).toBe(64);
+        // (5+5)+(6+6)+(7+7)+(12+12) = 60; level 14 (12 + 2) before BAD-401.
+        expect(result.index).toBe(60);
       }
     });
   });

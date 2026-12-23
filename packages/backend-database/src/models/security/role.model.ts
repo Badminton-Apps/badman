@@ -1,5 +1,5 @@
 import { SecurityType } from "@badman/utils";
-import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import { Field, ID, InputType, ObjectType, OmitType, PartialType, PickType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToManyAddAssociationMixin,
@@ -158,17 +158,25 @@ export class Role extends Model {
   setTournament!: BelongsToSetAssociationMixin<EventTournament, string>;
 }
 
+/**
+ * What a role is linked to is fixed; `relinkRole` changes it (BAD-469). A
+ * changed `locked` needs `edit:claims`.
+ */
 @InputType()
 export class RoleUpdateInput extends PartialType(
-  OmitType(Role, ["createdAt", "updatedAt", "claims"] as const),
+  PickType(Role, ["id", "name", "description", "locked"] as const),
   InputType
 ) {
-  @Field(() => [ClaimUpdateInput])
+  // Without `claims` the role keeps its claims.
+  @Field(() => [ClaimUpdateInput], { nullable: true })
   claims?: Relation<Claim[]>;
 }
 
 @InputType()
 export class RoleNewInput extends PartialType(
-  OmitType(RoleUpdateInput, ["id"] as const),
+  OmitType(Role, ["createdAt", "updatedAt", "claims", "id"] as const),
   InputType
-) {}
+) {
+  @Field(() => [ClaimUpdateInput], { nullable: true })
+  claims?: Relation<Claim[]>;
+}

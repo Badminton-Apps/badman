@@ -6,6 +6,7 @@ import {
   requestEnterScores,
 } from "./enter-scores-request";
 import { Sync } from "./events";
+import { jobOptions } from "./job-policy";
 
 function makeExistingJob(state: string, failedReason?: string, finishedOn?: number) {
   return {
@@ -60,7 +61,7 @@ describe("isGameNotEntered", () => {
 });
 
 describe("requestEnterScores", () => {
-  it("adds a job with the sync retry options when the encounter has none", async () => {
+  it("adds a job with the EnterScores policy when the encounter has none", async () => {
     const queue = makeQueue();
 
     await expect(requestEnterScores(queue as unknown as Queue, "enc-1")).resolves.toEqual({
@@ -71,13 +72,7 @@ describe("requestEnterScores", () => {
     expect(queue.add).toHaveBeenCalledWith(
       Sync.EnterScores,
       { encounterId: "enc-1" },
-      expect.objectContaining({
-        jobId: "enter-scores-enc-1",
-        attempts: 3,
-        backoff: { type: "exponential", delay: 60000 },
-        removeOnComplete: true,
-        removeOnFail: false,
-      })
+      { ...jobOptions(Sync.EnterScores), jobId: "enter-scores-enc-1" }
     );
   });
 
@@ -169,5 +164,40 @@ describe("requestEnterScores", () => {
         })
       ).resolves.toMatchObject({ outcome: "retried" });
     });
+  });
+});
+
+describe("requestEnterScores after a push finished (spec 041, FR-031)", () => {
+  /** A queue that applies a job's own removeOnComplete when the job completes, as Bull does. */
+  function bullLikeQueue() {
+    const jobs = new Map<string, { opts: { removeOnComplete?: unknown }; state: string }>();
+    return {
+      jobs,
+      getJob: jest.fn(async (id: string) => {
+        const job = jobs.get(id);
+        return job ? { ...job, getState: async () => job.state } : null;
+      }),
+      add: jest.fn(async (_name: string, _data: unknown, opts: { jobId: string }) => {
+        jobs.set(opts.jobId, { opts, state: "waiting" });
+      }),
+      complete(id: string) {
+        const job = jobs.get(id);
+        if (!job) return;
+        if (job.opts.removeOnComplete === true) jobs.delete(id);
+        else job.state = "completed";
+      },
+    };
+  }
+
+  it("queues a new push once the previous one completed", async () => {
+    const queue = bullLikeQueue();
+
+    await requestEnterScores(queue as unknown as Queue, "enc-1");
+    queue.complete("enter-scores-enc-1");
+
+    await expect(requestEnterScores(queue as unknown as Queue, "enc-1")).resolves.toEqual({
+      outcome: "queued",
+    });
+    expect(queue.add).toHaveBeenCalledTimes(2);
   });
 });

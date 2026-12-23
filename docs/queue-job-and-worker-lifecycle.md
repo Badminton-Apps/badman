@@ -32,21 +32,18 @@ When a user POSTs to `/api/v1/queue-job`, the API only pushes the job into Redis
 
 ## The `/api/v1/queue-job` Endpoint
 
-**Source:** `apps/api/src/app/controllers/app.controller.ts:37-137`
+**Source:** `apps/api/src/app/controllers/app.controller.ts` and `queue-job.service.ts`
 
 ```ts
+@Authorize(globalClaim(Permission.ChangeJob))
 @Post("queue-job")
-async getQueueJob(
-  @User() user: Player,
-  @Body()
-  args: {
-    job: string;
-    queue: typeof SyncQueue | typeof RankingQueue;
-    jobArgs: { [key: string]: unknown };
-    removeOnComplete: boolean;
-    removeOnFail: boolean;
-  }
-)
+async getQueueJob(@User() user: Player, @Body() args: QueueJobRequest)
+
+interface QueueJobRequest {
+  job: string;
+  queue: typeof SyncQueue | typeof RankingQueue;
+  jobArgs: { [key: string]: unknown };
+}
 ```
 
 ### Behavior
@@ -54,7 +51,8 @@ async getQueueJob(
 1. Authenticates the caller via JWT (unless the DEV-only bypass is active — see below).
 2. Verifies the user has the `change:job` permission.
 3. Injects `userId` into `jobArgs` before adding the job to the appropriate Bull queue.
-4. Dispatches to either `SyncQueue` or `RankingQueue` based on `args.queue`.
+4. Dispatches to either `SyncQueue` or `RankingQueue` based on `args.queue`, and waits until the queue has accepted the job.
+5. Retry and retention come from the job's policy (`jobOptions(job)` in `packages/backend-queue/src/job-policy.ts`), not from the request. `UpdateRanking`, for example, runs once.
 
 ### Request fields
 
@@ -63,18 +61,16 @@ async getQueueJob(
 | `job`              | string          | yes      | —       | Job name, e.g. `"UpdateRanking"` for ranking sync                       |
 | `queue`            | string          | yes      | —       | Either `"ranking"` or `"sync"` (see `libs/backend/queue/src/queues.ts`) |
 | `jobArgs`          | object          | yes      | `{}`    | Job-specific payload; `userId` is injected by the controller            |
-| `removeOnComplete` | boolean         | no       | `true`  | Bull option                                                             |
-| `removeOnFail`     | number\|boolean | no       | `50`    | Bull option                                                             |
 
 ### DEV-only auth bypass
 
-The endpoint also supports an unauthenticated path when all of the following hold (controller lines 52-78):
+`queue-job` requires `change:job` (`@Authorize(globalClaim(Permission.ChangeJob))`). For local scripts there is a separate route, `POST /api/v1/dev/queue-job` (`dev-queue-job.controller.ts`), that queues without a login. `AppModule` only loads it when `NODE_ENV === "development"`, and it only accepts requests when:
 
 - `NODE_ENV === "development"`
 - `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH === "true"`
 - `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID` is set to a real player UUID with `change:job` permission
 
-The logger emits a loud warning when this path is taken. In non-development `NODE_ENV`s, the bypass is hard-disabled.
+The logger emits a loud warning when this route is used. Outside development the route does not exist.
 
 ---
 
@@ -105,9 +101,7 @@ The logger emits a loud warning when this path is taken. In non-development `NOD
     "fromDate": "2026-01-01",
     "toDate": "2026-04-22",
     "periods": 1
-  },
-  "removeOnComplete": true,
-  "removeOnFail": 50
+  }
 }
 ```
 
@@ -318,8 +312,10 @@ node ../../../scripts/render.js --app=worker_ranking
 | `RENDER_API_URL`                        | Base URL, typically `https://api.render.com/v1`                                 |
 | `RENDER_API_KEY`                        | Bearer token for the Render API                                                 |
 | `RENDER_WAIT_TIME`                      | Optional. Idle milliseconds before suspending a worker (default 300000 = 5 min) |
-| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` | DEV only. `"true"` to bypass JWT on `/queue-job`                                |
+| `DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH` | DEV only. `"true"` to enable `/dev/queue-job` (no JWT)                          |
 | `DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID`       | DEV only. UUID of the player to impersonate when bypass is active               |
+| `TZ`                                    | `Europe/Brussels` in production. See [Timezone](#timezone)                      |
+| `DB_POOL_MAX` / `DB_POOL_MIN`           | `15` / `2` in production. Database connection pool, see [Connection pool](#connection-pool) |
 
 ### Environment variables (sync worker)
 
@@ -327,6 +323,16 @@ node ../../../scripts/render.js --app=worker_ranking
 | ---------------------------------------------- | ---------------------------------------------------------------------------- |
 | `WORKER_IDLE_TIMEOUT_MS`                       | Milliseconds before the worker closes the browser (default 1800000 = 30 min) |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Required for websocket adapter and Bull                                      |
+| `TZ`                                           | `Europe/Brussels` in production. See [Timezone](#timezone)                   |
+| `DB_POOL_MAX`                                  | `10` in production. Database connection pool, see [Connection pool](#connection-pool) |
+
+### Connection pool
+
+Every service reads `DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_IDLE_MS` and `DB_POOL_ACQUIRE_MS` (defaults: 5, 0, 60 s, 60 s). Only the API and the sync worker set them; the other workers keep the defaults. All pools together must stay below the server's 100 connections, also during a deploy, when the old and the new instance of a service briefly run side by side. Sizing and the reasoning: [`specs/040-s2-slow-queries/plan.md`](../specs/040-s2-slow-queries/plan.md) ("Connection pool sizing").
+
+### Timezone
+
+The API, the sync worker and the ranking worker run with `TZ=Europe/Brussels` on Render (set per service in the dashboard). Season and ranking dates are Brussels calendar dates. Ranking publication dates and membership start and end dates are stored as midnight in Brussels (some older rows as midnight UTC; none of those falls on a cutoff date such as 10 June, so they give the same results). The tests assume this timezone: `jest.global-setup.js` sets it for every test run, and suites that must not depend on it also run in UTC through `jest.also-run-in-timezone.ts`. The season dates and their sources are listed in [`season-dates.md`](season-dates.md).
 
 ### Database state
 
@@ -348,6 +354,8 @@ node ../../../scripts/render.js --app=worker_ranking
 ### API / endpoint
 
 - `apps/api/src/app/controllers/app.controller.ts` — `POST /queue-job` handler
+- `apps/api/src/app/controllers/dev-queue-job.controller.ts` — development-only `POST /dev/queue-job`
+- `apps/api/src/app/controllers/queue-job.service.ts` — adds the job to its queue
 
 ### Queue primitives
 

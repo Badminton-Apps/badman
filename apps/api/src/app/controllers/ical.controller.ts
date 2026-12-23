@@ -1,12 +1,17 @@
+import { Public } from "@badman/backend-authorization";
 import { EncounterCompetition, Location, Team } from "@badman/backend-database";
-import { Controller, Get, Query, Res } from "@nestjs/common";
+import { Controller, Get, Logger, Query, Res } from "@nestjs/common";
 import { FastifyReply } from "fastify";
 import { ICalCalendar } from "ical-generator";
 import moment from "moment";
 import { Op } from "sequelize";
 
+// A team's schedule is public (C320).
+@Public()
 @Controller("calendar")
 export class CalendarController {
+  private readonly logger = new Logger(CalendarController.name);
+
   @Get("team")
   async generateCalendarLink(
     @Query() query: { teamId: string; linkId: string },
@@ -31,23 +36,27 @@ export class CalendarController {
       where: {
         [Op.or]: [{ homeTeamId: ids }, { awayTeamId: ids }],
       },
+      // The location and teams read deleted rows too: a deleted team keeps its encounters (BAD-475).
       include: [
         {
           model: Location,
           as: "location",
+          paranoid: false,
         },
         {
           model: Team,
           as: "home",
+          paranoid: false,
         },
         {
           model: Team,
           as: "away",
+          paranoid: false,
         },
       ],
     });
 
-    console.log(`found ${encounters.length} encounters`);
+    this.logger.log(`found ${encounters.length} encounters`);
 
     const events = encounters.map((enc) => ({
       title: `${enc.home.name} vs ${enc.away.name}`,

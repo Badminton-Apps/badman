@@ -1,6 +1,6 @@
 import { CronJob } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
-import { Process, Processor } from "@nestjs/bull";
+import { Sync, SyncQueue, ProcessJob } from "@badman/backend-queue";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job } from "bull";
 import { Sequelize } from "sequelize-typescript";
@@ -20,7 +20,7 @@ export class SyncTwizzitProcessor {
     private _twizzitService: TwizzitService
   ) {}
 
-  @Process({
+  @ProcessJob({
     name: Sync.SyncTwizzit,
   })
   async syncTwizzit(

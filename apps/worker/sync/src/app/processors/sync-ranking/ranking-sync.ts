@@ -1,5 +1,13 @@
-import { Player, RankingLastPlace, RankingPlace, RankingSystem } from "@badman/backend-database";
-import { Sync } from "@badman/backend-queue";
+import {
+  Player,
+  RankingLastPlace,
+  RankingPlace,
+  RankingSystem,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
+import { jobOptions, Sync } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
 import { RankingSystems, Ranking, Gender } from "@badman/utils";
 import { Logger } from "@nestjs/common";
@@ -7,7 +15,11 @@ import { Queue } from "bull";
 
 import { subWeeks, format, isAfter, isBefore } from "date-fns";
 import { Op, Transaction, Sequelize } from "sequelize";
-import { isPublicationUsedForUpdate, parsePublicationDate } from "./ranking-utils";
+import {
+  evaluationMonths,
+  isPublicationUsedForUpdate,
+  parsePublicationDate,
+} from "./ranking-utils";
 import { ProcessStep, Processor } from "../../processing";
 import { correctWrongPlayers, ensureDefaultRanking } from "../../utils";
 
@@ -40,7 +52,6 @@ export class RankingSyncer {
   private readonly logger = new Logger(RankingSyncer.name);
 
   public readonly processor: Processor;
-  readonly updateMonths = [0, 2, 4, 6, 8, 10];
   readonly fuckedDatesGoods = ["2021-09-12T22:00:00.000Z"];
   readonly fuckedDatesBads = ["2021-09-05T22:00:00.000Z"];
 
@@ -137,6 +148,11 @@ export class RankingSyncer {
       }
 
       const publications = await this._visualService.getPublications(ranking.visualCode, false);
+      // Evaluations every month since 2024 (C700 art. 713.1; BAD-406).
+      const updateMonths = evaluationMonths({
+        amount: ranking.system.updateIntervalAmount,
+        unit: ranking.system.updateIntervalUnit,
+      });
 
       const pubs: VisualPublication[] = (publications ?? [])
         .filter((publication) => publication.Visible)
@@ -150,7 +166,7 @@ export class RankingSyncer {
           }
           const canUpdate = isPublicationUsedForUpdate(
             pubDate,
-            this.updateMonths,
+            updateMonths,
             this.fuckedDatesGoods,
             this.fuckedDatesBads
           );
@@ -368,8 +384,11 @@ export class RankingSyncer {
         `Getting ${memberIds?.length} players for ${publication.name} ${type} ${gender}`
       );
 
+      // Deleted players too: a player the federation still ranks is restored, not created
+      // again (BAD-475). Active players come first, so they win the member id below.
       const players = await Player.findAll({
-        attributes: ["id", "memberId"],
+        attributes: ["id", "memberId", "deletedAt", "deletedById"],
+        paranoid: false,
         where: {
           memberId: {
             [Op.in]: memberIds,
@@ -388,9 +407,23 @@ export class RankingSyncer {
         transaction,
       });
 
+      // Look players up by member id instead of searching the list per row
+      // (BAD-417, E4). The first player with a member id wins, as with find.
+      const playersByMemberId = new Map<string, Player>();
+      for (const player of activeFirst(players)) {
+        if (player.memberId && !playersByMemberId.has(player.memberId)) {
+          playersByMemberId.set(player.memberId, player);
+        }
+      }
+      logStillDeleted(
+        this.logger,
+        "Player",
+        await restoreForSync("Player", [...playersByMemberId.values()], transaction)
+      );
+
       for (const points of rankingPoints ?? []) {
         const memberId = `${points.Player1.MemberID}`;
-        let foundPlayer = players.find((p) => p.memberId === memberId);
+        let foundPlayer = playersByMemberId.get(memberId);
 
         if (!memberId) {
           this.logger.error(
@@ -416,7 +449,6 @@ export class RankingSyncer {
             }),
             memberId,
           });
-          players.push(foundPlayer);
 
           if (!foundPlayer.memberId) {
             this.logger.error(
@@ -578,20 +610,15 @@ export class RankingSyncer {
           `Queueing ${playersWithMissingRankings.length} players for ranking creation`
         );
 
-        // qyueu them for ranking check on low priority
-        for (const player of playersWithMissingRankings) {
-          this.rankingQ.add(
-            Sync.CheckRanking,
-            {
-              playerId: player.id,
-            },
-            {
-              priority: 9999,
-              removeOnFail: true,
-              removeOnComplete: true,
-            }
-          );
-        }
+        // Queue them for a ranking check on low priority, in one round trip, and wait for the
+        // queue to accept them so a Redis error fails this step (spec 041, FR-034).
+        await this.rankingQ.addBulk(
+          playersWithMissingRankings.map((player) => ({
+            name: Sync.CheckRanking,
+            data: { playerId: player.id },
+            opts: jobOptions(Sync.CheckRanking, { priority: 9999 }),
+          }))
+        );
       }
     });
   }

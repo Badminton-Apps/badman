@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   Comment,
   DrawCompetition,
@@ -13,17 +13,16 @@ import {
   RankingPoint,
   RankingSystem,
   SubEventCompetition,
-  EventEntry,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
   PointsService,
   RankingSystemService,
   StartVisualRankingDate,
 } from "@badman/backend-ranking";
-import { IsUUID } from "@badman/utils";
+import { IsUUID, LoggingAction } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -40,6 +39,7 @@ import { Queue } from "bull";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../../utils";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedEventCompetition {
@@ -60,6 +60,7 @@ export class EventCompetitionResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => EventCompetition)
   async eventCompetition(@Args("id", { type: () => ID }) id: string): Promise<EventCompetition> {
     const eventCompetition = IsUUID(id)
@@ -76,6 +77,7 @@ export class EventCompetitionResolver {
     return eventCompetition;
   }
 
+  @Public()
   @Query(() => PagedEventCompetition)
   async eventCompetitions(
     @Args() listArgs: ListArgs
@@ -83,6 +85,7 @@ export class EventCompetitionResolver {
     return EventCompetition.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @Query(() => [Number])
   async eventCompetitionSeasons(): Promise<number[]> {
     return EventCompetition.findAll({
@@ -92,6 +95,7 @@ export class EventCompetitionResolver {
     }).then((result) => result.map((r) => r.season));
   }
 
+  @Public()
   @ResolveField(() => [SubEventCompetition])
   async subEventCompetitions(
     @Parent() event: EventCompetition,
@@ -100,6 +104,7 @@ export class EventCompetitionResolver {
     return event.getSubEventCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Comment])
   async comments(
     @Parent() event: EventCompetition,
@@ -108,6 +113,7 @@ export class EventCompetitionResolver {
     return event.getComments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [ExceptionType], { nullable: true })
   async exceptions(@Parent() event: EventCompetition) {
     // return availability.exceptions and map the start en end as date
@@ -120,6 +126,7 @@ export class EventCompetitionResolver {
       }));
   }
 
+  @Public()
   @ResolveField(() => [InfoEventType], { nullable: true })
   async infoEvents(@Parent() event: EventCompetition) {
     // return availability.exceptions and map the start en end as date
@@ -132,15 +139,12 @@ export class EventCompetitionResolver {
       }));
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => EventCompetition)
   async updateEventCompetition(
     @User() user: Player,
     @Args("data") updateEventCompetitionData: EventCompetitionUpdateInput
   ): Promise<EventCompetition> {
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to add a competition`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -203,7 +207,8 @@ export class EventCompetitionResolver {
               await this.removeGamePointsForSubEvents(
                 group,
                 subEvents?.map((s) => s.id),
-                transaction
+                transaction,
+                user.id
               );
             }
           }
@@ -238,15 +243,13 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.AddCompetition))
   @Mutation(() => EventCompetition)
   async copyEventCompetition(
     @User() user: Player,
     @Args("id", { type: () => ID }) id: string,
     @Args("year", { type: () => Int }) year: number
   ) {
-    if (!(await user.hasAnyPermission([`add:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to add a competition`);
-    }
     const transaction = await this._sequelize.transaction();
     try {
       const eventCompetitionDb = await EventCompetition.findByPk(id, {
@@ -307,76 +310,29 @@ export class EventCompetitionResolver {
   //   return recipe;
   // }
 
+  @Authorize(globalClaim(Permission.DeleteCompetition))
   @Mutation(() => Boolean)
   async removeEventCompetition(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission([`delete:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to delete a competition`);
-    }
-
-    const eventTournament = await EventCompetition.findByPk(id);
-    if (!eventTournament) {
+    const eventCompetition = await EventCompetition.findByPk(id);
+    if (!eventCompetition) {
       throw new NotFoundException(`${EventCompetition.name}: ${id}`);
     }
 
+    // Soft delete (BAD-475): the event is hidden and can be restored; its sub-events, draws,
+    // encounters, games, entries and ranking points stay.
     const transaction = await this._sequelize.transaction();
-
     try {
-      const subEvents = await eventTournament.getSubEventCompetitions({
-        transaction,
-      });
-
-      for (const subEvent of subEvents) {
-        const draws = await subEvent.getDrawCompetitions({
-          transaction,
-        });
-
-        for (const draw of draws) {
-          const encounters = await draw.getEncounterCompetitions({
-            transaction,
-          });
-
-          for (const encounter of encounters) {
-            await encounter.destroy({
-              transaction,
-            });
-
-            const games = await encounter.getGames({
-              transaction,
-            });
-
-            for (const game of games) {
-              await game.destroy({
-                transaction,
-              });
-            }
-          }
-
-          // Clean up EventEntries first
-          const eventEntries = await EventEntry.findAll({
-            where: {
-              drawId: draw.id,
-              entryType: "competition",
-            },
-            transaction,
-          });
-
-          for (const entry of eventEntries) {
-            await entry.destroy({ transaction });
-          }
-
-          await draw.destroy({
-            transaction,
-          });
-        }
-
-        await subEvent.destroy({
-          transaction,
-        });
-      }
-
-      await eventTournament.destroy({
-        transaction,
-      });
+      await softDelete("EventCompetition", [eventCompetition.id], user.id, transaction);
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "EventCompetition",
+          id: eventCompetition.id,
+          before: { name: eventCompetition.name, season: eventCompetition.season },
+        },
+        transaction
+      );
 
       await transaction.commit();
 
@@ -448,9 +404,20 @@ export class EventCompetitionResolver {
   async removeGamePointsForSubEvents(
     group: RankingGroup,
     subEvents: string[],
-    transaction: Transaction
+    transaction: Transaction,
+    actorId?: string
   ) {
     const systems = await group.getRankingSystems({ transaction });
+    await AuditService.record(
+      {
+        action: LoggingAction.RecordDeleted,
+        actorId: actorId,
+        entity: "RankingPoint",
+        id: group.id,
+        before: { rankingGroupId: group.id, subEventIds: subEvents },
+      },
+      transaction
+    );
 
     for (const system of systems) {
       const games = await Game.findAll({
@@ -488,16 +455,13 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateEventCompetitionRankingPoints(
     @User() user: Player,
     @Args("eventId", { type: () => ID }) eventId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -562,15 +526,12 @@ export class EventCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateStandingEvent(
     @User() user: Player,
     @Args("eventId", { type: () => ID }) eventId: string
   ) {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     const event = await EventCompetition.findByPk(eventId, {
       attributes: ["id"],
     });
@@ -584,10 +545,7 @@ export class EventCompetitionResolver {
       {
         eventId: event.id,
       },
-      {
-        removeOnComplete: true,
-        removeOnFail: 1,
-      }
+      jobOptions(Sync.ScheduleRecalculateStandingCompetitionEvent)
     );
 
     return true;

@@ -12,6 +12,8 @@ import { Op } from "sequelize";
  * discarded when the request ends so no TTL is needed.
  */
 @Injectable({ scope: Scope.REQUEST })
+// The captain, location and club of a team read deleted rows too (paranoid: false): a team
+// keeps showing its deleted captain, location or club (BAD-475). The players list hides them.
 export class TeamAssociationService {
   private readonly captainLoader = new DataLoader<string, Player | null>((ids) =>
     this.batchPlayersByIds(ids)
@@ -53,19 +55,22 @@ export class TeamAssociationService {
   }
 
   private async batchPlayersByIds(ids: readonly string[]): Promise<(Player | null)[]> {
-    const players = await Player.findAll({ where: { id: { [Op.in]: [...ids] } } });
+    const players = await Player.findAll({ where: { id: { [Op.in]: [...ids] } }, paranoid: false });
     const map = new Map(players.map((p) => [p.id, p]));
     return ids.map((id) => map.get(id) ?? null);
   }
 
   private async batchLocationsByIds(ids: readonly string[]): Promise<(Location | null)[]> {
-    const locations = await Location.findAll({ where: { id: { [Op.in]: [...ids] } } });
+    const locations = await Location.findAll({
+      where: { id: { [Op.in]: [...ids] } },
+      paranoid: false,
+    });
     const map = new Map(locations.map((l) => [l.id, l]));
     return ids.map((id) => map.get(id) ?? null);
   }
 
   private async batchClubsByIds(ids: readonly string[]): Promise<(Club | null)[]> {
-    const clubs = await Club.findAll({ where: { id: { [Op.in]: [...ids] } } });
+    const clubs = await Club.findAll({ where: { id: { [Op.in]: [...ids] } }, paranoid: false });
     const map = new Map(clubs.map((c) => [c.id, c]));
     return ids.map((id) => map.get(id) ?? null);
   }

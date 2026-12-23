@@ -1,12 +1,18 @@
 import { EntryCompetitionPlayer, Team } from "@badman/backend-database";
 import { SubEventTypeEnum } from "@badman/utils";
 import { EnrollmentValidationData, EnrollmentValidationError, RuleResult } from "../../../models";
-import { Rule } from "./_rule.base";
+import { Rule, SubmitBehaviour } from "./_rule.base";
 
 /**
  * Checks if the players is the correct gender for the team
  */
 export class PlayerGenderRule extends Rule {
+  /**
+   * Only men in a men's team and only women in a women's team (C320 art.
+   * 50§2): blocks (BAD-398, S1-V4 c).
+   */
+  readonly onSubmit: SubmitBehaviour = "block";
+
   async validate(enrollment: EnrollmentValidationData): Promise<RuleResult[]> {
     const results = [] as RuleResult[];
 

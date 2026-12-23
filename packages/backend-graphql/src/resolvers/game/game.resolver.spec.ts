@@ -1,9 +1,11 @@
+import { authorizationOutcome, expectRequiresAny, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import { RankingSystemService } from "@badman/backend-ranking";
 import {
+  Assembly,
   EncounterCompetition,
   Game,
   GameNewInput,
@@ -12,20 +14,34 @@ import {
   Player,
   RankingLastPlace,
   RankingSystem,
+  Team,
+  TeamPlayerMembership,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../utils/error-codes";
 import { GamesResolver } from "./game.resolver";
+import { EncounterListLoaderService } from "../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 describe("GamesResolver — players ResolveField (cache)", () => {
   let resolver: GamesResolver;
   let rankingSystemService: { getPrimary: jest.Mock };
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
 
   beforeEach(async () => {
     rankingSystemService = {
       getPrimary: jest.fn(),
     };
+    encounterLoader = makeEncounterLoaderMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -44,6 +60,10 @@ describe("GamesResolver — players ResolveField (cache)", () => {
           provide: getQueueToken(SyncQueue),
           useValue: { add: jest.fn() },
         },
+        {
+          provide: EncounterListLoaderService,
+          useValue: encounterLoader,
+        },
       ],
     }).compile();
 
@@ -53,6 +73,8 @@ describe("GamesResolver — players ResolveField (cache)", () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
+
+  const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
 
   const buildGame = (
     memberships: Array<{ single: number | null; double: number | null; mix: number | null }>
@@ -67,14 +89,13 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       const player = {
         id: `player-${i}`,
         toJSON: () => ({ id: `player-${i}` }),
-        GamePlayerMembership: gpm,
       };
-      return player;
+      return { player, membership: gpm };
     });
 
-    return {
-      getPlayers: jest.fn().mockResolvedValue(gamePlayers),
-    } as unknown as Game;
+    // The players come from the request-scoped loader (BAD-415).
+    encounterLoader.gamePlayers.mockResolvedValue(gamePlayers);
+    return { id: "game-1", linkType: "tournament" } as unknown as Game;
   };
 
   it("does NOT call rankingSystemService.getPrimary when all memberships have non-null rankings", async () => {
@@ -83,7 +104,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       { single: 3, double: 4, mix: 6 },
     ]);
 
-    await resolver.players(game);
+    await resolver.players(anonymous, game);
 
     expect(rankingSystemService.getPrimary).not.toHaveBeenCalled();
   });
@@ -92,7 +113,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
     rankingSystemService.getPrimary.mockResolvedValue({
       id: "primary-id",
       amountOfLevels: 12,
-      maxDiffLevels: 4,
+      maxDiffLevels: 2,
     } as unknown as RankingSystem);
 
     const game = buildGame([
@@ -100,7 +121,7 @@ describe("GamesResolver — players ResolveField (cache)", () => {
       { single: 3, double: 4, mix: 6 },
     ]);
 
-    await resolver.players(game);
+    await resolver.players(anonymous, game);
 
     expect(rankingSystemService.getPrimary).toHaveBeenCalledTimes(1);
   });
@@ -110,8 +131,10 @@ describe("GamesResolver — players ResolveField (cache)", () => {
 
     const game = buildGame([{ single: null, double: null, mix: null }]);
 
-    await expect(resolver.players(game)).rejects.toThrow(NotFoundException);
-    await expect(resolver.players(game)).rejects.toThrow("No primary ranking system found");
+    await expect(resolver.players(anonymous, game)).rejects.toThrow(NotFoundException);
+    await expect(resolver.players(anonymous, game)).rejects.toThrow(
+      "No primary ranking system found"
+    );
   });
 });
 
@@ -141,7 +164,14 @@ describe("GamesResolver — result rights", () => {
     }) as unknown as EncounterCompetition;
 
   const newGame = { linkId: "enc-uuid", linkType: "competition", order: 1 } as GameNewInput;
-  const gameUpdate = { linkId: "enc-uuid", gameId: "game-uuid", set1Team1: 21 } as GameUpdateInput;
+  const gameUpdate = {
+    linkId: "enc-uuid",
+    gameId: "game-uuid",
+    set1Team1: 21,
+    set1Team2: 10,
+    set2Team1: 21,
+    set2Team2: 15,
+  } as GameUpdateInput;
 
   async function expectWindowClosed(promise: Promise<unknown>) {
     const error = await promise.catch((e) => e);
@@ -158,6 +188,10 @@ describe("GamesResolver — result rights", () => {
         { provide: Sequelize, useValue: { transaction: jest.fn().mockResolvedValue(tx) } },
         { provide: RankingSystemService, useValue: { getPrimary: jest.fn() } },
         { provide: getQueueToken(SyncQueue), useValue: syncQueue },
+        {
+          provide: EncounterListLoaderService,
+          useValue: makeEncounterLoaderMock(),
+        },
       ],
     }).compile();
 
@@ -213,7 +247,7 @@ describe("GamesResolver — result rights", () => {
     let findGameSpy: jest.SpyInstance;
 
     beforeEach(() => {
-      game = { id: "game-uuid", playedAt: null, winner: 0 } as unknown as Game;
+      game = { id: "game-uuid", linkId: "enc-uuid", playedAt: null, winner: 0 } as unknown as Game;
       game.update = jest.fn().mockResolvedValue(game);
       findGameSpy = jest.spyOn(Game, "findByPk").mockResolvedValue(game);
     });
@@ -230,6 +264,17 @@ describe("GamesResolver — result rights", () => {
 
       await expectWindowClosed(resolver.updateGame(gameUpdate, gameLeader));
       expect(findGameSpy).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+    });
+
+    it("refuses a game of another encounter (BAD-469)", async () => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounterStartedAgo(2));
+      (game as { linkId?: string }).linkId = "other-encounter";
+
+      await expect(resolver.updateGame(gameUpdate, gameLeader)).rejects.toMatchObject({
+        extensions: { code: "BAD_USER_INPUT", field: "gameId" },
+      });
+      expect(game.update).not.toHaveBeenCalled();
       expect(tx.rollback).toHaveBeenCalled();
     });
 
@@ -262,6 +307,7 @@ describe("GamesResolver — result rights", () => {
     beforeEach(() => {
       game = {
         id: "game-uuid",
+        linkId: "enc-uuid",
         playedAt: null,
         winner: 0,
         players: currentPlayers,
@@ -356,6 +402,131 @@ describe("GamesResolver — result rights", () => {
     });
   });
 
+  describe("score checks (BAD-458)", () => {
+    const sets = { set1Team1: 21, set1Team2: 10, set2Team1: 21, set2Team2: 15 };
+
+    async function expectRefused(promise: Promise<unknown>, errors: unknown[]) {
+      const error = await promise.catch((e) => e);
+      expect(error).toBeInstanceOf(GraphQLError);
+      expect((error as GraphQLError).extensions).toEqual({
+        code: ErrorCode.VALIDATION_FAILED,
+        issue: "game-score",
+        errors,
+      });
+    }
+
+    beforeEach(() => {
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounterStartedAgo(2));
+    });
+
+    describe("createGame", () => {
+      let createSpy: jest.SpyInstance;
+      let scoreSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        createSpy = jest.spyOn(Game, "create").mockResolvedValue({ id: "game-uuid" } as Game);
+        scoreSpy = jest.spyOn(Game, "updateEncounterScore").mockResolvedValue(undefined);
+      });
+
+      it("refuses an impossible score, also for an encounter admin, before writing", async () => {
+        await expectRefused(
+          resolver.createGame({ ...newGame, ...sets, set1Team2: 20 }, encounterAdmin),
+          [{ reason: "set-score", set: 1 }]
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+        expect(tx.commit).not.toHaveBeenCalled();
+      });
+
+      it("refuses a winner that contradicts the sets", async () => {
+        await expectRefused(resolver.createGame({ ...newGame, ...sets, winner: 2 }, gameLeader), [
+          { reason: "winner-mismatch" },
+        ]);
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+
+      it("stores the winner the sets decide when none was sent", async () => {
+        await resolver.createGame({ ...newGame, ...sets }, gameLeader);
+
+        expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ winner: 1 }), {
+          transaction: tx,
+        });
+        expect(scoreSpy).toHaveBeenCalled();
+      });
+
+      it("accepts any score with a special winner code", async () => {
+        await resolver.createGame(
+          { ...newGame, set1Team1: 15, set1Team2: 10, winner: 12 },
+          gameLeader
+        );
+
+        expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ winner: 12 }), {
+          transaction: tx,
+        });
+      });
+    });
+
+    describe("updateGame", () => {
+      let game: Game;
+
+      beforeEach(() => {
+        game = {
+          id: "game-uuid",
+          linkId: "enc-uuid",
+          playedAt: null,
+          ...sets,
+          winner: 1,
+        } as unknown as Game;
+        game.update = jest.fn().mockResolvedValue(game);
+        jest.spyOn(Game, "findByPk").mockResolvedValue(game);
+      });
+
+      it("refuses a third set after two won sets, before writing", async () => {
+        await expectRefused(
+          resolver.updateGame({ ...gameUpdate, set3Team1: 21, set3Team2: 12 }, encounterAdmin),
+          [{ reason: "third-set-after-two-nil", set: 3 }]
+        );
+        expect(game.update).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+      });
+
+      it("checks the stored sets when only the winner is sent", async () => {
+        await expectRefused(
+          resolver.updateGame(
+            { linkId: "enc-uuid", gameId: "game-uuid", winner: 2 } as never,
+            gameLeader
+          ),
+          [{ reason: "winner-mismatch" }]
+        );
+        expect(game.update).not.toHaveBeenCalled();
+      });
+
+      it("stores the winner the new sets decide", async () => {
+        await resolver.updateGame(
+          { ...gameUpdate, set1Team1: 10, set1Team2: 21, set2Team1: 19, set2Team2: 21, winner: 0 },
+          gameLeader
+        );
+
+        expect(game.update).toHaveBeenCalledWith(expect.objectContaining({ winner: 2 }), {
+          transaction: tx,
+        });
+      });
+
+      it("skips the checks for a game that toernooi.nl marked as a retirement", async () => {
+        (game as { status?: string }).status = "RETIREMENT";
+
+        await resolver.updateGame(
+          { ...gameUpdate, set2Team1: 15, set2Team2: 10, winner: 1 },
+          gameLeader
+        );
+
+        expect(game.update).toHaveBeenCalledWith(expect.objectContaining({ winner: 1 }), {
+          transaction: tx,
+        });
+      });
+    });
+  });
+
   describe("updateGame — toernooi.nl push", () => {
     let game: Game;
 
@@ -375,7 +546,7 @@ describe("GamesResolver — result rights", () => {
     } as GameUpdateInput;
 
     beforeEach(() => {
-      game = { id: "game-uuid", playedAt: null, winner: 0 } as unknown as Game;
+      game = { id: "game-uuid", linkId: "enc-uuid", playedAt: null, winner: 0 } as unknown as Game;
       game.update = jest.fn().mockResolvedValue(game);
       game.changed = jest.fn() as unknown as Game["changed"];
       game.save = jest.fn().mockResolvedValue(game);
@@ -463,4 +634,259 @@ describe("GamesResolver — result rights", () => {
       await expect(resolver.updateGame(playerChange, encounterAdmin)).resolves.toBe(game);
     });
   });
+
+  describe("syncGame (spec 041, FR-034)", () => {
+    const syncer = userWith("syncer-uuid", ["sync:tournament"]);
+
+    it("queues the sync with the job policy and waits for the queue", async () => {
+      syncQueue.add.mockResolvedValue({ id: "1" });
+
+      await expect(resolver.syncGame(syncer, "game-uuid", "draw-uuid", "G1")).resolves.toBe(true);
+
+      expect(syncQueue.add).toHaveBeenCalledWith(
+        Sync.ScheduleSyncTournamentGame,
+        { gameId: "game-uuid", drawId: "draw-uuid", gameCode: "G1" },
+        jobOptions(Sync.ScheduleSyncTournamentGame)
+      );
+    });
+
+    it("fails when the queue does not accept the job", async () => {
+      syncQueue.add.mockRejectedValue(new Error("redis down"));
+
+      await expect(resolver.syncGame(syncer, "game-uuid", "draw-uuid", "G1")).rejects.toThrow(
+        "redis down"
+      );
+    });
+  });
+});
+
+describe("GamesResolver — rankingPoints (BAD-415, S2 B1 and B4)", () => {
+  it("batches ranking points without arguments and keeps the old query when the client filters", async () => {
+    const encounterLoader = makeEncounterLoaderMock();
+    encounterLoader.rankingPoints.mockResolvedValue([{ id: "r1" }]);
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        GamesResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: {} },
+        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: EncounterListLoaderService, useValue: encounterLoader },
+      ],
+    }).compile();
+    const resolver = module.get(GamesResolver);
+    const game = {
+      id: "game-1",
+      getRankingPoints: jest.fn().mockResolvedValue([{ id: "filtered" }]),
+    } as unknown as Game;
+
+    expect(await resolver.rankingPoints(game, {} as never)).toEqual([{ id: "r1" }]);
+    expect(encounterLoader.rankingPoints).toHaveBeenCalledWith("game-1", {});
+    // A plain filter is batched too, keyed on the filter (BAD-415, B4).
+    expect(await resolver.rankingPoints(game, { where: { systemId: "s1" } } as never)).toEqual([
+      { id: "r1" },
+    ]);
+    expect(encounterLoader.rankingPoints).toHaveBeenLastCalledWith("game-1", { systemId: "s1" });
+    // An operator, order or paging keep the per-game query.
+    expect(
+      await resolver.rankingPoints(game, { where: { systemId: "s1" }, take: 5 } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(await resolver.rankingPoints(game, { where: { points: { $gt: 0 } } } as never)).toEqual([
+      { id: "filtered" },
+    ]);
+    expect(
+      await resolver.rankingPoints(game, {
+        where: { systemId: "s1" },
+        order: [{ field: "points", direction: "DESC" }],
+      } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(
+      await resolver.rankingPoints(game, { where: { systemId: "s1" }, skip: 10 } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(game.getRankingPoints).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("GamesResolver — line-up visibility", () => {
+  const HOUR = 60 * 60 * 1000;
+  let resolver: GamesResolver;
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
+
+  const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+  const makeUser = (id: string) =>
+    ({ id, hasAnyPermission: jest.fn().mockResolvedValue(false) }) as unknown as Player;
+
+  const placed = (id: string, team: number) => {
+    const membership = { team, single: 5, double: 5, mix: 5 };
+    return {
+      player: { id, toJSON: () => ({ id }) },
+      membership: { ...membership, toJSON: () => membership },
+    };
+  };
+  const lineup = [placed("home-player", 1), placed("away-player", 2)];
+
+  const makeGame = (winner: number) =>
+    ({
+      id: "game-1",
+      winner,
+      linkType: "competition",
+      linkId: "enc-1",
+      // What the games query joins: the players with their membership row.
+      players: lineup.map(({ player, membership }) => ({
+        id: player.id,
+        GamePlayerMembership: membership,
+      })),
+    }) as unknown as Game;
+
+  const mockEncounter = (startsInHours: number) =>
+    jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([
+      {
+        id: "enc-1",
+        date: new Date(Date.now() + startsInHours * HOUR),
+        homeTeamId: "home-team",
+        awayTeamId: "away-team",
+        gameLeaderId: "game-leader",
+      },
+    ] as never);
+
+  const ids = (players: unknown[]) => (players as { id: string }[]).map((player) => player.id);
+
+  beforeEach(async () => {
+    encounterLoader = makeEncounterLoaderMock();
+    encounterLoader.gamePlayers.mockResolvedValue(lineup);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        GamesResolver,
+        { provide: Sequelize, useValue: { transaction: jest.fn() } },
+        { provide: RankingSystemService, useValue: { getPrimary: jest.fn() } },
+        { provide: getQueueToken(SyncQueue), useValue: { add: jest.fn() } },
+        { provide: EncounterListLoaderService, useValue: encounterLoader },
+      ],
+    }).compile();
+
+    resolver = module.get<GamesResolver>(GamesResolver);
+
+    jest.spyOn(Team, "findAll").mockResolvedValue([
+      { id: "home-team", clubId: "home-club", captainId: "home-captain" },
+      { id: "away-team", clubId: "away-club", captainId: "away-captain" },
+    ] as unknown as Team[]);
+    jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+    jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  describe("players", () => {
+    it("returns the players of a played game to an anonymous caller", async () => {
+      const findByPk = mockEncounter(-48);
+
+      expect(ids(await resolver.players(anonymous, makeGame(1)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+      expect(findByPk).not.toHaveBeenCalled();
+    });
+
+    it("returns no players of an unplayed game to an anonymous caller", async () => {
+      mockEncounter(24);
+
+      await expect(resolver.players(anonymous, makeGame(0))).resolves.toEqual([]);
+      expect(encounterLoader.gamePlayers).not.toHaveBeenCalled();
+    });
+
+    it("returns no players of an unplayed game to a player of neither team", async () => {
+      mockEncounter(-1);
+
+      await expect(resolver.players(makeUser("someone-else"), makeGame(0))).resolves.toEqual([]);
+    });
+
+    it("returns only the own players to a captain before the start", async () => {
+      mockEncounter(24);
+
+      expect(ids(await resolver.players(makeUser("home-captain"), makeGame(0)))).toEqual([
+        "home-player",
+      ]);
+      expect(ids(await resolver.players(makeUser("away-captain"), makeGame(0)))).toEqual([
+        "away-player",
+      ]);
+    });
+
+    it("returns both teams' players to the opposing captain from the start", async () => {
+      mockEncounter(-1);
+
+      expect(ids(await resolver.players(makeUser("away-captain"), makeGame(0)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+    });
+
+    it("returns no players to the game leader before the start", async () => {
+      mockEncounter(24);
+
+      await expect(resolver.players(makeUser("game-leader"), makeGame(0))).resolves.toEqual([]);
+    });
+
+    it("returns both teams' players to the game leader from the start", async () => {
+      mockEncounter(-1);
+
+      expect(ids(await resolver.players(makeUser("game-leader"), makeGame(0)))).toEqual([
+        "home-player",
+        "away-player",
+      ]);
+    });
+  });
+
+  describe("games query", () => {
+    const onPlayer = { where: { "$players.id$": "away-player" } } as never;
+
+    it("leaves out an unplayed game found through a line-up the caller may not see", async () => {
+      mockEncounter(24);
+      const playedGame = makeGame(1);
+      jest.spyOn(Game, "findAll").mockResolvedValue([playedGame, makeGame(0)]);
+
+      await expect(resolver.games(anonymous, onPlayer)).resolves.toEqual([playedGame]);
+      await expect(resolver.games(makeUser("home-captain"), onPlayer)).resolves.toEqual([
+        playedGame,
+      ]);
+    });
+
+    it("keeps an unplayed game for a caller who may see both line-ups", async () => {
+      mockEncounter(-1);
+      jest.spyOn(Game, "findAll").mockResolvedValue([makeGame(0)]);
+
+      await expect(resolver.games(makeUser("game-leader"), onPlayer)).resolves.toHaveLength(1);
+    });
+
+    it("keeps the game slots when the filter does not look at players", async () => {
+      mockEncounter(24);
+      jest.spyOn(Game, "findAll").mockResolvedValue([makeGame(1), makeGame(0)]);
+
+      await expect(
+        resolver.games(anonymous, { where: { linkId: "enc-1" } } as never)
+      ).resolves.toHaveLength(2);
+    });
+  });
+});
+
+describe("GamesResolver authorization (declared policies)", () => {
+  it.each([["syncGame", ["sync:tournament", "sync:competition"]]] as const)(
+    "%s needs one of %j",
+    async (method, permissions) => {
+      await expectRequiresAny(GamesResolver, method, permissions);
+    }
+  );
+});
+
+describe("GamesResolver logged-in mutations (BAD-474)", () => {
+  it.each(["createGame", "updateGame"] as const)(
+    "%s needs a login; the permission is checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(GamesResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(GamesResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
+    }
+  );
 });

@@ -1,4 +1,13 @@
-import { User } from "@badman/backend-authorization";
+import { EncounterListLoaderService, isPlainFilter } from "../../loaders";
+import {
+  Authorize,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
 import {
   DrawTournament,
   EncounterCompetition,
@@ -13,21 +22,27 @@ import {
   RankingPoint,
   RankingSystem,
 } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { GameLinkType, getRankingProtected } from "@badman/utils";
 import { InjectQueue } from "@nestjs/bull";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Op } from "sequelize";
-import { ListArgs } from "../../utils";
-import { ErrorCode } from "../../utils/error-codes";
+import { GraphQLError } from "graphql";
+import { ErrorCode, ListArgs } from "../../utils";
 import {
   assertEncounterNotFinished,
   assertResultEditWindowOpen,
 } from "../event/competition/result-edit-window";
+import {
+  canSeeSide,
+  filtersOnGamePlayers,
+  getGameLineupAccess,
+} from "../event/competition/lineup-visibility";
 import { awaitsResultPush, requestResultPush } from "../event/competition/result-push";
+import { assertValidGameScore } from "./game-score";
 
 import { Sequelize } from "sequelize-typescript";
 
@@ -37,9 +52,11 @@ export class GamesResolver {
   constructor(
     private _sequelize: Sequelize,
     private readonly rankingSystemService: RankingSystemService,
-    @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
+    @InjectQueue(SyncQueue) private readonly _syncQueue: Queue,
+    private readonly encounterLoader: EncounterListLoaderService
   ) {}
 
+  @Public()
   @Query(() => Game)
   async game(@Args("id", { type: () => ID }) id: string): Promise<Game> {
     const game = await Game.findByPk(id);
@@ -50,9 +67,11 @@ export class GamesResolver {
     return game;
   }
 
+  @Public()
   @Query(() => [Game])
-  async games(@Args() listArgs: ListArgs): Promise<Game[]> {
-    return Game.findAll({
+  async games(@User() user: Player, @Args() listArgs: ListArgs): Promise<Game[]> {
+    const options = ListArgs.toFindOptions(listArgs);
+    const games = await Game.findAll({
       subQuery: false,
       include: [
         {
@@ -62,17 +81,50 @@ export class GamesResolver {
         {
           model: Player,
           as: "players",
+          paranoid: false,
         },
       ],
-      ...ListArgs.toFindOptions(listArgs),
+      ...options,
     });
+    if (!filtersOnGamePlayers(options.where, "players")) {
+      return games;
+    }
+
+    // A filter on players must not find a game through a line-up the caller may not see.
+    const visible = await Promise.all(
+      games.map(async (game) => {
+        const access = await getGameLineupAccess(user, game);
+        return (game.players ?? []).every((player) =>
+          canSeeSide(
+            access,
+            (player as Player & { GamePlayerMembership?: GamePlayerMembership })
+              .GamePlayerMembership?.team
+          )
+        );
+      })
+    );
+    return games.filter((_, index) => visible[index]);
   }
 
+  @Public()
   @ResolveField(() => [RankingPoint])
   async rankingPoints(@Parent() game: Game, @Args() listArgs: ListArgs): Promise<RankingPoint[]> {
-    return game.getRankingPoints(ListArgs.toFindOptions(listArgs));
+    // Batched per request without order or paging, also with a plain filter
+    // such as { systemId } (BAD-415); anything else keeps the per-game query.
+    const options = ListArgs.toFindOptions(listArgs);
+    const where = options.where ?? {};
+    if (
+      !listArgs?.order?.length &&
+      listArgs?.take == null &&
+      !listArgs?.skip &&
+      isPlainFilter(where)
+    ) {
+      return this.encounterLoader.rankingPoints(game.id, where);
+    }
+    return game.getRankingPoints(options);
   }
 
+  @Public()
   @ResolveField(() => EncounterCompetition)
   async competition(@Parent() game: Game): Promise<EncounterCompetition | null> {
     if (game.linkType == GameLinkType.COMPETITION) {
@@ -81,6 +133,7 @@ export class GamesResolver {
     return null;
   }
 
+  @Public()
   @ResolveField(() => DrawTournament)
   async tournament(@Parent() game: Game): Promise<DrawTournament | null> {
     if (game.linkType == GameLinkType.TOURNAMENT) {
@@ -90,21 +143,27 @@ export class GamesResolver {
     return null;
   }
 
+  @Public()
   @ResolveField(() => [GamePlayerMembershipType])
-  async players(@Parent() game: Game): Promise<(Player & GamePlayerMembership)[]> {
-    const players = (await game.getPlayers()) as (Player & {
-      GamePlayerMembership: GamePlayerMembership;
-    })[];
+  async players(
+    @User() user: Player,
+    @Parent() game: Game
+  ): Promise<(Player & GamePlayerMembership)[]> {
+    // Until a game has a result its players are the teams' line-up: only for who may see it.
+    const access = await getGameLineupAccess(user, game);
+    if (!access.home && !access.away) {
+      return [];
+    }
+
+    // Batched per request (BAD-415); the same rows game.getPlayers() returned.
+    const players = (await this.encounterLoader.gamePlayers(game.id)).filter(({ membership }) =>
+      canSeeSide(access, membership.team)
+    );
 
     // check if any single, double or mixed is null
-    const hasNull = players?.some(
-      (gamePlayer: Player & { GamePlayerMembership: GamePlayerMembership }) => {
-        return (
-          gamePlayer.GamePlayerMembership.single == null ||
-          gamePlayer.GamePlayerMembership.double == null ||
-          gamePlayer.GamePlayerMembership.mix == null
-        );
-      }
+    const hasNull = players.some(
+      ({ membership }) =>
+        membership.single == null || membership.double == null || membership.mix == null
     );
 
     let system: RankingSystem | null = null;
@@ -112,17 +171,17 @@ export class GamesResolver {
       system = await this.rankingSystemService.getPrimary();
     }
 
-    return players?.map((gamePlayer: Player & { GamePlayerMembership: GamePlayerMembership }) => {
+    return players.map(({ player, membership }) => {
       if (hasNull) {
         if (!system) {
           throw new NotFoundException("No primary ranking system found");
         }
 
-        const place = getRankingProtected(gamePlayer.GamePlayerMembership, system);
+        const place = getRankingProtected(membership, system);
 
         return {
-          ...gamePlayer.GamePlayerMembership.toJSON(),
-          ...gamePlayer.toJSON(),
+          ...membership.toJSON(),
+          ...player.toJSON(),
           single: place.single,
           double: place.double,
           mix: place.mix,
@@ -130,8 +189,8 @@ export class GamesResolver {
       }
 
       return {
-        ...gamePlayer.GamePlayerMembership.toJSON(),
-        ...gamePlayer.toJSON(),
+        ...membership.toJSON(),
+        ...player.toJSON(),
       } as Player & GamePlayerMembership;
     });
   }
@@ -141,7 +200,7 @@ export class GamesResolver {
    * Returns whether the caller is an encounter admin, who is not bound by the game leader's limits.
    */
   private async _assertCanEditGames(user: Player, encounter: EncounterCompetition) {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return true;
+    if (await holds(user, Permission.ChangeAnyEncounter)) return true;
 
     if (encounter.gameLeaderId !== user.id) {
       throw new NotFoundException("You are not the game leader");
@@ -169,6 +228,8 @@ export class GamesResolver {
     }
   }
 
+  // Logged in; encounter admins or the game leader within the window, checked inside.
+  @LoggedIn()
   @Mutation(() => Game)
   async createGame(@Args("data") newGameData: GameNewInput, @User() user: Player): Promise<Game> {
     const transaction = await this._sequelize.transaction();
@@ -193,6 +254,9 @@ export class GamesResolver {
 
       const gameData = { ...newGameData };
 
+      // Refused before anything is written (BAD-458).
+      const winner = assertValidGameScore(gameData);
+
       const game = await Game.create(
         {
           playedAt: gameData.playedAt,
@@ -205,7 +269,8 @@ export class GamesResolver {
           set3Team1: gameData.set3Team1,
           set3Team2: gameData.set3Team2,
           gameType: gameData.gameType,
-          winner: gameData.winner,
+          // GraphQL may send null; the model type has no null.
+          winner: winner as number | undefined,
           order: gameData.order,
           status: gameData.status,
         },
@@ -242,7 +307,7 @@ export class GamesResolver {
 
       // Explicit null / undefined check because we do want to pass the check
       // when the winner is "0"
-      if (gameData.winner !== undefined && gameData.winner !== null) {
+      if (winner !== undefined && winner !== null) {
         await Game.updateEncounterScore(encounter, { transaction });
       }
 
@@ -266,6 +331,8 @@ export class GamesResolver {
     }
   }
 
+  // Logged in; encounter admins or the game leader within the window, checked inside.
+  @LoggedIn()
   @Mutation(() => Game)
   async updateGame(
     @Args("data") updateGameData: GameUpdateInput,
@@ -294,12 +361,20 @@ export class GamesResolver {
           {
             model: Player,
             through: { attributes: ["team", "player", "single", "double", "mix"] },
+            paranoid: false,
           },
         ],
       });
 
       if (!game) {
         throw new NotFoundException(`${Game.name}: ${gameData.gameId}`);
+      }
+
+      // The permission was checked on the encounter, so the game must be one of its games (BAD-469).
+      if (game.linkId !== encounter.id) {
+        throw new GraphQLError("The game does not belong to this encounter", {
+          extensions: { code: ErrorCode.BAD_USER_INPUT, field: "gameId" },
+        });
       }
 
       if (!isEncounterAdmin && gameData.players) {
@@ -310,6 +385,20 @@ export class GamesResolver {
           playersDiffer(game.players ?? [], gameData.players)
         );
       }
+      // Refused before anything is written (BAD-458). A field left out keeps its stored
+      // value, so the game is checked as it will be stored; update does not change the status.
+      const keep = <K extends keyof GameUpdateInput & keyof Game>(key: K) =>
+        gameData[key] !== undefined ? gameData[key] : game[key];
+      const winner = assertValidGameScore({
+        set1Team1: keep("set1Team1"),
+        set1Team2: keep("set1Team2"),
+        set2Team1: keep("set2Team1"),
+        set2Team2: keep("set2Team2"),
+        set3Team1: keep("set3Team1"),
+        set3Team2: keep("set3Team2"),
+        winner: keep("winner"),
+        status: game.status,
+      });
 
       const gameHasPlayedAt = game.playedAt !== null;
 
@@ -325,7 +414,8 @@ export class GamesResolver {
           set3Team1: gameData.set3Team1,
           set3Team2: gameData.set3Team2,
           gameType: gameData.gameType,
-          winner: gameData.winner,
+          // null clears the winner; the model type has no null.
+          winner: winner as number | undefined,
           playedAt: gameHasPlayedAt ? game.playedAt : gameData.playedAt,
         },
         { transaction }
@@ -444,6 +534,7 @@ export class GamesResolver {
     return updatedGame;
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament), globalClaim(Permission.SyncCompetition))
   @Mutation(() => Boolean)
   async syncGame(
     @User() user: Player,
@@ -452,20 +543,14 @@ export class GamesResolver {
     @Args("drawId", { type: () => ID, nullable: true }) drawId: string,
     @Args("gameCode", { type: () => ID, nullable: true }) gameCode: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament", "sync:competition"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentGame,
       {
         gameId,
         drawId,
         gameCode,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentGame)
     );
 
     return true;

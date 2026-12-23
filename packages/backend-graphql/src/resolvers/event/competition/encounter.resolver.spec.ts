@@ -1,12 +1,17 @@
+import { authorizationOutcome, expectRequiresAny, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import {
+  AdminSetting,
+  Assembly,
   DrawCompetition,
   EncounterChange,
   EncounterChangeDate,
   EncounterCompetition,
+  Game,
   Logging,
   Player,
   Team,
+  TeamPlayerMembership,
 } from "@badman/backend-database";
 import { getQueueToken } from "@nestjs/bull";
 import { Op, QueryTypes } from "sequelize";
@@ -28,6 +33,16 @@ import {
 import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { GraphQLError } from "graphql";
 import { ErrorCode } from "../../../utils/error-codes";
+import { EncounterListLoaderService, PlayerLoaderService } from "../../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 const makeModule = async (sequelizeMock: Partial<Sequelize>) => {
   const module: TestingModule = await Test.createTestingModule({
@@ -49,6 +64,11 @@ const makeModule = async (sequelizeMock: Partial<Sequelize>) => {
       { provide: DrawCompetitionLoaderService, useValue: { load: jest.fn() } },
       { provide: NotificationService, useValue: {} },
       { provide: EncounterChangeService, useValue: {} },
+      {
+        provide: EncounterListLoaderService,
+        useValue: makeEncounterLoaderMock(),
+      },
+      { provide: PlayerLoaderService, useValue: { load: jest.fn().mockResolvedValue(null) } },
     ],
   }).compile();
   return module;
@@ -67,6 +87,8 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
   let syncQueue: { add: jest.Mock; getJob: jest.Mock };
   let notificationService: { notifyEncounterChangeFinished: jest.Mock };
   let encounterChangeService: { resolveProposalsForAdminChange: jest.Mock };
+  let encounterGamesService: { generateGames: jest.Mock };
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
 
   const makeEncounter = (overrides: Partial<EncounterCompetition> = {}) =>
     ({
@@ -83,6 +105,8 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
     encounterChangeService = {
       resolveProposalsForAdminChange: jest.fn().mockResolvedValue(undefined),
     };
+    encounterGamesService = { generateGames: jest.fn().mockResolvedValue([]) };
+    encounterLoader = makeEncounterLoaderMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -110,7 +134,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         },
         {
           provide: EncounterGamesGenerationService,
-          useValue: {},
+          useValue: encounterGamesService,
         },
         {
           provide: RankingSystemService,
@@ -132,6 +156,11 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           provide: EncounterChangeService,
           useValue: encounterChangeService,
         },
+        {
+          provide: EncounterListLoaderService,
+          useValue: encounterLoader,
+        },
+        { provide: PlayerLoaderService, useValue: { load: jest.fn().mockResolvedValue(null) } },
       ],
     }).compile();
 
@@ -400,11 +429,6 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       hasAnyPermission: jest.fn().mockResolvedValue(true),
     } as unknown as Player;
 
-    const unauthorizedUser = {
-      id: "user-uuid",
-      hasAnyPermission: jest.fn().mockResolvedValue(false),
-    } as unknown as Player;
-
     const newDate = new Date("2025-11-15T13:00:00Z");
 
     function makeDbEncounter(overrides: Partial<EncounterCompetition> = {}) {
@@ -425,23 +449,7 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it("throws UnauthorizedException when user lacks change-any:encounter", async () => {
-      const encounter = makeDbEncounter();
-      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
-
-      await expect(
-        resolver.adminChangeEncounterDate(
-          unauthorizedUser,
-          "enc-uuid",
-          newDate,
-          undefined,
-          true,
-          false
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it("updateBadman=true: updates date, resolves proposals, creates Logging entry, commits, notifies and returns encounter", async () => {
+    it("updateBadman=true: updates date, resolves proposals, creates Logging entry, commits and returns encounter", async () => {
       const encounter = makeDbEncounter();
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
       const loggingCreate = jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
@@ -467,13 +475,11 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         expect.objectContaining({ meta: expect.objectContaining({ date: newDate }) }),
         expect.any(Object)
       );
-      expect(notificationService.notifyEncounterChangeFinished).toHaveBeenCalledWith(
-        encounter,
-        false // location not changed
-      );
+      // Badminton Vlaanderen contacts the clubs itself (S5-V18, BAD-423)
+      expect(notificationService.notifyEncounterChangeFinished).not.toHaveBeenCalled();
     });
 
-    it("updateBadman=true with new locationId: updates location and flags locationChanged=true", async () => {
+    it("updateBadman=true with new locationId: updates location without notifying the clubs", async () => {
       const encounter = makeDbEncounter({ locationId: "old-loc" });
       jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
       jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
@@ -491,10 +497,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         { date: newDate, locationId: "new-loc" },
         expect.any(Object)
       );
-      expect(notificationService.notifyEncounterChangeFinished).toHaveBeenCalledWith(
-        encounter,
-        true // location changed
-      );
+      expect(notificationService.notifyEncounterChangeFinished).not.toHaveBeenCalled();
+    });
+
+    it("moves the encounter while the moving window for clubs is closed (BAD-423)", async () => {
+      const encounter = makeDbEncounter();
+      jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+      jest.spyOn(Logging, "create").mockResolvedValue(undefined as never);
+      const movingSetting = jest.spyOn(AdminSetting, "findOne").mockResolvedValue(null);
+
+      await expect(
+        resolver.adminChangeEncounterDate(adminUser, "enc-uuid", newDate, undefined, true, false)
+      ).resolves.toBe(encounter);
+
+      expect(encounter.update).toHaveBeenCalledWith({ date: newDate }, expect.any(Object));
+      expect(movingSetting).not.toHaveBeenCalled();
     });
 
     it("updateBadman=false: skips DB update and notifications", async () => {
@@ -592,6 +609,50 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
     const transaction = () =>
       (resolver["_sequelize"] as unknown as { transaction: jest.Mock }).transaction.mock.results[0]
         .value as Promise<{ commit: jest.Mock; rollback: jest.Mock }>;
+
+    describe("generateEncounterGames (BAD-416, D2)", () => {
+      const call = () => resolver.generateEncounterGames("enc-uuid");
+      const ENCOUNTER = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+      const outcome = (userId?: string, permissions: string[] = []) =>
+        authorizationOutcome(EncounterCompetitionResolver, "generateEncounterGames", {
+          args: { encounterId: ENCOUNTER },
+          user: userId ? testPlayer(permissions, userId) : undefined,
+        });
+
+      it("throws NotFoundException when the encounter does not exist", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+
+        await expect(call()).rejects.toThrow(NotFoundException);
+        expect(encounterGamesService.generateGames).not.toHaveBeenCalled();
+      });
+
+      it("refuses a user without result rights who is not the game leader", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+
+        await expect(outcome()).resolves.toBe("UNAUTHENTICATED");
+        await expect(
+          outcome("stranger-uuid", ["other-club_enter:results", "enter:results"])
+        ).resolves.toBe("PERMISSION_DENIED");
+      });
+
+      it.each([
+        ["the game leader", "leader-uuid", []],
+        ["the home club's result enterer", "club-admin-uuid", ["home-club_enter:results"]],
+        ["the away club's result enterer", "club-admin-uuid", ["away-club_enter:results"]],
+        ["an encounter admin", "admin-uuid", ["change-any:encounter"]],
+      ])("lets %s generate the games", async (_role, userId, permissions) => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+
+        await expect(outcome(userId, permissions)).resolves.toBe("allowed");
+      });
+
+      it("generates the games", async () => {
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(makeDbEncounter());
+
+        await expect(call()).resolves.toBe(true);
+        expect(encounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
+      });
+    });
 
     describe("updateGameLeader", () => {
       const call = (user: Player) => resolver.updateGameLeader(user, "enc-uuid", "new-leader-uuid");
@@ -715,18 +776,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
       });
 
       it.each([
-        ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "x" }],
-        ["the away captain", "away-captain-uuid", { tempAwayCaptainId: "x" }],
-        ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: null }],
+        // Captains before the start (BAD-494), the game leader an hour after it.
+        ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "x" }, -1],
+        ["the away captain", "away-captain-uuid", { tempAwayCaptainId: "x" }, -1],
+        ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: null }, -1],
         // The encounter form lets the game leader set both captains.
         [
           "the game leader on both sides",
           "leader-uuid",
           { tempHomeCaptainId: "x", tempAwayCaptainId: "y" },
+          1,
         ],
-      ])("allows %s without any permission", async (_role, userId, data) => {
-        // Started an hour ago, so the game leader is inside the period.
-        const encounter = makeDbEncounter({ date: new Date(Date.now() - 60 * 60 * 1000) });
+      ])("allows %s without any permission", async (_role, userId, data, startedHoursAgo) => {
+        const encounter = makeDbEncounter({
+          date: new Date(Date.now() - startedHoursAgo * 60 * 60 * 1000),
+        });
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
         const user = buildUser(userId);
 
@@ -814,17 +878,79 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
           );
         });
 
-        it.each([
-          ["the home captain", "home-captain-uuid", { tempHomeCaptainId: "z" }],
-          ["the away temporary captain", "temp-away-uuid", { tempAwayCaptainId: "z" }],
-        ])("does not limit %s by the period", async (_role, userId, own) => {
-          jest.useFakeTimers({ now: new Date(date.getTime() + 100 * HOUR) });
-          const encounter = makeDbEncounter({ date });
-          jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        describe("after the start only the game leader changes the captains (BAD-494)", () => {
+          const userWith = (id: string, claims: string[] = []) =>
+            ({
+              id,
+              hasAnyPermission: jest.fn(async (permissions: string[]) =>
+                permissions.some((permission) => claims.includes(permission))
+              ),
+            }) as unknown as Player;
 
-          await expect(
-            resolver.updateTempTeamCaptain(buildUser(userId), "enc-uuid", own)
-          ).resolves.toBe(true);
+          const call = (now: Date, user: Player, own: object) => {
+            jest.useFakeTimers({ now });
+            const encounter = makeDbEncounter({ date });
+            jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+            jest.spyOn(resolver["logger"], "warn").mockImplementation();
+            return { encounter, result: resolver.updateTempTeamCaptain(user, "enc-uuid", own) };
+          };
+
+          it.each([
+            ["the home captain", userWith("home-captain-uuid"), { tempHomeCaptainId: "z" }],
+            ["the away temporary captain", userWith("temp-away-uuid"), { tempAwayCaptainId: "z" }],
+            [
+              "the home club's result enterer",
+              userWith("club-uuid", ["home-club_enter:results"]),
+              { tempHomeCaptainId: "z" },
+            ],
+          ])("refuses %s from the start with ENCOUNTER_STARTED", async (_role, user, own) => {
+            const { encounter, result } = call(new Date(date.getTime() + HOUR / 2), user, own);
+
+            await expect(result).rejects.toMatchObject({
+              extensions: {
+                code: ErrorCode.ENCOUNTER_STARTED,
+                encounterId: "enc-uuid",
+                startsAt: "2026-10-24T18:00:00.000Z",
+              },
+            });
+            expect(encounter.update).not.toHaveBeenCalled();
+            expect((await transaction()).rollback).toHaveBeenCalled();
+          });
+
+          it.each([
+            ["the home captain", userWith("home-captain-uuid"), { tempHomeCaptainId: "z" }],
+            [
+              "the home club's result enterer",
+              userWith("club-uuid", ["home-club_enter:results"]),
+              { tempHomeCaptainId: "z" },
+            ],
+          ])("allows %s before the start", async (_role, user, own) => {
+            const { result } = call(new Date(date.getTime() - 60 * 1000), user, own);
+
+            await expect(result).resolves.toBe(true);
+          });
+
+          it("allows an encounter admin after the game leader's period", async () => {
+            const { result } = call(
+              new Date(date.getTime() + 100 * HOUR),
+              userWith("admin-uuid", ["change-any:encounter"]),
+              data
+            );
+
+            await expect(result).resolves.toBe(true);
+          });
+
+          it("allows the captain for an encounter without a date", async () => {
+            jest.useFakeTimers({ now: new Date(date.getTime() + HOUR) });
+            const encounter = makeDbEncounter({ date: undefined });
+            jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+
+            await expect(
+              resolver.updateTempTeamCaptain(userWith("home-captain-uuid"), "enc-uuid", {
+                tempHomeCaptainId: "z",
+              })
+            ).resolves.toBe(true);
+          });
         });
 
         it("does not limit a game leader holding a claim by the period", async () => {
@@ -1153,6 +1279,21 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
         expect(encounter.update).not.toHaveBeenCalled();
       });
 
+      it("refuses the home club a temporary captain after the start, but not the result (BAD-494)", async () => {
+        const encounter = makeDbEncounter({ date: withinWindow() });
+        jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
+        jest.spyOn(resolver["logger"], "warn").mockImplementation();
+        useTransaction();
+
+        await expect(
+          resolver.updateEncounterCompetition(homeClubAdmin, "enc-uuid", {
+            ...confirm,
+            tempHomeCaptainId: "p1",
+          })
+        ).rejects.toMatchObject({ extensions: { code: ErrorCode.ENCOUNTER_STARTED } });
+        expect(encounter.update).not.toHaveBeenCalled();
+      });
+
       it("lets the game leader set the temporary captain of either side", async () => {
         const encounter = makeDbEncounter({ date: withinWindow() });
         jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(encounter);
@@ -1164,6 +1305,259 @@ describe("EncounterCompetitionResolver — DataLoader field resolvers", () => {
             tempAwayCaptainId: "p2",
           })
         ).resolves.toEqual({ id: "enc-uuid" });
+      });
+    });
+  });
+
+  describe("line-up visibility", () => {
+    const HOUR = 60 * 60 * 1000;
+    const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as unknown as Player;
+    const makeUser = (id: string) =>
+      ({ id, hasAnyPermission: jest.fn().mockResolvedValue(false) }) as unknown as Player;
+
+    const homeAssembly = {
+      id: "assembly-home",
+      teamId: "home-team-uuid",
+      isComplete: true,
+      captainId: "home-captain",
+      playerId: "home-captain",
+      assembly: { single1: "home-player-1", subtitudes: ["home-sub"] },
+    };
+    const awayAssembly = {
+      id: "assembly-away",
+      teamId: "away-team-uuid",
+      isComplete: false,
+      captainId: "away-captain",
+      playerId: "away-captain",
+      assembly: { single1: "away-player-1", subtitudes: [] },
+      // A line-up kept from the start (BAD-494) stays hidden with the rest of the content.
+      startAssembly: { single1: "away-player-0", subtitudes: [] },
+      startCaptainId: "away-captain",
+      changedAfterStartAt: new Date("2026-01-01T00:00:00Z"),
+      rankingDate: "2026-01-01",
+    };
+
+    type LineupGame = { winner: number; players: unknown[] };
+    const placed = (id: string, team: number) => ({ player: { id }, membership: { team } });
+
+    const makeLineupEncounter = (startsInHours: number, games: LineupGame[] = []) => {
+      // Unfiltered assemblies, games and their players come from the request-scoped loader.
+      encounterLoader.assemblies.mockResolvedValue([homeAssembly, awayAssembly]);
+      encounterLoader.games.mockResolvedValue(
+        games.map(({ winner }, index) => ({ id: `game-${index}`, winner }))
+      );
+      encounterLoader.gamePlayers.mockImplementation(
+        async (gameId: string) => games[Number(gameId.replace("game-", ""))].players
+      );
+      const getAssemblies = jest.fn(async (options?: { where?: Record<symbol, unknown> }) =>
+        // The second call asks only for the teams whose line-up stays hidden.
+        options?.where && Object.getOwnPropertySymbols(options.where).length > 0
+          ? [homeAssembly, awayAssembly].filter((assembly) =>
+              hiddenTeamIds(options).includes(assembly.teamId)
+            )
+          : [homeAssembly, awayAssembly]
+      );
+      return makeEncounter({
+        date: new Date(Date.now() + startsInHours * HOUR),
+        gameLeaderId: "game-leader",
+        getAssemblies,
+      } as unknown as Partial<EncounterCompetition>);
+    };
+
+    // Reads the team ids out of `{ [Op.and]: [statusWhere, { teamId: { [Op.in]: ids } }] }`.
+    const hiddenTeamIds = (options: { where?: Record<symbol, unknown> }): string[] => {
+      const and = options.where?.[Object.getOwnPropertySymbols(options.where)[0]] as [
+        unknown,
+        { teamId: Record<symbol, string[]> },
+      ];
+      const teamId = and[1].teamId;
+      return teamId[Object.getOwnPropertySymbols(teamId)[0]];
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Team, "findAll").mockResolvedValue([
+        { id: "home-team-uuid", clubId: "home-club", captainId: "home-captain" },
+        { id: "away-team-uuid", clubId: "away-club", captainId: "away-captain" },
+      ] as unknown as Team[]);
+      jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([]);
+      jest.spyOn(Assembly, "findAll").mockResolvedValue([]);
+    });
+
+    describe("assemblies", () => {
+      it("returns nothing to an anonymous caller", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        await expect(resolver.assemblies(anonymous, encounter, {} as never)).resolves.toEqual([]);
+        expect(encounter.getAssemblies).not.toHaveBeenCalled();
+      });
+
+      it("returns only that a line-up was saved to a player of neither team", async () => {
+        const result = await resolver.assemblies(
+          makeUser("someone-else"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        expect(result).toHaveLength(2);
+        for (const assembly of result) {
+          expect(assembly.assembly).toBeUndefined();
+          expect(assembly.captainId).toBeUndefined();
+          expect(assembly.playerId).toBeUndefined();
+        }
+        expect(result.map((assembly) => assembly.isComplete).sort()).toEqual([false, true]);
+      });
+
+      it("returns the own line-up and only the status of the opponent before the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("home-captain"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        const own = result.find((assembly) => assembly.teamId === "home-team-uuid");
+        const opponent = result.find((assembly) => assembly.teamId === "away-team-uuid");
+        expect(own?.assembly).toEqual(homeAssembly.assembly);
+        expect(own?.captainId).toBe("home-captain");
+        expect(opponent).toEqual({
+          id: "assembly-away",
+          teamId: "away-team-uuid",
+          isComplete: false,
+          createdAt: undefined,
+          updatedAt: undefined,
+        });
+      });
+
+      it("returns both line-ups to the opposing captain from the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("away-captain"),
+          makeLineupEncounter(-1),
+          {} as never
+        );
+
+        expect(result).toEqual([homeAssembly, awayAssembly]);
+      });
+
+      it("returns no line-up content to the game leader before the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("game-leader"),
+          makeLineupEncounter(24),
+          {} as never
+        );
+
+        expect(result.map((assembly) => assembly.assembly)).toEqual([undefined, undefined]);
+      });
+
+      it("returns both line-ups to the game leader from the start", async () => {
+        const result = await resolver.assemblies(
+          makeUser("game-leader"),
+          makeLineupEncounter(-1),
+          {} as never
+        );
+
+        expect(result).toEqual([homeAssembly, awayAssembly]);
+      });
+
+      it("answers the hidden rows from the batched rows when there are no arguments", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        await resolver.assemblies(makeUser("home-captain"), encounter, {} as never);
+
+        expect(encounter.getAssemblies).not.toHaveBeenCalled();
+      });
+
+      it("applies a caller's filter to a hidden line-up only on its status columns", async () => {
+        const encounter = makeLineupEncounter(24);
+
+        const result = await resolver.assemblies(makeUser("home-captain"), encounter, {
+          where: { isComplete: false, captainId: "away-captain" },
+        } as never);
+
+        // The second query is the one for the hidden team: the content column is dropped.
+        const hiddenWhere = (encounter.getAssemblies as jest.Mock).mock.calls[1][0].where;
+        expect(hiddenWhere[Op.and][0]).toEqual({ isComplete: false });
+        const opponent = result.find((assembly) => assembly.teamId === "away-team-uuid");
+        expect(opponent?.assembly).toBeUndefined();
+        expect(opponent?.captainId).toBeUndefined();
+      });
+    });
+
+    describe("encounterCompetitions", () => {
+      it("lets a filter on game players match played games only", async () => {
+        const findAndCountAll = jest
+          .spyOn(EncounterCompetition, "findAndCountAll")
+          .mockResolvedValue({ count: 0, rows: [] } as never);
+
+        await resolver.encounterCompetitions({
+          where: { $or: [{ homeTeamId: "home-team-uuid" }, { "$games.players.id$": "player-1" }] },
+        } as never);
+
+        const where = findAndCountAll.mock.calls[0][0]?.where as Record<symbol, unknown[]>;
+        const [byTeam, byPlayer] = where[Object.getOwnPropertySymbols(where)[0]] as Record<
+          symbol,
+          unknown[]
+        >[];
+        expect(byTeam).toEqual({ homeTeamId: "home-team-uuid" });
+        const and = byPlayer[Object.getOwnPropertySymbols(byPlayer)[0]];
+        expect(and[1]).toEqual({ "$games.players.id$": "player-1" });
+        expect(Object.keys(and[2] as object)).toEqual(["$games.winner$"]);
+      });
+
+      it("passes a filter without game players through unchanged", async () => {
+        const findAndCountAll = jest
+          .spyOn(EncounterCompetition, "findAndCountAll")
+          .mockResolvedValue({ count: 0, rows: [] } as never);
+
+        await resolver.encounterCompetitions({ where: { drawId: "draw-uuid" } } as never);
+
+        expect(findAndCountAll.mock.calls[0][0]?.where).toEqual({ drawId: "draw-uuid" });
+      });
+    });
+
+    describe("isPlayerPlayed", () => {
+      const unplayed = (players: unknown[]) => ({ winner: 0, players });
+      const played = (players: unknown[]) => ({ winner: 1, players });
+
+      it("is true for anyone once the player has a played game", async () => {
+        const encounter = makeLineupEncounter(-48, [played([placed("away-player-1", 2)])]);
+
+        await expect(resolver.isPlayerPlayed(anonymous, encounter, "away-player-1")).resolves.toBe(
+          true
+        );
+      });
+
+      it("is false for an anonymous caller while the player is only in the line-up", async () => {
+        const encounter = makeLineupEncounter(24, [unplayed([placed("away-player-1", 2)])]);
+
+        await expect(resolver.isPlayerPlayed(anonymous, encounter, "away-player-1")).resolves.toBe(
+          false
+        );
+      });
+
+      it("is false for the opposing captain before the start and true from the start", async () => {
+        const games = [unplayed([placed("away-player-1", 2)])];
+
+        await expect(
+          resolver.isPlayerPlayed(
+            makeUser("home-captain"),
+            makeLineupEncounter(24, games),
+            "away-player-1"
+          )
+        ).resolves.toBe(false);
+        await expect(
+          resolver.isPlayerPlayed(
+            makeUser("home-captain"),
+            makeLineupEncounter(-1, games),
+            "away-player-1"
+          )
+        ).resolves.toBe(true);
+      });
+
+      it("is true for the own captain before the start", async () => {
+        const encounter = makeLineupEncounter(24, [unplayed([placed("away-player-1", 2)])]);
+
+        await expect(
+          resolver.isPlayerPlayed(makeUser("away-captain"), encounter, "away-player-1")
+        ).resolves.toBe(true);
       });
     });
   });
@@ -1234,6 +1628,20 @@ describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
     );
   });
 
+  it.each([
+    ["a page above the list maximum", { take: 5000 }, "take"],
+    ["a filter on a protected column", { where: { email: "x@example.com" } }, "email"],
+  ])(
+    "refuses %s with BAD_USER_INPUT instead of an empty list (BAD-470)",
+    async (_what, args, field) => {
+      sequelizeQuerySpy.mockClear();
+      await expect(
+        resolver.playerEncounterCompetitions(makePlayer("player-1"), args)
+      ).rejects.toMatchObject({ extensions: { code: ErrorCode.BAD_USER_INPUT, field } });
+      expect(sequelizeQuerySpy).not.toHaveBeenCalled();
+    }
+  );
+
   it("passes playerId as replacement to raw query", async () => {
     sequelizeQuerySpy.mockResolvedValue([]);
 
@@ -1257,18 +1665,281 @@ describe("EncounterCompetitionResolver — playerEncounterCompetitions", () => {
     expect(result).toEqual([enc]);
   });
 
-  it("uses CTE + UNION query shape, not correlated subquery", async () => {
+  it("collects the player's own encounters first, then checks 8 completed games per candidate (S2 C1)", async () => {
     sequelizeQuerySpy.mockResolvedValue([]);
 
     await resolver.playerEncounterCompetitions(makePlayer("player-1"), {});
 
-    const sql: string = sequelizeQuerySpy.mock.calls[0][0];
+    const sql: string = sequelizeQuerySpy.mock.calls[0][0].replace(/\s+/g, " ");
 
-    // CTE must pre-compute completed encounters once
-    expect(sql).toMatch(/WITH\s+completed\s+AS/i);
-    // UNION branches replace the multi-join
-    expect(sql).toMatch(/\bUNION\b/i);
-    // Must NOT use a correlated subquery for the 8-game check
-    expect(sql).not.toMatch(/SELECT\s+COUNT\s*\(\s*\*\s*\)\s*FROM\s+event\."Games"/i);
+    // Six branches, each starting from the player (game leader or temporary
+    // captain, home or away captain, home or away team member, game player).
+    expect(sql).toMatch(/WITH candidates AS/i);
+    // Counts every UNION in the SQL, comments included: keep the word out of them.
+    expect(sql.match(/\bUNION\b/gi)).toHaveLength(5);
+    expect(sql.match(/:playerId/g)?.length).toBeGreaterThanOrEqual(8);
+    // No aggregate over every competition game (PR #1052's "completed" CTE):
+    // the 8-game check runs only for the candidates.
+    expect(sql).not.toMatch(/WITH completed AS/i);
+    expect(sql).not.toMatch(/GROUP BY/i);
+    // Branches 1–3 and 6 do not filter on the date, so the outer filter must.
+    expect(sql).toMatch(/FROM candidates c WHERE c\."date" IS NOT NULL AND \(SELECT count/i);
+    expect(
+      sql.match(
+        /tpm\."start" <= ec\."date" AND \(tpm\."end" IS NULL OR tpm\."end" >= ec\."date"\)/g
+      )
+    ).toHaveLength(2);
+    expect(sql).toMatch(
+      /\(SELECT count\(\*\) FROM event\."Games" g WHERE g\."linkId" = c\.id AND g\."linkType" = 'competition' AND g\."winner" IS NOT NULL AND g\."winner" != 0\) = 8/i
+    );
   });
+});
+
+describe("EncounterCompetitionResolver — encounterCompetitions (S2 C3)", () => {
+  let resolver: EncounterCompetitionResolver;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const includedAliases = (findAndCountAll: jest.SpyInstance) =>
+    (findAndCountAll.mock.calls[0][0] as { include: { model: unknown; as: string }[] }).include.map(
+      (i) => i.as
+    );
+
+  it("joins only the teams when the filter does not need the games", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { $or: [{ homeTeamId: ["team-1"] }, { awayTeamId: ["team-1"] }] },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
+  });
+
+  it("still joins games and players for a games filter it cannot rewrite, also inside $or", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { $or: [{ homeTeamId: ["team-1"] }, { "$games.id$": "game-1" }] },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+    const games = (
+      findAndCountAll.mock.calls[0][0] as { include: { model: unknown; include?: unknown[] }[] }
+    ).include[2];
+    expect(games.model).toBe(Game);
+    expect(games.include).toEqual([
+      expect.objectContaining({ model: Player, as: "players", attributes: [] }),
+    ]);
+  });
+
+  it("joins games when the order refers to them", async () => {
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: { homeTeamId: ["team-1"] },
+      order: [{ field: "games.playedAt", direction: "DESC" }],
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+  });
+
+  it("filters the player calendar's games through a subquery instead of the join", async () => {
+    const PLAYER = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+    const module = await makeModule({ escape: (value: unknown) => `'${String(value)}'` });
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+
+    await resolver.encounterCompetitions({
+      where: {
+        $or: [
+          { homeTeamId: ["team-1"] },
+          { gameLeaderId: PLAYER },
+          { "$games.players.id$": PLAYER },
+        ],
+      },
+    });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away"]);
+    const where = (findAndCountAll.mock.calls[0][0] as { where: Record<symbol, unknown[]> }).where;
+    const branch = where[Op.or][2] as { id: Record<symbol, { val: string }> };
+    expect(branch.id[Op.in].val.replace(/\s+/g, " ")).toBe(
+      `(SELECT "g"."linkId" FROM event."Games" AS "g" JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id" WHERE "g"."linkType" = 'competition' AND "g"."winner" IS NOT NULL AND "g"."winner" <> 0 AND "gpm"."playerId" IN ('${PLAYER}'))`
+    );
+  });
+
+  it("keeps the join when another games condition is left, with the player filter on played games", async () => {
+    const module = await makeModule({ escape: (value: unknown) => `'${String(value)}'` });
+    resolver = module.get<EncounterCompetitionResolver>(EncounterCompetitionResolver);
+    const findAndCountAll = jest
+      .spyOn(EncounterCompetition, "findAndCountAll")
+      .mockResolvedValue({ count: 0, rows: [] } as never);
+    const where = {
+      "$games.players.id$": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "$games.winner$": 1,
+    };
+
+    await resolver.encounterCompetitions({ where: { ...where } });
+
+    expect(includedAliases(findAndCountAll)).toEqual(["home", "away", "games"]);
+    // Both conditions still apply to the same joined game; the player condition is bound to
+    // games with a result (BAD-485).
+    expect((findAndCountAll.mock.calls[0][0] as { where: unknown }).where).toEqual({
+      [Op.and]: [
+        { "$games.winner$": 1 },
+        { "$games.players.id$": where["$games.players.id$"] },
+        { "$games.winner$": { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: 0 }] } },
+      ],
+    });
+  });
+
+  it("returns an empty page when the query fails", async () => {
+    jest.spyOn(EncounterCompetition, "findAndCountAll").mockRejectedValue(new Error("boom"));
+
+    await expect(resolver.encounterCompetitions({})).resolves.toEqual({ count: 0, rows: [] });
+  });
+});
+
+describe("EncounterCompetitionResolver — batched encounter fields (BAD-415, S2 B1)", () => {
+  let resolver: EncounterCompetitionResolver;
+  let loader: ReturnType<typeof makeEncounterLoaderMock>;
+  let players: { load: jest.Mock };
+
+  const encounter = {
+    id: "enc-1",
+    locationId: "loc-1",
+    gameLeaderId: "leader-1",
+    tempHomeCaptainId: "home-captain",
+    tempAwayCaptainId: null,
+    getAssemblies: jest.fn().mockResolvedValue([{ id: "filtered" }]),
+  } as unknown as EncounterCompetition;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get(EncounterCompetitionResolver);
+    loader = module.get(EncounterListLoaderService);
+    players = module.get(PlayerLoaderService);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("loads location, games and the latest change through the request loader", async () => {
+    loader.location.mockResolvedValue({ id: "loc-1" });
+    loader.games.mockResolvedValue([{ id: "g1" }]);
+    loader.latestChange.mockResolvedValue({ id: "c1" });
+
+    expect(await resolver.location(encounter)).toEqual({ id: "loc-1" });
+    expect(await resolver.games(encounter)).toEqual([{ id: "g1" }]);
+    expect(await resolver.encounterChange(encounter)).toEqual({ id: "c1" });
+    expect(loader.location).toHaveBeenCalledWith("loc-1");
+    expect(loader.games).toHaveBeenCalledWith("enc-1");
+    expect(loader.latestChange).toHaveBeenCalledWith("enc-1");
+  });
+
+  it("loads the game leader and temporary captains through the player loader", async () => {
+    players.load.mockImplementation(async (id: string | null) => (id ? { id } : null));
+
+    expect(await resolver.gameLeader(encounter)).toEqual({ id: "leader-1" });
+    expect(await resolver.tempHomeCaptain(encounter)).toEqual({ id: "home-captain" });
+    expect(await resolver.tempAwayCaptain(encounter)).toBeNull();
+  });
+
+  it("batches assemblies without arguments and keeps the old query when the client filters", async () => {
+    loader.assemblies.mockResolvedValue([{ id: "a1" }]);
+    const user = makePlayer("user-1");
+
+    expect(await resolver.assemblies(user, encounter, {} as never)).toEqual([{ id: "a1" }]);
+    expect(
+      await resolver.assemblies(user, encounter, { where: { teamId: "t1" } } as never)
+    ).toEqual([{ id: "filtered" }]);
+    expect(encounter.getAssemblies).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers isPlayerPlayed from the batched games and game players", async () => {
+    loader.games.mockResolvedValue([{ id: "g1" }, { id: "g2", winner: 1 }]);
+    loader.gamePlayers.mockImplementation(async (gameId: string) =>
+      gameId === "g2" ? [{ player: { id: "p1" }, membership: { team: 1 } }] : []
+    );
+    const anonymous = { hasAnyPermission: jest.fn().mockResolvedValue(false) } as never;
+
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, "p1")).toBe(true);
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, "p2")).toBe(false);
+    expect(await resolver.isPlayerPlayed(anonymous, encounter, undefined)).toBe(false);
+  });
+});
+
+describe("EncounterCompetitionResolver — latest change tiebreak and assemblies without a user (BAD-415)", () => {
+  let resolver: EncounterCompetitionResolver;
+  let loader: ReturnType<typeof makeEncounterLoaderMock>;
+
+  beforeEach(async () => {
+    const module = await makeModule({});
+    resolver = module.get(EncounterCompetitionResolver);
+    loader = module.get(EncounterListLoaderService);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("breaks ties on createdAt by id, like the batched loader", async () => {
+    const findOne = jest.spyOn(EncounterChange, "findOne").mockResolvedValue(null);
+
+    await (
+      resolver as unknown as { _getLatestEncounterChange(id: string): Promise<unknown> }
+    )._getLatestEncounterChange("enc-1");
+
+    expect(findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: [
+          ["createdAt", "DESC"],
+          ["id", "DESC"],
+        ],
+      })
+    );
+  });
+
+  it("returns no assemblies without a user and does not load them", async () => {
+    expect(
+      await resolver.assemblies(
+        makePlayer(undefined),
+        { id: "enc-1" } as EncounterCompetition,
+        {} as never
+      )
+    ).toEqual([]);
+    expect(loader.assemblies).not.toHaveBeenCalled();
+  });
+});
+
+describe("EncounterCompetitionResolver authorization (declared policies)", () => {
+  it.each([
+    ["recalculateEncounterCompetitionRankingPoints", ["re-sync:points"]],
+    ["adminChangeEncounterDate", ["change-any:encounter"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(EncounterCompetitionResolver, method, permissions);
+  });
+});
+
+describe("EncounterCompetitionResolver logged-in mutations (BAD-474)", () => {
+  it.each(["updateGameLeader", "updateTempTeamCaptain", "updateEncounterCompetition"] as const)(
+    "%s needs a login; the side, window and game leader are checked inside",
+    async (method) => {
+      await expect(authorizationOutcome(EncounterCompetitionResolver, method, {})).resolves.toBe(
+        "UNAUTHENTICATED"
+      );
+      await expect(
+        authorizationOutcome(EncounterCompetitionResolver, method, { user: testPlayer([]) })
+      ).resolves.toBe("allowed");
+    }
+  );
 });

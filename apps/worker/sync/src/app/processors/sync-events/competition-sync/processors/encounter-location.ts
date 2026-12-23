@@ -79,7 +79,9 @@ export class CompetitionSyncEncounterLocationProcessor extends StepProcessor {
     });
 
     await runParallel(
-      clubs.map((club) => this._processEncountersForClub(clubEncounterMap[club.id] ?? [], club))
+      clubs.map(
+        (club) => () => this._processEncountersForClub(clubEncounterMap[club.id] ?? [], club)
+      )
     );
   }
 

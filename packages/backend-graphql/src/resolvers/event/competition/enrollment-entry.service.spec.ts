@@ -73,6 +73,7 @@ describe("EnrollmentEntryService.createEntry", () => {
     const setEntry = jest.fn().mockResolvedValue(undefined);
     return {
       id: "team-uuid",
+      type: "MX",
       season: overrides?.season ?? 2026,
       clubId: overrides?.clubId ?? "club-uuid",
       getEntry,
@@ -311,7 +312,8 @@ describe("EnrollmentEntryService.createEntry", () => {
     );
     expect(createdEntry.meta).toMatchObject({
       competition: {
-        teamIndex: 76,
+        // Two base players: no index until there are four (BAD-401).
+        teamIndex: undefined,
         players: [
           {
             id: "p1",
@@ -321,6 +323,7 @@ describe("EnrollmentEntryService.createEntry", () => {
             mix: 6,
             levelException: false,
             levelExceptionRequested: false,
+            levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
           },
           {
             id: "p2",
@@ -374,7 +377,6 @@ describe("EnrollmentEntryService.createEntry", () => {
 
     expect(existingEntry.meta).toMatchObject({
       competition: {
-        teamIndex: 76,
         players: expect.arrayContaining([
           expect.objectContaining({ id: "p1" }),
           expect.objectContaining({ id: "p2" }),
@@ -382,6 +384,94 @@ describe("EnrollmentEntryService.createEntry", () => {
       },
     });
     expect(existingEntry._save).toHaveBeenCalled();
+  });
+
+  it("keeps a correction and the exception flags on a re-submit (BAD-401, S2-V18)", async () => {
+    const existingEntry = stubEntry({
+      subEventId: "se-uuid",
+      meta: {
+        competition: {
+          players: [
+            {
+              id: "p1",
+              single: 5,
+              double: 5,
+              mix: 5,
+              levelSource: { single: "correction", double: "correction", mix: "correction" },
+              levelException: true,
+              levelExceptionReason: "granted",
+            },
+            {
+              id: "p2",
+              single: 11,
+              double: 11,
+              mix: 11,
+              levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
+            },
+          ],
+        },
+      },
+    });
+    const team = stubTeam({ existingEntry });
+    jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+    jest.spyOn(SubEventCompetition, "findByPk").mockResolvedValue(stubSubEvent());
+
+    await service.createEntry({
+      teamId: team.id,
+      subEventId: "se-uuid",
+      basePlayers: ["p1", "p2"],
+      transaction: fakeTransaction,
+      user: userWithPermission(true),
+    });
+
+    const [p1, p2] = existingEntry.meta!.competition!.players;
+    expect(p1).toMatchObject({
+      single: 5,
+      double: 5,
+      mix: 5,
+      levelSource: { single: "correction", double: "correction", mix: "correction" },
+      levelException: true,
+      levelExceptionReason: "granted",
+    });
+    // Levels from the ranking are refreshed.
+    expect(p2).toMatchObject({
+      single: 9,
+      double: 8,
+      mix: 7,
+      levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
+    });
+  });
+
+  it("calculates the team index once there are four base players", async () => {
+    mockIndexCalculationService.calculateOne.mockResolvedValueOnce({
+      _tag: "success",
+      key: "entry-uuid",
+      index: 0,
+      contributingPlayers: [],
+      missingPlayerCount: 0,
+      resolvedPlayers: [
+        { id: "p1", gender: "M", single: 8, double: 7, mix: 6 },
+        { id: "p2", gender: "M", single: 8, double: 7, mix: 6 },
+        { id: "p3", gender: "F", single: 9, double: 8, mix: 7 },
+        { id: "p4", gender: "F", single: 9, double: 8, mix: 7 },
+      ],
+    });
+    const createdEntry = stubEntry();
+    const team = stubTeam();
+    jest.spyOn(EventEntry, "create").mockResolvedValue(createdEntry);
+    jest.spyOn(Team, "findByPk").mockResolvedValue(team);
+    jest.spyOn(SubEventCompetition, "findByPk").mockResolvedValue(stubSubEvent());
+
+    await service.createEntry({
+      teamId: team.id,
+      subEventId: "se-uuid",
+      basePlayers: ["p1", "p2", "p3", "p4"],
+      transaction: fakeTransaction,
+      user: userWithPermission(true),
+    });
+
+    // 2 × (8+7+6) + 2 × (9+8+7)
+    expect(createdEntry.meta!.competition!.teamIndex).toBe(90);
   });
 
   it("does not call entry.save when basePlayers is empty on an existing entry", async () => {

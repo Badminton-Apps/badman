@@ -76,8 +76,7 @@ export interface CompileModuleRegisterAsyncOptions extends Pick<ModuleMetadata, 
   isGlobal?: boolean;
   useClass?: Type<CompileOptionsFactory>;
   useExisting?: Type<CompileOptionsFactory>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  useFactory?: (...args: any[]) => CompileModuleOptions;
+  useFactory?: FactoryProvider<CompileModuleOptions>["useFactory"];
   inject?: FactoryProvider["inject"];
 }
 

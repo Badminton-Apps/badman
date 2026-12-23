@@ -1,4 +1,5 @@
-import { User } from "@badman/backend-authorization";
+import { LoggingAction } from "@badman/utils";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawTournament,
@@ -11,9 +12,10 @@ import {
   RankingPoint,
   SubEventCompetition,
   SubEventTournament,
+  AuditService,
 } from "@badman/backend-database";
 import { PointsService, StartVisualRankingDate } from "@badman/backend-ranking";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
@@ -28,6 +30,7 @@ export class RankingGroupsResolver {
     private _pointService: PointsService
   ) {}
 
+  @Public()
   @Query(() => RankingGroup)
   async rankingGroup(@Args("id", { type: () => ID }) id: string): Promise<RankingGroup> {
     const rankingSystemGroup = await RankingGroup.findByPk(id);
@@ -38,11 +41,13 @@ export class RankingGroupsResolver {
     return rankingSystemGroup;
   }
 
+  @Public()
   @Query(() => [RankingGroup])
   async rankingGroups(@Args() listArgs: ListArgs): Promise<RankingGroup[]> {
     return RankingGroup.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [SubEventCompetition])
   async subEventCompetitions(
     @Parent() group: RankingGroup,
@@ -51,6 +56,7 @@ export class RankingGroupsResolver {
     return group.getSubEventCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [SubEventTournament])
   async subEventTournaments(
     @Parent() group: RankingGroup,
@@ -59,6 +65,7 @@ export class RankingGroupsResolver {
     return group.getSubEventTournaments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.AddEvent))
   @Mutation(() => RankingGroup)
   async addSubEventsToRankingGroup(
     @User() user: Player,
@@ -68,11 +75,6 @@ export class RankingGroupsResolver {
     @Args("tournaments", { type: () => [ID], nullable: true })
     tournaments: string[]
   ) {
-    if (!(await user.hasAnyPermission(["add:event"]))) {
-      throw new UnauthorizedException(
-        `You do not have permission to add subevents to a ranking group`
-      );
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -107,6 +109,7 @@ export class RankingGroupsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.RemoveEvent))
   @Mutation(() => RankingGroup)
   async removeSubEventsToRankingGroup(
     @User() user: Player,
@@ -116,11 +119,6 @@ export class RankingGroupsResolver {
     @Args("tournaments", { type: () => [ID], nullable: true })
     tournaments: string[]
   ) {
-    if (!(await user.hasAnyPermission(["remove:event"]))) {
-      throw new UnauthorizedException(
-        `You do not have permission to remove subevents to a ranking group`
-      );
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -145,6 +143,20 @@ export class RankingGroupsResolver {
         // check if the subevent has any remaining subevents with ranking
         await this.checkOfficialTournament(tournaments, transaction);
       }
+
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingGroup",
+          id: dbGroup.id,
+          before: {
+            competitionSubEventIds: competitions ?? [],
+            tournamentSubEventIds: tournaments ?? [],
+          },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return dbGroup;
@@ -298,9 +310,20 @@ export class RankingGroupsResolver {
   async removeGamePointsForSubEvents(
     group: RankingGroup,
     subEvents: string[],
-    transaction: Transaction
+    transaction: Transaction,
+    actorId?: string
   ) {
     const systems = await group.getRankingSystems({ transaction });
+    await AuditService.record(
+      {
+        action: LoggingAction.RecordDeleted,
+        actorId: actorId,
+        entity: "RankingPoint",
+        id: group.id,
+        before: { rankingGroupId: group.id, subEventIds: subEvents },
+      },
+      transaction
+    );
 
     for (const system of systems) {
       const tournamentGames = await Game.findAll({

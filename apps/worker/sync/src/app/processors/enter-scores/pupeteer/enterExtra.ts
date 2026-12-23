@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { Page } from "puppeteer";
 import { waitForSelectors } from "@badman/backend-pupeteer";
 
@@ -119,7 +120,7 @@ export async function enableInputValidation(
     page: null,
     timeout: 5000,
   },
-  logger?: any
+  logger?: Pick<Logger, "debug" | "error">
 ) {
   const { page, timeout: _timeout } = pupeteer;
   if (!page) {

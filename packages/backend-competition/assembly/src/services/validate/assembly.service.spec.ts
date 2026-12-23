@@ -1,5 +1,8 @@
 import {
+  Assembly,
+  Club,
   ClubBuilder,
+  ClubPlayerMembership,
   DatabaseModule,
   DrawCompetition,
   DrawCompetitionBuilder,
@@ -12,6 +15,7 @@ import {
   PlayerBuilder,
   RankingPlaceBuilder,
   RankingSystem,
+  Rule,
   SubEventCompetition,
   SubEventCompetitionBuilder,
   SystemBuilder,
@@ -19,14 +23,17 @@ import {
   Team,
   TeamBuilder,
 } from "@badman/backend-database";
+import { NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
+import { Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 
 import { LevelType, RankingSystems, SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
 import { AssemblyValidationError } from "../../models";
 import { AssemblyValidationService } from "./assembly.service";
 import {
+  PlayerClubRule,
   PlayerCompStatusRule,
   PlayerCompStatusRuleParams,
   PlayerGenderRule,
@@ -39,14 +46,14 @@ import {
   PlayerOrderRule,
   PlayerOrderRuleDoubleParams,
   PlayerOrderRuleSingleParams,
+  PlayerOtherLineUpRule,
+  SamePairsRule,
   TeamBaseIndexRule,
   TeamBaseIndexRuleParams,
   TeamClubBaseRule,
   TeamClubBaseRuleParams,
   TeamSubeventIndexRule,
   TeamSubeventIndexRuleParams,
-  TeamSubsIndexRule,
-  TeamSubsIndexRuleParams,
 } from "./rules";
 
 describe("AssemblyValidationService", () => {
@@ -92,7 +99,6 @@ describe("AssemblyValidationService", () => {
 
     event = await EventCompetitionBuilder.Create(LevelType.PROV)
       .WithYear(2020)
-      .WithUsedRanking({ amount: 4, unit: "months" })
       .WithName("Test Event")
       .WithSubEvent(subEventBuilder.WithDraw(drawBuilder.WithEnouncter(encounterBuilder)))
       .Build();
@@ -104,6 +110,84 @@ describe("AssemblyValidationService", () => {
 
   it("should be defined", () => {
     expect(service).toBeDefined();
+  });
+
+  it("refuses an unknown team as not found (BAD-477)", async () => {
+    await expect(
+      service.fetchData({
+        teamId: "00000000-0000-4000-8000-000000000000",
+        encounterId: encounter.id,
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("refuses an unknown ranking system as not found (BAD-477)", async () => {
+    const club = await Club.create({ name: "Club" });
+    const team = await Team.create({
+      name: "Club 1G",
+      season: 2020,
+      clubId: club.id,
+      type: SubEventTypeEnum.MX,
+      teamNumber: 1,
+    });
+
+    await expect(
+      service.fetchData({
+        teamId: team.id,
+        encounterId: encounter.id,
+        systemId: "00000000-0000-4000-8000-000000000000",
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("refuses a team without an entry as not found when no encounter is given (BAD-477)", async () => {
+    const club = await Club.create({ name: "Club" });
+    const team = await Team.create({
+      name: "Club 1G",
+      season: 2020,
+      clubId: club.id,
+      type: SubEventTypeEnum.MX,
+      teamNumber: 1,
+    });
+
+    await expect(service.fetchData({ teamId: team.id })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe("faults in our own data stay internal errors (BAD-477)", () => {
+    it("a stored team without a type", async () => {
+      const club = await Club.create({ name: "Club" });
+      const team = await Team.create({
+        name: "Club 1G",
+        season: 2020,
+        clubId: club.id,
+        teamNumber: 1,
+      });
+
+      const result = service.fetchData({ teamId: team.id, encounterId: encounter.id });
+
+      await expect(result).rejects.toThrow("is missing its season, club or type");
+      await expect(result).rejects.not.toBeInstanceOf(NotFoundException);
+    });
+
+    it("an encounter whose draw has no sub-event", async () => {
+      const club = await Club.create({ name: "Club" });
+      const team = await Team.create({
+        name: "Club 1G",
+        season: 2020,
+        clubId: club.id,
+        type: SubEventTypeEnum.MX,
+        teamNumber: 1,
+      });
+      const orphanDraw = await DrawCompetition.create({ name: "Orphan draw" });
+      const orphanEncounter = await EncounterCompetition.create({ drawId: orphanDraw.id });
+
+      const result = service.fetchData({ teamId: team.id, encounterId: orphanEncounter.id });
+
+      await expect(result).rejects.toThrow(
+        `SubEvent not found for encounter ${orphanEncounter.id}`
+      );
+      await expect(result).rejects.not.toBeInstanceOf(NotFoundException);
+    });
   });
 
   describe("Doubles Male team checks", () => {
@@ -126,7 +210,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(1, 1, 1)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         )
         .Build();
 
@@ -139,7 +223,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -151,7 +235,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -163,7 +247,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -175,7 +259,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -187,7 +271,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamB = TeamBuilder.Create(SubEventTypeEnum.M)
@@ -242,6 +326,358 @@ describe("AssemblyValidationService", () => {
 
       expect(validation).toBeDefined();
       expect(validation.valid).toBeTruthy();
+    });
+
+    describe("Rule [PlayerClubRule] (BAD-460)", () => {
+      beforeEach(async () => {
+        await service.clearRules();
+        await service.registerRule(PlayerClubRule, {
+          activated: true,
+        });
+      });
+
+      it("warns for players who are no member of the club on the day of the encounter", async () => {
+        await encounter.update({ date: new Date("2020-11-14T17:00:00.000+01:00") });
+        const otherClub = await ClubBuilder.Create().WithName("club 2").Build();
+        const since2020 = new Date("2020-07-01T00:00:00.000+02:00");
+        await ClubPlayerMembership.create({
+          playerId: player666.id,
+          clubId: team.clubId,
+          start: since2020,
+          confirmed: true,
+        } as ClubPlayerMembership);
+        await ClubPlayerMembership.create({
+          playerId: player555.id,
+          clubId: otherClub.id,
+          start: since2020,
+          confirmed: true,
+        } as ClubPlayerMembership);
+
+        const validation = await service.validate({
+          systemId: system.id,
+          teamId: team?.id,
+          encounterId: encounter.id,
+          single1: player666.id,
+          single2: player777.id,
+          subtitudes: [player555.id],
+        });
+
+        expect(validation.valid).toBe(true);
+        expect(validation.warnings).toEqual(
+          expect.arrayContaining([
+            {
+              message: "all.competition.team-assembly.warnings.player-club-none",
+              params: { player: { id: player777.id, fullName: player777.fullName } },
+            },
+            expect.objectContaining({
+              message: "all.competition.team-assembly.warnings.player-club",
+              params: expect.objectContaining({
+                player: { id: player555.id, fullName: player555.fullName },
+                activeClub: { id: otherClub.id, name: "club 2" },
+              }),
+            }),
+          ])
+        );
+        expect(validation.warnings).toHaveLength(2);
+      });
+    });
+
+    describe("Rule [SamePairsRule] (BAD-461)", () => {
+      beforeEach(async () => {
+        await service.clearRules();
+        await service.registerRule(SamePairsRule, {
+          activated: true,
+        });
+      });
+
+      const repeatedPair = () => ({
+        double1: [player555.id, player999.id],
+        double2: [player999.id, player555.id],
+      });
+
+      const opponentTeam = async () => {
+        const opponentB = TeamBuilder.Create(SubEventTypeEnum.M)
+          .WithTeamNumber(1)
+          .WithSeason(event.season)
+          .WithName("opponent 1");
+        await ClubBuilder.Create().WithName("opponent club").WithTeam(opponentB).Build();
+        return opponentB.Build();
+      };
+
+      const validateRepeatedPair = (
+        options: { readOtherLineUps?: boolean; readOpponentLineUp?: boolean } = {
+          readOtherLineUps: true,
+          readOpponentLineUp: true,
+        }
+      ) =>
+        service.validate(
+          {
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            double1: [player666.id, player777.id],
+            double2: [player777.id, player666.id],
+          },
+          undefined,
+          options
+        );
+
+      it.each([
+        ["home", true],
+        ["away", false],
+      ])(
+        "warns when both teams field the same pair in the same two doubles (as %s team)",
+        async (_side, home) => {
+          const opponent = await opponentTeam();
+          await encounter.update(
+            home
+              ? { homeTeamId: team.id, awayTeamId: opponent.id }
+              : { homeTeamId: opponent.id, awayTeamId: team.id }
+          );
+          await Assembly.create({
+            encounterId: encounter.id,
+            teamId: opponent.id,
+            assembly: repeatedPair(),
+          } as Assembly);
+
+          const validation = await validateRepeatedPair();
+
+          expect(validation.valid).toBe(true);
+          expect(validation.warnings).toEqual([
+            {
+              message: "all.competition.team-assembly.warnings.same-pairs",
+              params: { game1: "double1", game2: "double2" },
+            },
+          ]);
+        }
+      );
+
+      it("does not read the opponent's line-up unless asked to (BAD-454)", async () => {
+        const opponent = await opponentTeam();
+        await encounter.update({ homeTeamId: team.id, awayTeamId: opponent.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: opponent.id,
+          assembly: repeatedPair(),
+        } as Assembly);
+
+        const validation = await validateRepeatedPair({ readOpponentLineUp: false });
+
+        expect(validation.warnings).toEqual([]);
+      });
+
+      // The own side may read the club's other line-ups, but the opponent's stays hidden until
+      // the caller may see it (BAD-485): the warning would tell which pairs it holds (BAD-470).
+      it("does not read the opponent's line-up while the caller may not see it (BAD-470)", async () => {
+        const opponent = await opponentTeam();
+        await encounter.update({ homeTeamId: team.id, awayTeamId: opponent.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: opponent.id,
+          assembly: repeatedPair(),
+        } as Assembly);
+
+        const validation = await validateRepeatedPair({
+          readOtherLineUps: true,
+          readOpponentLineUp: false,
+        });
+
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("does not compare with the team's own saved line-up", async () => {
+        const opponent = await opponentTeam();
+        await encounter.update({ homeTeamId: team.id, awayTeamId: opponent.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: team.id,
+          assembly: repeatedPair(),
+        } as Assembly);
+
+        const validation = await validateRepeatedPair();
+
+        expect(validation.warnings).toEqual([]);
+      });
+    });
+
+    describe("Rule [PlayerOtherLineUpRule] (BAD-454)", () => {
+      beforeEach(async () => {
+        await service.clearRules();
+        await service.registerRule(PlayerOtherLineUpRule, {
+          activated: true,
+        });
+        // This encounter of team 1 starts on Saturday 12 December 2020 at 14:00.
+        await encounter.update({
+          date: new Date("2020-12-12T14:00:00.000+01:00"),
+          homeTeamId: team.id,
+        });
+      });
+
+      /** A saved line-up of `lineUpTeam` for an encounter at `date`. */
+      const otherLineUp = async (lineUpTeam: Team, date: string, playerIds: string[]) => {
+        const other = await EncounterCompetition.create({
+          date: new Date(date),
+          homeTeamId: lineUpTeam.id,
+        } as EncounterCompetition);
+        await Assembly.create({
+          encounterId: other.id,
+          teamId: lineUpTeam.id,
+          assembly: { single1: playerIds[0], subtitudes: playerIds.slice(1) },
+        } as Assembly);
+        return other;
+      };
+
+      const secondTeam = async (clubId?: string) => {
+        const second = await Team.create({
+          name: "team 2",
+          type: SubEventTypeEnum.MX,
+          teamNumber: 2,
+          season: event.season,
+          clubId,
+        } as Team);
+        return second;
+      };
+
+      const validateLineUp = (readOtherLineUps = true) =>
+        service.validate(
+          {
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player666.id,
+            single2: player777.id,
+          },
+          undefined,
+          { readOtherLineUps }
+        );
+
+      it("reports a player on the line-up of another team of the club 2h later", async () => {
+        const team2 = await secondTeam(team.clubId);
+        const other = await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.valid).toBe(false);
+        expect(validation.errors).toEqual([
+          {
+            message: "all.competition.team-assembly.errors.player-other-line-up",
+            params: expect.objectContaining({
+              player: { id: player666.id, fullName: player666.fullName },
+              team: { id: team2.id, name: team2.name },
+              encounter: expect.objectContaining({ id: other.id, time: "16:00" }),
+            }),
+          },
+        ]);
+      });
+
+      it("reads no other line-ups unless asked to", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp(false);
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("reports a player on the club's other team in this same encounter", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await encounter.update({ awayTeamId: team2.id });
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: team2.id,
+          assembly: { single1: player666.id },
+        } as Assembly);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([
+          expect.objectContaining({
+            message: "all.competition.team-assembly.errors.player-other-line-up",
+            params: expect.objectContaining({
+              player: expect.objectContaining({ id: player666.id }),
+              team: { id: team2.id, name: team2.name },
+              encounter: expect.objectContaining({ id: encounter.id, time: "14:00" }),
+            }),
+          }),
+        ]);
+      });
+
+      it("uses only the newest saved line-up of a team for an encounter", async () => {
+        const team2 = await secondTeam(team.clubId);
+        const other = await otherLineUp(team2, "2020-12-12T16:00:00.000+01:00", [player666.id]);
+        const newer = await Assembly.create({
+          encounterId: other.id,
+          teamId: team2.id,
+          assembly: { single1: player999.id },
+        } as Assembly);
+        // Sequelize sets updatedAt itself on every update, so the dates are written directly.
+        const setUpdatedAt = (where: object, updatedAt: string) =>
+          Assembly.sequelize!.getQueryInterface().bulkUpdate(
+            Assembly.getTableName(),
+            { updatedAt: updatedAt },
+            where
+          );
+        await setUpdatedAt(
+          { id: { [Op.ne]: newer.id }, teamId: team2.id },
+          "2020-12-01 00:00:00.000 +00:00"
+        );
+        await setUpdatedAt({ id: newer.id }, "2020-12-10 00:00:00.000 +00:00");
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("warns for a substitute on a line-up 3h later", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-12T17:00:00.000+01:00", [player999.id, player777.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.valid).toBe(true);
+        expect(validation.warnings).toEqual([
+          expect.objectContaining({
+            message: "all.competition.team-assembly.warnings.player-other-line-up",
+            params: expect.objectContaining({
+              player: expect.objectContaining({ id: player777.id }),
+            }),
+          }),
+        ]);
+      });
+
+      it("ignores a line-up on another day", async () => {
+        const team2 = await secondTeam(team.clubId);
+        await otherLineUp(team2, "2020-12-13T10:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
+
+      it("ignores line-ups of other clubs", async () => {
+        const otherClub = await ClubBuilder.Create().WithName("club 2").Build();
+        const team2 = await secondTeam(otherClub.id);
+        await otherLineUp(team2, "2020-12-12T14:00:00.000+01:00", [player666.id]);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+      });
+
+      it("does not compare with the team's own saved line-up for this encounter", async () => {
+        await Assembly.create({
+          encounterId: encounter.id,
+          teamId: team.id,
+          assembly: { single1: player666.id },
+        } as Assembly);
+
+        const validation = await validateLineUp();
+
+        expect(validation.errors).toEqual([]);
+        expect(validation.warnings).toEqual([]);
+      });
     });
 
     describe("Rule [PlayerOrderRule]", () => {
@@ -464,39 +900,6 @@ describe("AssemblyValidationService", () => {
       });
     });
 
-    describe("Rule [TeamSubsIndexRule]", () => {
-      beforeEach(async () => {
-        await service.clearRules();
-        await service.registerRule(TeamSubsIndexRule, {
-          activated: true,
-        });
-      });
-
-      describe("warning", () => {
-        it.skip("should give warning if the sub is better than one of the players", async () => {
-          const validation = await service.validate({
-            systemId: system.id,
-            teamId: team?.id,
-            encounterId: encounter.id,
-            single1: player666.id,
-            single2: player777.id,
-            single3: player888.id,
-            single4: player999.id,
-            subtitudes: [player888.id],
-          });
-
-          expect(validation).toBeDefined();
-
-          const warning = validation.warnings?.find(
-            (e) => e.message === "all.competition.team-assembly.warnings.subtitute-team-index"
-          ) as AssemblyValidationError<TeamSubsIndexRuleParams>;
-
-          expect(warning).toBeDefined();
-          expect(warning?.params?.["subtitute"]).toBe(player888.id);
-        });
-      });
-    });
-
     describe("Rule [PlayerCompStatusRule]", () => {
       beforeEach(async () => {
         await service.clearRules();
@@ -547,6 +950,49 @@ describe("AssemblyValidationService", () => {
 
           expect(error).toBeDefined();
           expect(error?.params?.["player"]?.["id"]).toBe(player555.id);
+        });
+
+        it("marks the errors blocking when the rule is set to blocking (BAD-452)", async () => {
+          await service.clearRules();
+          await Rule.destroy({ where: { group: service.group, name: PlayerCompStatusRule.name } });
+          await service.registerRule(PlayerCompStatusRule, {
+            activated: true,
+            meta: { blocking: true },
+          });
+
+          const validation = await service.validate({
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player555.id,
+            single2: player777.id,
+            single3: player888.id,
+            single4: player999.id,
+          });
+
+          expect(validation.blocked).toBe(true);
+          expect(validation.errors).toEqual([
+            expect.objectContaining({
+              message: "all.competition.team-assembly.errors.comp-status-html",
+              blocking: true,
+            }),
+          ]);
+        });
+
+        it("does not block by default (BAD-452)", async () => {
+          const validation = await service.validate({
+            systemId: system.id,
+            teamId: team?.id,
+            encounterId: encounter.id,
+            single1: player555.id,
+            single2: player777.id,
+            single3: player888.id,
+            single4: player999.id,
+          });
+
+          expect(validation.valid).toBe(false);
+          expect(validation.blocked).toBe(false);
+          expect(validation.errors?.some((e) => e.blocking)).toBe(false);
         });
 
         it("should be invalid if the players doesn't have competition status on true ", async () => {
@@ -772,7 +1218,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -784,7 +1230,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -796,7 +1242,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -808,7 +1254,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -820,7 +1266,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const team1B = TeamBuilder.Create(SubEventTypeEnum.MX)
@@ -1222,7 +1668,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r666B = PlayerBuilder.Create()
@@ -1233,7 +1679,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r777B = PlayerBuilder.Create()
@@ -1244,7 +1690,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r888B = PlayerBuilder.Create()
@@ -1255,7 +1701,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT1r999B = PlayerBuilder.Create()
@@ -1266,7 +1712,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r666B = PlayerBuilder.Create()
@@ -1277,7 +1723,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r777B = PlayerBuilder.Create()
@@ -1288,7 +1734,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r888B = PlayerBuilder.Create()
@@ -1299,7 +1745,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const playerT2r999B = PlayerBuilder.Create()
@@ -1310,7 +1756,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamAB = TeamBuilder.Create(SubEventTypeEnum.M)
@@ -1562,7 +2008,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(1, 1, 1)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         )
         .Build();
 
@@ -1575,7 +2021,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(5, 5, 5)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player666B = PlayerBuilder.Create()
@@ -1587,7 +2033,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(6, 6, 6)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player777B = PlayerBuilder.Create()
@@ -1599,7 +2045,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(7, 7, 7)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player888B = PlayerBuilder.Create()
@@ -1611,7 +2057,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(8, 8, 8)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const player999B = PlayerBuilder.Create()
@@ -1623,7 +2069,7 @@ describe("AssemblyValidationService", () => {
             .WithSystemId(system.id)
             .WithRanking(9, 9, 9)
             .WithUpdatePossible(true)
-            .WithDate(new Date("2020-05-09"))
+            .WithDate(new Date("2020-05-04"))
         );
 
       const teamB = TeamBuilder.Create(SubEventTypeEnum.F)
@@ -2150,6 +2596,142 @@ describe("AssemblyValidationService", () => {
           expect(error?.params?.["player"]?.["id"]).toBe(player555.id);
         });
       });
+    });
+  });
+
+  /**
+   * National encounters are not entered in Badman: they are played on paper
+   * and entered in toernooi.nl, under C300 instead of C320 (Badminton
+   * Vlaanderen, S4-V12, BAD-457). Badman keeps the line-up screen for
+   * national teams but applies no C320 check to them. Whether an encounter is
+   * national follows the event's level: the sync gives the team type NATIONAL
+   * to every team whose name has no H, D or G, also outside the national
+   * competition. Synced divisions have no maximum level.
+   */
+  describe("National team (BAD-457)", () => {
+    const setup = async (level: LevelType, teamType: SubEventTypeEnum) => {
+      const drawB = DrawCompetitionBuilder.Create().WithName(`${level} draw`);
+      const encounterB = EncounterCompetitionBuilder.Create();
+      // No maximum level, as for a synced division.
+      const subEventB = SubEventCompetitionBuilder.Create(teamType, `${level} division`);
+
+      await EventCompetitionBuilder.Create(level)
+        .WithYear(2020)
+        .WithName(`${level} event`)
+        .WithSubEvent(subEventB.WithDraw(drawB.WithEnouncter(encounterB)))
+        .Build();
+
+      const ranked = (name: string, gender: "M" | "F", rank: number) =>
+        PlayerBuilder.Create()
+          .WithName(name, level)
+          .WithCompetitionStatus(true)
+          .WithGender(gender)
+          .WithRanking(
+            RankingPlaceBuilder.Create()
+              .WithSystemId(system.id)
+              .WithRanking(rank, rank, rank)
+              .WithUpdatePossible(true)
+              .WithDate(new Date("2020-05-04"))
+          );
+
+      const strongB = ranked("strong", "M", 2);
+      const weakB = ranked("weak", "M", 4);
+      const other1B = ranked("other 1", "F", 2);
+      const other2B = ranked("other 2", "F", 3);
+
+      const subEventDb = await subEventB.Build();
+      const drawDb = await drawB.Build();
+      const teamB = TeamBuilder.Create(teamType)
+        .WithTeamNumber(1)
+        .WithSeason(event.season)
+        .WithName(`${level} team`);
+
+      await ClubBuilder.Create()
+        .WithName(`${level} club`)
+        .WithTeam(
+          teamB
+            .WithPlayer(strongB, TeamMembershipType.REGULAR)
+            .WithPlayer(weakB, TeamMembershipType.REGULAR)
+            .WithPlayer(other1B, TeamMembershipType.REGULAR)
+            .WithPlayer(other2B, TeamMembershipType.REGULAR)
+            .WithEntry(
+              EventCompetitionEntryBuilder.Create("competition")
+                .WithDrawId(drawDb.id)
+                .WithSubEventId(subEventDb.id)
+                .WithBasePlayer(strongB, 2, 2, 2)
+                .WithBasePlayer(weakB, 4, 4, 4)
+                .WithBasePlayer(other1B, 2, 2, 2)
+                .WithBasePlayer(other2B, 3, 3, 3)
+            )
+        )
+        .Build();
+
+      const [strong, weak, other1, other2] = await Promise.all([
+        strongB.Build(),
+        weakB.Build(),
+        other1B.Build(),
+        other2B.Build(),
+      ]);
+      const team = await teamB.Build();
+      const encounterDb = await encounterB.Build();
+
+      // Under C320 this line-up is wrong in several ways: the weaker player
+      // plays the first single, one player plays three doubles, and a man and
+      // a woman are compared in the order.
+      return service.validate({
+        systemId: system.id,
+        teamId: team.id,
+        encounterId: encounterDb.id,
+        single1: weak.id,
+        single2: strong.id,
+        single3: other2.id,
+        single4: other1.id,
+        double1: [weak.id, strong.id],
+        double2: [weak.id, other1.id],
+        double3: [weak.id, other2.id],
+      });
+    };
+
+    it("applies no C320 check in a national event and does not fail without a maximum level", async () => {
+      const validation = await setup(LevelType.NATIONAL, SubEventTypeEnum.NATIONAL);
+
+      expect(validation.valid).toBe(true);
+      expect(validation.errors).toEqual([]);
+      expect(validation.warnings).toEqual([]);
+      // The screen keeps its data.
+      expect(validation.titularsIndex).toEqual(expect.any(Number));
+    });
+
+    it("never blocks a national line-up, also when a rule is set to blocking (BAD-452)", async () => {
+      await service.clearRules();
+      await Rule.destroy({ where: { group: service.group, name: PlayerOrderRule.name } });
+      await service.registerRule(PlayerOrderRule, { activated: true, meta: { blocking: true } });
+
+      const national = await setup(LevelType.NATIONAL, SubEventTypeEnum.NATIONAL);
+      expect(national.blocked).toBe(false);
+      expect(national.errors).toEqual([]);
+
+      const provincial = await setup(LevelType.PROV, SubEventTypeEnum.M);
+      expect(provincial.blocked).toBe(true);
+    });
+
+    it("still checks a team the sync typed NATIONAL in an event that is not national", async () => {
+      const validation = await setup(LevelType.PROV, SubEventTypeEnum.NATIONAL);
+
+      expect(validation.valid).toBe(false);
+      expect(validation.errors?.map((e) => e.message)).toEqual(
+        expect.arrayContaining([
+          "all.competition.team-assembly.errors.player-order-single",
+          "all.competition.team-assembly.errors.player-max-double-games",
+        ])
+      );
+    });
+
+    it("still runs the other checks in a division without a maximum level", async () => {
+      const validation = await setup(LevelType.PROV, SubEventTypeEnum.M);
+
+      expect(validation.valid).toBe(false);
+      expect(validation.errors?.length).toBeGreaterThan(0);
     });
   });
 });

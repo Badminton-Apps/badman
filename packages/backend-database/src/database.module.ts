@@ -9,6 +9,22 @@ import { Club, EventCompetition, EventTournament, Player, Team } from "./models"
 import { SequelizeConfigProvider } from "./provider";
 import { loadTest } from "./_testing/load-test";
 
+/**
+ * Generated slugs. A new slug also skips the slugs of soft-deleted records (paranoid: false,
+ * BAD-475): an old link to a deleted record then never opens another record, and restoring a
+ * record never runs into its slug being taken.
+ */
+export function slugifyModels() {
+  slugifyModel(Player as unknown as Model, {
+    source: ["firstName", "lastName", "memberId"],
+    paranoid: false,
+  });
+  slugifyModel(EventCompetition as unknown as Model, { source: ["name"], paranoid: false });
+  slugifyModel(EventTournament as unknown as Model, { source: ["name"], paranoid: false });
+  slugifyModel(Club as unknown as Model, { source: ["name"], paranoid: false });
+  slugifyModel(Team as unknown as Model, { source: ["name", "season"], paranoid: false });
+}
+
 @Module({
   imports: [
     SequelizeModule.forRootAsync({
@@ -33,21 +49,7 @@ export class DatabaseModule implements OnModuleInit, OnApplicationBootstrap {
     this.sequelize.options.logging = false;
 
     this.logger.debug("initialize addons");
-    slugifyModel(Player as unknown as Model, {
-      source: ["firstName", "lastName", "memberId"],
-    });
-    slugifyModel(EventCompetition as unknown as Model, {
-      source: ["name"],
-    });
-    slugifyModel(EventTournament as unknown as Model, {
-      source: ["name"],
-    });
-    slugifyModel(Club as unknown as Model, {
-      source: ["name"],
-    });
-    slugifyModel(Team as unknown as Model, {
-      source: ["name", "season"],
-    });
+    slugifyModels();
   }
 
   async onApplicationBootstrap() {

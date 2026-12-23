@@ -1,20 +1,11 @@
-import {
-  ApolloServerPluginLandingPageLocalDefault,
-  ApolloServerPluginLandingPageProductionDefault,
-} from "@apollo/server/plugin/landingPage/default";
 import { AuthorizationModule } from "@badman/backend-authorization";
+import { ConfigType } from "@badman/utils";
 import { ApolloDriver } from "@nestjs/apollo";
 import { Module } from "@nestjs/common";
-import { GqlModuleOptions, GraphQLModule } from "@nestjs/graphql";
-
-import { ApolloServerPluginSchemaReporting } from "@apollo/server/plugin/schemaReporting";
-import { ApolloServerPluginUsageReporting } from "@apollo/server/plugin/usageReporting";
-
-import { ConfigType } from "@badman/utils";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { join } from "node:path";
-import { PlayerLoaderService } from "./loaders";
-import { ResilientDateTimeScalar } from "./scalars";
+import { GraphQLModule } from "@nestjs/graphql";
+import { graphqlModuleOptions } from "./graphql-module-options";
+import { LoadersModule } from "./loaders";
 import {
   AvailabilityModule,
   ClubResolverModule,
@@ -27,6 +18,7 @@ import {
   PlayerResolverModule,
   RankingResolverModule,
   SecurityResolverModule,
+  SoftDeleteResolverModule,
   TeamResolverModule,
 } from "./resolvers";
 import { CronJobResolverModule } from "./resolvers/cronJobs/cronJob.module";
@@ -40,42 +32,7 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
       driver: ApolloDriver,
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: async (config: ConfigService<ConfigType>) => {
-        const plugins = [];
-        const env = config.get<string>("NODE_ENV");
-
-        if (env !== "production") {
-          plugins.push(ApolloServerPluginLandingPageLocalDefault({ footer: false }));
-        } else if (env === "production") {
-          plugins.push(
-            ApolloServerPluginLandingPageProductionDefault({
-              graphRef: config.get<string>("APOLLO_GRAPH_REF"),
-              footer: true,
-            })
-          );
-          plugins.push(ApolloServerPluginSchemaReporting());
-          plugins.push(
-            ApolloServerPluginUsageReporting({
-              sendVariableValues: { all: true },
-            })
-          );
-        }
-
-        return {
-          cors: {
-            origin: "*",
-          },
-          playground: false,
-          introspection: true,
-          debug: true,
-          autoSchemaFile: join(process.cwd(), "schema.gql"),
-          buildSchemaOptions: {
-            scalarsMap: [{ type: Date, scalar: ResilientDateTimeScalar }],
-          },
-          context: ({ req }: { req: unknown }) => ({ req }),
-          plugins,
-        } as Omit<GqlModuleOptions, "driver">;
-      },
+      useFactory: async (config: ConfigService<ConfigType>) => graphqlModuleOptions(config),
     }),
     AuthorizationModule,
     TeamResolverModule,
@@ -84,6 +41,7 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
     CommentResolverModule,
     RankingResolverModule,
     LocationResolverModule,
+    SoftDeleteResolverModule,
     AvailabilityModule,
     EventResolverModule,
     SecurityResolverModule,
@@ -94,8 +52,8 @@ import { QueueResolverModule } from "./resolvers/queue/queue.module";
     CronJobResolverModule,
     QueueResolverModule,
     SettingResolverModule,
+    LoadersModule,
   ],
-  providers: [PlayerLoaderService],
-  exports: [PlayerLoaderService],
+  exports: [LoadersModule],
 })
 export class GrapqhlModule {}

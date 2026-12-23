@@ -1,4 +1,4 @@
-import { UseForTeamName } from "@badman/utils";
+import { LoggingAction, UseForTeamName } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToManyAddAssociationMixin,
@@ -43,9 +43,9 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 import { PlayerWithClubMembershipType } from "../_interception";
+import { AuditEntry, AuditService } from "../audit/audit.service";
 import { Slugify } from "../types";
 import { Relation } from "../wrapper";
 import { ClubPlayerMembership } from "./club-player-membership.model";
@@ -57,6 +57,8 @@ import { Team } from "./team.model";
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted clubs.
+  paranoid: true,
   schema: "public",
 })
 @ObjectType({ description: "A Club" })
@@ -74,7 +76,14 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
   @Field(() => Date, { nullable: true })
   declare createdAt?: Date;
 
-  @Unique("club_number_unique")
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
+  // Unique among clubs that are not deleted (BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js.
+  @Index({ name: "clubs_name_club_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @AllowNull(false)
   @Field(() => String)
@@ -102,13 +111,13 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
   @Column(DataType.STRING)
   declare abbreviation?: string;
 
-  @Unique("club_number_unique")
+  @Index({ name: "clubs_name_club_id_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => Int, { nullable: true })
   @Column(DataType.NUMBER)
   declare clubId?: number;
 
   @Field(() => [Team], { nullable: true })
-  @HasMany(() => Team, "clubId")
+  @HasMany(() => Team, { foreignKey: "clubId", onDelete: "RESTRICT" })
   declare teams?: Relation<Team[]>;
 
   @Field(() => [Role], { nullable: true })
@@ -133,6 +142,7 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
   @HasMany(() => Location, "clubId")
   declare locations?: Relation<Location[]>;
 
+  @Index({ name: "clubs_slug_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   declare slug?: string;
@@ -206,6 +216,19 @@ export class Club extends Model<InferAttributes<Club>, InferCreationAttributes<C
 
       await dbRole.setClub(instance, { transaction: options.transaction });
       await dbRole.setClaims(claims, { transaction: options.transaction });
+
+      const entry: AuditEntry = {
+        action: LoggingAction.RoleChanged,
+        entity: "Role",
+        id: dbRole.id,
+        before: null,
+        after: { name: "Admin", linkId: instance.id, claimIds: claims.map((claim) => claim.id) },
+      };
+      if (options.transaction) {
+        await AuditService.record(entry, options.transaction);
+      } else {
+        await Role.sequelize?.transaction((transaction) => AuditService.record(entry, transaction));
+      }
     }
   }
 

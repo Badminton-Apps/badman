@@ -1,18 +1,26 @@
-import { INestApplication } from "@nestjs/common";
+import { authorizationOutcome } from "@badman/backend-authorization";
+import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { HealthModule } from "../health.module";
+import { HealthController } from "./health.controller";
 
 describe("HealthController", () => {
-  let app: INestApplication;
+  let app: NestFastifyApplication;
 
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [HealthModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    // Same HTTP adapter as the API (apps/api/src/main.ts).
+    app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
   });
   it("should be defined", () => {
     expect(app).toBeDefined();
@@ -42,5 +50,13 @@ describe("HealthController", () => {
         if (err) return done(err);
         return done();
       });
+  });
+});
+
+describe("HealthController — declared authorization (BAD-468)", () => {
+  it.each(["check", "ping"] as const)("%s is public", async (method) => {
+    await expect(authorizationOutcome(HealthController, method, { http: true })).resolves.toBe(
+      "allowed"
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { EnrollmentValidationError } from "@badman/backend-enrollment";
 import { Field, ID, Int, ObjectType } from "@nestjs/graphql";
 
 @ObjectType()
@@ -25,6 +26,12 @@ export class SubmitEnrollmentTeamResult {
 
   @Field(() => Boolean)
   alreadyExisted!: boolean;
+
+  @Field(() => [EnrollmentValidationError], {
+    description:
+      "Enrollment rules that failed without blocking the submit (BAD-398, docs/enrollment-rules.md).",
+  })
+  warnings!: EnrollmentValidationError[];
 }
 
 @ObjectType()

@@ -1,8 +1,6 @@
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
-import { ClubMembershipType } from "@badman/utils";
+import { ClubMembershipType, membershipWindow } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
-import moment from "moment";
-import "multer";
 import { Op } from "sequelize";
 import * as XLSX from "xlsx";
 
@@ -36,23 +34,17 @@ export class LoansService {
       },
     });
 
-    // We take a month before the start of the season and a month after the end of the season
-    const startDate = moment().set("year", season).startOf("year").set("month", 6).set("date", 1);
-
-    const endDate = moment()
-      .set("year", season + 1)
-      .startOf("year")
-      .set("month", 5)
-      .endOf("month");
+    // Loans run for the season membership window: 1 July – 30 June (C950)
+    const { start: startDate, end: endDate } = membershipWindow(season);
 
     const memberships = await ClubPlayerMembership.findAll({
       where: {
         playerId: players.map((p) => p.id),
         membershipType: ClubMembershipType.LOAN,
-        [Op.and]: [
-          { start: { [Op.gte]: startDate.toDate() } },
-          { end: { [Op.lte]: endDate.toDate() } },
-        ],
+        // The loans of the season start in its window. Their end does not
+        // matter: loans clubs enter through the frontend end on 30 June
+        // 23:59:59.999 UTC, after the window, or have no end (BAD-400).
+        start: { [Op.between]: [startDate, endDate] },
       },
     });
 
@@ -69,20 +61,49 @@ export class LoansService {
         continue;
       }
 
-      let membership = memberships.find((m) => m.playerId === player.id);
-      if (!membership || membership.clubId !== newClubId) {
+      // One loan per player per season (C950 art. 2; Badminton Vlaanderen in
+      // BAD-400). The list is what counts: keep or move one loan to the club on
+      // the list, confirm it, and remove the other loans of the season.
+      const playerLoans = memberships.filter((m) => m.playerId === player.id);
+      const kept = playerLoans.find((m) => m.clubId === newClubId) ?? playerLoans[0];
+
+      // Remove the other loans first: (playerId, clubId, start) is unique.
+      for (const other of playerLoans) {
+        if (other !== kept) {
+          this.logger.warn(
+            `Removing the ${season} loan of player ${player.fullName} to another club`
+          );
+          await other.destroy();
+          memberships.splice(memberships.indexOf(other), 1);
+        }
+      }
+
+      if (!kept) {
         this.logger.debug(`Processing new club membership for player ${player.fullName}`);
-        membership = new ClubPlayerMembership();
+        const membership = new ClubPlayerMembership();
         membership.playerId = player.id;
-        membership.start = startDate.toDate();
-        membership.end = endDate.toDate();
+        membership.start = new Date(startDate);
+        membership.end = new Date(endDate);
         membership.membershipType = ClubMembershipType.LOAN;
         membership.clubId = newClubId;
         membership.confirmed = true;
         await membership.save();
-      } else {
-        this.logger.debug(`Processing existing club membership for player ${player.fullName}`);
+        memberships.push(membership);
+        continue;
       }
+
+      if (kept.clubId !== newClubId) {
+        this.logger.warn(
+          `Moving the ${season} loan of player ${player.fullName} to club ${d.ontLenendeClubNummer}`
+        );
+      }
+      // The loan runs for the season window, Brussels time; the frontend stores
+      // it in UTC.
+      kept.clubId = newClubId;
+      kept.start = new Date(startDate);
+      kept.end = new Date(endDate);
+      kept.confirmed = true;
+      await kept.save();
     }
   }
 

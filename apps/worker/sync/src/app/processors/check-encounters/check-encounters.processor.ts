@@ -9,10 +9,10 @@ import {
 } from "@badman/backend-database";
 import { NotificationService } from "@badman/backend-notifications";
 import { startBrowserHealthMonitoring } from "@badman/backend-pupeteer";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, ProcessJob } from "@badman/backend-queue";
 import { SearchService } from "@badman/backend-search";
 import { ConfigType, EncounterComment } from "@badman/utils";
-import { Process, Processor } from "@nestjs/bull";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Job } from "bull";
@@ -22,16 +22,20 @@ import { Op } from "sequelize";
 import { determineEncounterAction } from "./guards";
 import { EncounterDetailPageService } from "./encounter-detail-page.service";
 
+// The home and away teams and their clubs read deleted rows too (paranoid: false), so an encounter
+// against a deleted team is still checked (BAD-475).
 const includes = [
   {
     model: Team,
     as: "home",
     attributes: ["id", "name"],
     required: true,
+    paranoid: false,
     include: [
       {
         model: Club,
         attributes: ["id", "name", "slug"],
+        paranoid: false,
       },
     ],
   },
@@ -40,10 +44,12 @@ const includes = [
     as: "away",
     attributes: ["id", "name"],
     required: true,
+    paranoid: false,
     include: [
       {
         model: Club,
         attributes: ["id", "name", "slug"],
+        paranoid: false,
       },
     ],
   },
@@ -83,7 +89,7 @@ export class CheckEncounterProcessor {
     startBrowserHealthMonitoring();
   }
 
-  @Process({ name: Sync.CheckEncounters, concurrency: 1 })
+  @ProcessJob({ name: Sync.CheckEncounters, concurrency: 1 })
   async syncEncounters(job: Job) {
     this.logger.log("Syncing encounters");
     const cronJob = await CronJob.findOne({
@@ -217,7 +223,7 @@ export class CheckEncounterProcessor {
     return true;
   }
 
-  @Process({ name: Sync.CheckEncounter, concurrency: 1 })
+  @ProcessJob({ name: Sync.CheckEncounter, concurrency: 1 })
   async syncEncounter(job: Job<{ encounterId: string }>) {
     const encounter = await EncounterCompetition.findByPk(job.data.encounterId, {
       include: includes,

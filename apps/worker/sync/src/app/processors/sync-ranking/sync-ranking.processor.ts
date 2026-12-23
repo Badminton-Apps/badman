@@ -1,6 +1,6 @@
-import { SyncQueue, Sync } from "@badman/backend-queue";
+import { SyncQueue, Sync, ProcessJob } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 import { Sequelize } from "sequelize-typescript";
@@ -24,7 +24,7 @@ export class SyncRankingProcessor {
     this._rankingSync = new RankingSyncer(visualService, rankingQ, _sequelize);
   }
 
-  @Process({
+  @ProcessJob({
     name: Sync.SyncRanking,
   })
   async syncRanking(

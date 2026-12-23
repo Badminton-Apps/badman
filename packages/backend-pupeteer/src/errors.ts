@@ -12,3 +12,10 @@ export class ToernooiUnreachableError extends Error {
     this.name = "ToernooiUnreachableError";
   }
 }
+
+/** The message of a caught error, or `undefined` when it has none. */
+export function errorMessage(error: unknown): string | undefined {
+  if (error instanceof Error) return error.message;
+  const message = (error as { message?: unknown } | null | undefined)?.message;
+  return typeof message === "string" ? message : undefined;
+}

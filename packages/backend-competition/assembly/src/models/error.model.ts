@@ -13,4 +13,11 @@ export class AssemblyValidationError<T> {
 
   @Field(() => String, { nullable: true })
   id?: string;
+
+  /**
+   * True when the rule that reported this error blocks saving the line-up for this club
+   * (BAD-452). Absent for errors that are only reported.
+   */
+  @Field(() => Boolean, { nullable: true })
+  blocking?: boolean;
 }

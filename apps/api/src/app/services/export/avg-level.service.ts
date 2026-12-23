@@ -82,7 +82,7 @@ export class AvgLevelService {
     const draws = await subEvent.getDrawCompetitions();
     const encounters = (await Promise.all(draws.map((d) => d.getEncounterCompetitions()))).flat();
     const games = (await Promise.all(encounters.map((e) => e.getGames()))).flat();
-    const players = (await Promise.all(games.map((g) => g.getPlayers()))).flat();
+    const players = (await Promise.all(games.map((g) => g.getPlayers({ paranoid: false })))).flat();
 
     const uniqueMale = new Set(players.filter((p) => p.gender === "M").map((p) => p.id));
     const uniqueFemale = new Set(players.filter((p) => p.gender === "F").map((p) => p.id));

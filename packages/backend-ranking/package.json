@@ -2,6 +2,7 @@
   "name": "@badman/backend-ranking",
   "version": "6.187.0",
   "dependencies": {
+    "@badman/backend-authorization": "workspace:*",
     "@badman/backend-database": "workspace:*",
     "@badman/backend-queue": "workspace:*",
     "@badman/belgium-flanders-places": "workspace:*",

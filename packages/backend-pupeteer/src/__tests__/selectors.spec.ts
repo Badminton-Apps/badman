@@ -3,6 +3,7 @@
  * Page and ElementHandle are mocked; no real browser.
  */
 
+import { Logger } from "@nestjs/common";
 import {
   waitForSelector,
   waitForSelectors,
@@ -114,7 +115,7 @@ describe("waitForSelectors", () => {
 
   it("throws when all selectors fail", async () => {
     const frame = makeMockPage({ waitForSelector: jest.fn().mockResolvedValue(null) });
-    const consoleSpy = jest.spyOn(console, "error").mockImplementation();
+    const consoleSpy = jest.spyOn(Logger.prototype, "error").mockImplementation();
 
     await expect(waitForSelectors([["#a"], ["#b"]], frame as never)).rejects.toThrow(
       "Could not find element for selectors:"

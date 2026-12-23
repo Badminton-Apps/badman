@@ -9,8 +9,8 @@ import {
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
-import { getSeason } from "@badman/utils";
-import { Injectable, Logger } from "@nestjs/common";
+import { enrollmentSeason } from "@badman/utils";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   EnrollmentOutput,
   EnrollmentValidationData,
@@ -27,6 +27,7 @@ import {
   TeamBaseIndexRule,
   TeamOrderRule,
   TeamSubeventIndexRule,
+  divisionLimitsExempt,
   TeamRiserFallerRule,
   TeamSubEventRule,
   TeamMaxBasePlayersRule,
@@ -35,7 +36,7 @@ import {
 import { PartialType, PickType } from "@nestjs/graphql";
 import { PlayerClubRule } from "./rules/player-club.rule";
 import { TeamBaseGenderRule } from "./rules/team-base-gender.rule";
-import { Md5 } from "ts-md5";
+import { validationMessageId } from "./validation-id";
 import { IndexCalculationService } from "../index-calculation/index-calculation.service";
 import {
   IndexCalculationContributingPlayer,
@@ -55,26 +56,26 @@ export class EnrollmentValidationService {
     systemId,
     teams,
     season,
-    loans,
-    transfers,
   }: EnrollmentInput): Promise<EnrollmentValidationData> {
     const system = systemId
       ? await RankingSystem.findByPk(systemId)
       : await RankingSystem.findOne({ where: { primary: true } });
     if (!system) {
-      throw new Error("No ranking system found");
+      // A system the caller named is their input; a missing primary system is our fault.
+      if (systemId) throw new NotFoundException(`Ranking system not found: ${systemId}`);
+      throw new Error("No primary ranking system");
     }
 
     const club = clubId ? await Club.findByPk(clubId) : null;
     if (!club) {
-      throw new Error(`Club with id ${clubId} not found`);
+      throw new NotFoundException(`Club with id ${clubId} not found`);
     }
 
-    season = season ?? getSeason();
+    season = season ?? enrollmentSeason();
     let previousSeasonTeams: Team[] = [];
 
     if (!teams) {
-      throw new Error("No teams found");
+      throw new BadRequestException("No teams found");
     }
 
     const continuityIds = teams.map((t) => t.link).filter((link) => !!link) as string[];
@@ -165,10 +166,10 @@ export class EnrollmentValidationService {
     // pass 2 from `IndexCalculationService.resolvedPlayers`.
     const skeletons = teams.map((t) => {
       if (!t.type) {
-        throw new Error("No type found");
+        throw new BadRequestException("No type found");
       }
       if (!t.id) {
-        throw new Error("No team id found");
+        throw new BadRequestException("No team id found");
       }
 
       const playersForTeam = this.getPlayers(
@@ -185,7 +186,7 @@ export class EnrollmentValidationService {
       for (const exception of t.exceptions ?? []) {
         const playerIndex = basePlayers.findIndex((p) => p.id === exception);
         if (playerIndex === -1) {
-          throw new Error(`Player with id ${exception} not found`);
+          throw new NotFoundException(`Player with id ${exception} not found`);
         }
         basePlayers[playerIndex].levelExceptionRequested = true;
       }
@@ -282,8 +283,6 @@ export class EnrollmentValidationService {
     return {
       club,
       season,
-      loans: loans ?? [],
-      transfers: transfers ?? [],
       teams: skeletons.map((sk) => {
         const baseRes = resultsByKey.get(`${sk.teamId}:base`);
         const teamRes = resultsByKey.get(`${sk.teamId}:team`);
@@ -307,8 +306,9 @@ export class EnrollmentValidationService {
           this.hydrateRanks(sk.backupPlayers, backupRes.resolvedPlayers);
         }
 
-        const baseIndex = baseRes && isSuccess(baseRes) ? baseRes.index : undefined;
-        const teamIndex = teamRes && isSuccess(teamRes) ? teamRes.index : undefined;
+        // No index until the team has its four base players (BAD-401).
+        const baseIndex = (baseRes && isSuccess(baseRes) ? baseRes.index : null) ?? undefined;
+        const teamIndex = (teamRes && isSuccess(teamRes) ? teamRes.index : null) ?? undefined;
 
         return {
           team: sk.team,
@@ -382,13 +382,15 @@ export class EnrollmentValidationService {
           ?.map((r) => r?.warnings)
           ?.flat(1)
           ?.filter((e) => !!e) ?? [];
-      const valid = ruleResults?.every((r) => r?.valid);
+      // A rule without a result for the team did not check it, so it did not
+      // fail it (BAD-403).
+      const valid = ruleResults?.every((r) => !r || r.valid);
 
       const uniqueErrors = errors
         ?.map((r) => ({
           ...r,
           // hash of the error as an id
-          id: Md5.hashStr(JSON.stringify(r)),
+          id: validationMessageId(r),
         }))
         .filter((error, index, self) => {
           return index === self.findIndex((e) => e?.id === error?.id);
@@ -398,7 +400,7 @@ export class EnrollmentValidationService {
         ?.map((r) => ({
           ...r,
           // hash of the error as an id
-          id: Md5.hashStr(JSON.stringify(r)),
+          id: validationMessageId(r),
         }))
         .filter((warning, index, self) => {
           return index === self.findIndex((e) => e?.id === warning?.id);
@@ -415,6 +417,7 @@ export class EnrollmentValidationService {
         maxLevel: team.subEvent?.maxLevel,
         minBaseIndex: team.subEvent?.minBaseIndex,
         maxBaseIndex: team.subEvent?.maxBaseIndex,
+        divisionLimitsExempt: divisionLimitsExempt(team),
         errors: uniqueErrors,
         warnings: uniqueWarnings,
         valid,
@@ -429,6 +432,38 @@ export class EnrollmentValidationService {
   async fetchAndValidate(data: EnrollmentInput, validators: Rule[]) {
     const dbData = await this.getValidationData(data);
     return this.validate(dbData, validators);
+  }
+
+  /**
+   * Validate an enrollment that a club submits (BAD-398). Per team, `errors`
+   * holds the failures of the rules that block the submit; `warnings` holds
+   * the failures of the rules that only warn, plus every rule's warnings.
+   * Which rule does what is `Rule.onSubmit`.
+   */
+  async validateForSubmit(data: EnrollmentInput): Promise<SubmitValidationOutput> {
+    const dbData = await this.getValidationData(data);
+    const validators = EnrollmentValidationService.defaultValidators();
+    const blocking = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "block")
+    );
+    const warning = await this.validate(
+      dbData,
+      validators.filter((v) => v.onSubmit === "warn")
+    );
+
+    return {
+      teams: (blocking.teams ?? []).map((team) => {
+        const other = warning.teams?.find((t) => t.id === team.id);
+        const warnings = [
+          ...(team.warnings ?? []),
+          ...(other?.errors ?? []),
+          ...(other?.warnings ?? []),
+        ].filter((w, index, all) => all.findIndex((x) => x.id === w.id) === index);
+
+        return { id: team.id, errors: team.errors ?? [], warnings };
+      }),
+    };
   }
 
   static defaultValidators(): Rule[] {
@@ -483,7 +518,7 @@ export class EnrollmentValidationService {
 
       const dbPlayer = withDbPlayer.find((p) => p.id === id);
       if (!dbPlayer) {
-        throw new Error(`Player with id ${id} not found`);
+        throw new NotFoundException(`Player with id ${id} not found`);
       }
 
       addedPlayers.push({
@@ -498,13 +533,19 @@ export class EnrollmentValidationService {
   }
 }
 
+export interface SubmitValidationOutput {
+  teams: {
+    id?: string;
+    errors: EnrollmentValidationError[];
+    warnings: EnrollmentValidationError[];
+  }[];
+}
+
 class EnrollmentInput {
   clubId?: string;
   teams?: EnrollmentInputTeam[];
   systemId?: string;
   season?: number;
-  loans?: string[];
-  transfers?: string[];
 }
 
 class EnrollmentInputTeam extends PartialType(

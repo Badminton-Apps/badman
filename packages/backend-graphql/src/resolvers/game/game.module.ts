@@ -1,3 +1,4 @@
+import { LoadersModule } from "../../loaders";
 import { DatabaseModule } from "@badman/backend-database";
 import { Module } from "@nestjs/common";
 import { GamesResolver } from "./game.resolver";
@@ -5,7 +6,7 @@ import { QueueModule } from "@badman/backend-queue";
 import { RankingModule } from "@badman/backend-ranking";
 
 @Module({
-  imports: [DatabaseModule, QueueModule, RankingModule],
+  imports: [DatabaseModule, QueueModule, RankingModule, LoadersModule],
   providers: [GamesResolver],
 })
 export class GameResolverModule {}

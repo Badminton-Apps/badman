@@ -5,7 +5,7 @@ import {
   SubEventTournament,
   EventEntry,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import {
   VisualService,
   XmlGameTypeID,
@@ -13,7 +13,7 @@ import {
   XmlTournamentEvent,
 } from "@badman/backend-visual";
 import { GameType, SubEventTypeEnum } from "@badman/utils";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -29,7 +29,7 @@ export class SubEventTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentSubEvent)
+  @ProcessJob(Sync.ProcessSyncTournamentSubEvent)
   async ProcessSyncTournamentSubEvent(
     job: Job<{
       // transaction
@@ -289,16 +289,20 @@ export class SubEventTournamentProcessor {
       }
 
       // update sub events
-      const drawJob = await this._syncQueue.add(Sync.ProcessSyncTournamentDraw, {
-        transactionId,
-        subEventId: subEvent.id,
-        eventCode,
-        drawCode: xmlSubEvent?.Code,
-        drawId: existingDraw?.id,
-        rankingSystemId,
-        options,
-        games: existingDraw?.games,
-      });
+      const drawJob = await this._syncQueue.add(
+        Sync.ProcessSyncTournamentDraw,
+        {
+          transactionId,
+          subEventId: subEvent.id,
+          eventCode,
+          drawCode: xmlSubEvent?.Code,
+          drawId: existingDraw?.id,
+          rankingSystemId,
+          options,
+          games: existingDraw?.games,
+        },
+        jobOptions(Sync.ProcessSyncTournamentDraw)
+      );
 
       this._transactionManager.addJob(transactionId, drawJob);
     }

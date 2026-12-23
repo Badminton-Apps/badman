@@ -1,6 +1,6 @@
 import { EncounterCompetition } from "@badman/backend-database";
-import { Sync, SyncQueue } from "@badman/backend-queue";
-import { Process, Processor } from "@nestjs/bull";
+import { Sync, SyncQueue, ProcessJob } from "@badman/backend-queue";
+import { Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import axios from "axios";
@@ -19,7 +19,7 @@ export class SyncDateProcessor {
     this.logger.debug("SyncDateConsumer");
   }
 
-  @Process(Sync.ChangeDate)
+  @ProcessJob(Sync.ChangeDate)
   async acceptDate(job: Job<{ encounterId: string }>) {
     // dont' run in beta or dev
     // "beta" was renamed to "staging"; consider updating this comment later.

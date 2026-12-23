@@ -1,9 +1,10 @@
 import { Logger, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { APP_FILTER } from "@nestjs/core";
+import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { SentryModule } from "@sentry/nestjs/setup";
-import { PrematureCloseFilter } from "./filters/premature-close.filter";
-import { AppController, ImageController } from "./controllers";
+import { ApiExceptionFilter } from "./filters/api-exception.filter";
+import { SentryUserInterceptor } from "./interceptors/sentry-user.interceptor";
+import { AppController, DevQueueJobController, QueueJobService } from "./controllers";
 import { CpController } from "./controllers/cp.controller";
 import { ExportController } from "./controllers/export.controller";
 import { AvgLevelService } from "./services/export/avg-level.service";
@@ -23,6 +24,7 @@ import { NotificationsModule } from "@badman/backend-notifications";
 import { OrchestratorModule } from "@badman/backend-orchestrator";
 import { PupeteerModule } from "@badman/backend-pupeteer";
 import { QueueModule } from "@badman/backend-queue";
+import { RankingRoutesModule } from "@badman/backend-ranking";
 import { SearchModule } from "@badman/backend-search";
 import { TransferLoanModule } from "@badman/backend-transfer-loan";
 import { TranslateModule } from "@badman/backend-translate";
@@ -93,21 +95,32 @@ const envFilePath = join(projectRoot, envFileName);
     PupeteerModule,
     SearchModule,
     QueueModule,
+    // Ranking upload and export routes; the workers only load the services (BAD-489).
+    RankingRoutesModule,
     HealthModule,
     TranslateModule,
     OrchestratorModule,
     SocketModule,
     TransferLoanModule,
   ],
-  controllers: [AppController, ImageController, CalendarController, CpController, ExportController],
+  controllers: [
+    AppController,
+    CalendarController,
+    CpController,
+    ExportController,
+    // Queues jobs without a login for local scripts; never loaded outside development.
+    ...(process.env.NODE_ENV === "development" ? [DevQueueJobController] : []),
+  ],
   providers: [
     Logger,
+    QueueJobService,
     TeamsService,
     ExceptionsService,
     LocationsService,
     EnrollmentService,
     AvgLevelService,
-    { provide: APP_FILTER, useClass: PrematureCloseFilter },
+    { provide: APP_FILTER, useClass: ApiExceptionFilter },
+    { provide: APP_INTERCEPTOR, useClass: SentryUserInterceptor },
   ],
 })
 export class AppModule {
@@ -125,9 +138,9 @@ export class AppModule {
         "  DEV_ONLY_ALLOW_QUEUE_JOB_WITHOUT_AUTH / DEV_ONLY_QUEUE_JOB_AS_PLAYER_ID are set."
       );
       this.logger.warn(
-        "  Unauthenticated queue-job requests will be accepted when NODE_ENV=development."
+        "  Unauthenticated requests to dev/queue-job will be accepted when NODE_ENV=development."
       );
-      this.logger.warn("  Bypass is DISABLED when NODE_ENV is not development.");
+      this.logger.warn("  The route is not loaded when NODE_ENV is not development.");
       this.logger.warn("----------------------------------------");
     }
   }

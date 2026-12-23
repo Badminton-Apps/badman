@@ -1,5 +1,5 @@
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -14,7 +14,7 @@ export class MatchTournamentScheduler {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ScheduleSyncTournamentGame)
+  @ProcessJob(Sync.ScheduleSyncTournamentGame)
   async ScheduleSyncTournamentGame(
     job: Job<{
       transactionId: string;
@@ -28,10 +28,14 @@ export class MatchTournamentScheduler {
   ): Promise<void> {
     const transactionId = await this._transactionManager.transaction();
 
-    const executor = await this._syncQueue.add(Sync.ProcessSyncTournamentGame, {
-      transactionId,
-      ...job.data,
-    });
+    const executor = await this._syncQueue.add(
+      Sync.ProcessSyncTournamentGame,
+      {
+        transactionId,
+        ...job.data,
+      },
+      jobOptions(Sync.ProcessSyncTournamentGame)
+    );
 
     try {
       this._transactionManager.addJob(transactionId, executor);

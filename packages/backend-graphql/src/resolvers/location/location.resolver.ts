@@ -1,4 +1,12 @@
-import { User } from "@badman/backend-authorization";
+import { clubOfLocation, clubOfLocationId, clubOfNewLocation } from "./location.policies";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
 import {
   Availability,
   Club,
@@ -7,7 +15,7 @@ import {
   LocationUpdateInput,
   Player,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -23,6 +31,8 @@ import {
 import { Point } from "geojson";
 import { Sequelize } from "sequelize-typescript";
 import { ErrorCode, ListArgs, assertUUID } from "../../utils";
+import { LoggingAction } from "@badman/utils";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class Coordinates {
@@ -39,16 +49,19 @@ export class LocationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Location)
   async location(@Args("id", { type: () => ID }) id: string): Promise<Location | null> {
     return Location.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Location])
   async locations(@Args() listArgs: ListArgs): Promise<Location[]> {
-    return Location.findAll(ListArgs.toFindOptions(listArgs));
+    return Location.findAll(ListArgs.toFindOptions(listArgs, Location));
   }
 
+  @Public()
   @ResolveField(() => Coordinates, { nullable: true })
   coordinates(@Parent() location: Location): Coordinates | null {
     if (!location.coordinates?.coordinates) {
@@ -61,6 +74,7 @@ export class LocationResolver {
     };
   }
 
+  @Public()
   @ResolveField(() => [Availability])
   async availabilities(
     @Parent() location: Location,
@@ -69,11 +83,16 @@ export class LocationResolver {
     return location.getAvailabilities(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() location: Location): Promise<Club> {
-    return location.getClub();
+    return location.getClub({ paranoid: false });
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfNewLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Location)
   async createLocation(
     @Args("data") newLocationData: LocationNewInput,
@@ -96,10 +115,6 @@ export class LocationResolver {
 
       if (!dbClub) {
         throw new NotFoundException(`${Club.name}: ${newLocationData.clubId}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbClub.id}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to add a location`);
       }
 
       const dbLocation = await Location.create(
@@ -127,21 +142,19 @@ export class LocationResolver {
     }
   }
 
+  /** The club a location belongs to stays (BAD-469). */
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Location)
-  async updateLocation(
-    @Args("data") updateLocationData: LocationUpdateInput,
-    @User() user: Player
-  ): Promise<Location> {
+  async updateLocation(@Args("data") updateLocationData: LocationUpdateInput): Promise<Location> {
     const transaction = await this._sequelize.transaction();
     try {
       const dbLocation = await Location.findByPk(updateLocationData.id);
 
       if (!dbLocation) {
         throw new NotFoundException(`${Location.name}: ${updateLocationData.id}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to update a location`);
       }
 
       await dbLocation.update(
@@ -171,6 +184,10 @@ export class LocationResolver {
     }
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfLocationId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async removeLocation(
     @Args("id", { type: () => ID }) id: string,
@@ -184,11 +201,18 @@ export class LocationResolver {
         throw new NotFoundException(`${Location.name}: ${id}`);
       }
 
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete a location`);
-      }
-
-      await dbLocation.destroy({ transaction });
+      // Soft delete (BAD-475): encounters and availabilities that refer to it stay.
+      await softDelete("Location", [dbLocation.id], user.id, transaction);
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Location",
+          id: dbLocation.id,
+          before: { name: dbLocation.name, clubId: dbLocation.clubId },
+        },
+        transaction
+      );
       await transaction.commit();
       return true;
     } catch (e) {

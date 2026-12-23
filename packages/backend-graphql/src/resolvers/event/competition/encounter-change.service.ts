@@ -1,28 +1,39 @@
+import { forClub, holds, Permission } from "@badman/backend-authorization";
 import {
   EncounterChange,
   EncounterChangeDate,
   EncounterCompetition,
   EventCompetition,
+  Location,
   Logging,
   Player,
   SubEventCompetition,
 } from "@badman/backend-database";
-import { EncounterValidationService } from "@badman/backend-change-encounter";
+import {
+  EncounterValidationError,
+  EncounterValidationService,
+  HallCapacity,
+} from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import {
   ChangeEncounterDateStatus,
   ChangeEncounterParty,
   EncounterChangeAction,
+  brusselsDayRange,
+  competitionSeasonWindow,
+  isInCompetitionSeason,
   LoggingAction,
+  seasonOfEncounter,
 } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bull";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
 import { Queue } from "bull";
-import moment from "moment-timezone";
+import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
+import { assertUUID } from "../../../utils";
 import { ErrorCode } from "../../../utils/error-codes";
 import {
   FinalizeEncounterChangeInput,
@@ -34,6 +45,7 @@ import {
   ProposeEncounterChangeDatesResult,
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
+import { assertMovingEncountersOpen } from "./moving-encounters-window";
 
 @Injectable()
 export class EncounterChangeService {
@@ -53,7 +65,10 @@ export class EncounterChangeService {
     this.logger.log(`[propose] encounterId=${input.encounterId} userId=${user.id}`);
 
     const encounter = await EncounterCompetition.findByPk(input.encounterId, {
-      include: [{ association: "home" }, { association: "away" }],
+      include: [
+        { association: "home", paranoid: false },
+        { association: "away", paranoid: false },
+      ],
     });
 
     if (!encounter) {
@@ -62,19 +77,21 @@ export class EncounterChangeService {
       });
     }
 
-    const homeTeam = await encounter.getHome();
-    const awayTeam = await encounter.getAway();
+    const homeTeam = await encounter.getHome({ paranoid: false });
+    const awayTeam = await encounter.getAway({ paranoid: false });
 
-    const isHome = await user.hasAnyPermission([
-      `${homeTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const isHome = await holds(
+      user,
+      forClub(homeTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     const isAway =
       !isHome &&
-      (await user.hasAnyPermission([
-        `${awayTeam.clubId}_change:encounter`,
-        "change-any:encounter",
-      ]));
+      (await holds(
+        user,
+        forClub(awayTeam.clubId, Permission.ChangeEncounter),
+        Permission.ChangeAnyEncounter
+      ));
 
     if (!isHome && !isAway) {
       this.logger.warn(`[propose] permission denied userId=${user.id} encounterId=${encounter.id}`);
@@ -86,19 +103,21 @@ export class EncounterChangeService {
     const party = isHome ? ChangeEncounterParty.HOME : ChangeEncounterParty.AWAY;
     this.logger.debug(`[propose] party=${party} encounterId=${encounter.id}`);
 
+    await assertMovingEncountersOpen();
+
     const event = await this._loadEvent(encounter);
 
-    this._assertDeadlineNotPassed(encounter, event, "propose");
-
-    const season = event?.season ?? new Date().getFullYear();
+    const season = seasonOfEncounter(event?.season, encounter.date);
     for (const d of input.dates) {
-      if (!this._isInCompetitionSeason(d.date, season)) {
+      if (!isInCompetitionSeason(d.date, season)) {
         throw new GraphQLError(
           `Date ${d.date.toISOString()} is outside the competition season (Sep 1 – Apr 30)`,
           { extensions: { code: ErrorCode.DATE_OUT_OF_SEASON } }
         );
       }
     }
+
+    const warnings = await this._validateDates(encounter, input.dates, "propose");
 
     const transaction = await this._sequelize.transaction();
     let encounterChange: EncounterChange | null = null;
@@ -129,7 +148,7 @@ export class EncounterChangeService {
       const existingDates = await encounterChange.getDates({ transaction });
 
       for (const d of input.dates) {
-        const parsedDate = moment(d.date).toDate();
+        const parsedDate = new Date(d.date);
         const duplicate = existingDates.find(
           (ed) =>
             ed.date?.getTime() === parsedDate.getTime() &&
@@ -178,7 +197,7 @@ export class EncounterChangeService {
       );
     }
 
-    return { encounterChange };
+    return { encounterChange, warnings };
   }
 
   async triage(
@@ -191,7 +210,10 @@ export class EncounterChangeService {
       include: [
         {
           association: "encounter",
-          include: [{ association: "home" }, { association: "away" }],
+          include: [
+            { association: "home", paranoid: false },
+            { association: "away", paranoid: false },
+          ],
         },
       ],
     });
@@ -208,12 +230,13 @@ export class EncounterChangeService {
         extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
       });
     }
-    const awayTeam = await encounter.getAway();
+    const awayTeam = await encounter.getAway({ paranoid: false });
 
-    const isAway = await user.hasAnyPermission([
-      `${awayTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const isAway = await holds(
+      user,
+      forClub(awayTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     if (!isAway) {
       this.logger.warn(
         `[triage] permission denied userId=${user.id} encounterChangeId=${encounterChange.id}`
@@ -223,19 +246,39 @@ export class EncounterChangeService {
       });
     }
 
+    await assertMovingEncountersOpen();
+
     const event = await this._loadEvent(encounter);
 
-    this._assertDeadlineNotPassed(encounter, event, "triage");
-
-    const season = event?.season ?? new Date().getFullYear();
+    const season = seasonOfEncounter(event?.season, encounter.date);
 
     for (const d of input.newDates ?? []) {
-      if (!this._isInCompetitionSeason(d.date, season)) {
+      if (!isInCompetitionSeason(d.date, season)) {
         throw new GraphQLError(
           `Date ${d.date.toISOString()} is outside the competition season (Sep 1 – Apr 30)`,
           { extensions: { code: ErrorCode.DATE_OUT_OF_SEASON } }
         );
       }
+    }
+
+    // Dates the away team accepts get the same checks as new dates (BAD-466).
+    const endorseIds = input.endorseIds ?? [];
+    const endorsed =
+      endorseIds.length > 0
+        ? (await encounterChange.getDates()).filter((d) => endorseIds.includes(d.id))
+        : [];
+    const endorsedDates = endorsed.flatMap((d) =>
+      d.date ? [{ date: d.date, locationId: d.locationId }] : []
+    );
+    const warnings = await this._validateDates(
+      encounter,
+      [...endorsedDates, ...(input.newDates ?? [])],
+      "triage"
+    );
+    // The rule check above may come from the validation cache; count the
+    // accepted dates' halls again so a slot filled in the meantime refuses.
+    for (const d of endorsedDates) {
+      await this._assertHallNotFull(encounter, d.date, d.locationId, season, "triage");
     }
 
     const transaction = await this._sequelize.transaction();
@@ -276,7 +319,7 @@ export class EncounterChangeService {
       }
 
       for (const newDate of input.newDates ?? []) {
-        const parsedDate = moment(newDate.date).toDate();
+        const parsedDate = new Date(newDate.date);
         await EncounterChangeDate.create(
           {
             encounterChangeId: encounterChange.id,
@@ -320,7 +363,7 @@ export class EncounterChangeService {
       this.notificationService.notifyEncounterChange(encounterForNotification, false, action);
     }
 
-    return { encounterChange };
+    return { encounterChange, warnings };
   }
 
   async finalize(
@@ -338,7 +381,10 @@ export class EncounterChangeService {
           include: [
             {
               association: "encounter",
-              include: [{ association: "home" }, { association: "away" }],
+              include: [
+                { association: "home", paranoid: false },
+                { association: "away", paranoid: false },
+              ],
             },
           ],
         },
@@ -364,11 +410,12 @@ export class EncounterChangeService {
       });
     }
 
-    const homeTeam = await encounter.getHome();
-    const isHome = await user.hasAnyPermission([
-      `${homeTeam.clubId}_change:encounter`,
-      "change-any:encounter",
-    ]);
+    const homeTeam = await encounter.getHome({ paranoid: false });
+    const isHome = await holds(
+      user,
+      forClub(homeTeam.clubId, Permission.ChangeEncounter),
+      Permission.ChangeAnyEncounter
+    );
     if (!isHome) {
       this.logger.warn(`[finalize] permission denied userId=${user.id} dateId=${changeDate.id}`);
       throw new GraphQLError("Only the home team may finalize an encounter date change", {
@@ -387,31 +434,37 @@ export class EncounterChangeService {
       );
     }
 
+    await assertMovingEncountersOpen();
+
     const event = await this._loadEvent(encounter);
-    this._assertDeadlineNotPassed(encounter, event, "finalize");
+    const season = seasonOfEncounter(event?.season, encounter.date);
 
-    this.logger.debug(`[finalize] running validation for encounterId=${encounter.id}`);
-    const validationResult = await this.encounterValidationService.validate({
-      encounterId: encounter.id,
-      suggestedDates: changeDate.date
-        ? [{ date: changeDate.date, locationId: changeDate.locationId ?? encounter.locationId! }]
-        : [],
-    });
-
-    if (!validationResult.valid) {
-      this.logger.warn(
-        `[finalize] validation failed encounterId=${encounter.id}`,
-        validationResult.errors
-      );
-      const firstError = validationResult.errors?.[0];
-      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
-        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
+    if (!changeDate.date) {
+      throw new GraphQLError("This proposal has no date and cannot be finalized", {
+        extensions: { code: ErrorCode.INVALID_STATE },
       });
     }
 
+    const warnings = await this._validateDates(
+      encounter,
+      [{ date: changeDate.date, locationId: changeDate.locationId }],
+      "finalize"
+    );
+
+    const newDate = changeDate.date;
     const transaction = await this._sequelize.transaction();
 
     try {
+      // Pending proposals do not reserve a place, so two confirmations can
+      // compete for the last free place of a slot. Confirmations for the same
+      // hall wait for each other here, and the count inside this transaction
+      // sees the ones committed before (BAD-464).
+      const hallId = changeDate.locationId ?? encounter.locationId;
+      if (hallId) {
+        await this._lockHall(hallId, transaction);
+        await this._assertHallNotFull(encounter, newDate, hallId, season, "finalize", transaction);
+      }
+
       const allDates = await encounterChange.getDates({ transaction });
 
       changeDate.status = ChangeEncounterDateStatus.ACCEPTED;
@@ -433,7 +486,7 @@ export class EncounterChangeService {
       if (!encounter.originalDate) {
         encounter.originalDate = encounter.date;
       }
-      encounter.date = changeDate.date;
+      encounter.date = newDate;
 
       if (changeDate.locationId && changeDate.locationId !== encounter.locationId) {
         if (!encounter.originalLocationId) {
@@ -469,7 +522,7 @@ export class EncounterChangeService {
       await this.syncQueue.add(
         Sync.ChangeDate,
         { encounterId: encounter.id },
-        { removeOnComplete: true, removeOnFail: false }
+        jobOptions(Sync.ChangeDate)
       );
       this.logger.debug(`[finalize] sync job queued encounterId=${encounter.id}`);
     } catch (syncError) {
@@ -488,7 +541,7 @@ export class EncounterChangeService {
       this.notificationService.notifyEncounterChangeFinished(updatedEncounter, locationHasChanged);
     }
 
-    return { encounter: updatedEncounter ?? encounter, encounterChange };
+    return { encounter: updatedEncounter ?? encounter, encounterChange, warnings };
   }
 
   /**
@@ -552,33 +605,143 @@ export class EncounterChangeService {
     return EventCompetition.findByPk(draw?.subEventCompetition?.eventId);
   }
 
-  private _assertDeadlineNotPassed(
-    encounter: EncounterCompetition,
-    event: EventCompetition | null,
-    context: string
-  ): void {
-    if (!event?.changeCloseRequestDatePeriod1 || !event?.changeCloseRequestDatePeriod2) {
+  /**
+   * The free places per time slot in the halls the encounter can move to
+   * (BAD-464): the home club's halls and the encounter's own hall, for the
+   * event's season, limited to the days of the competition season. The
+   * counting is the full-hall check's. Who may read it is declared on the query.
+   */
+  async hallCapacity(input: {
+    encounterId: string;
+    from: Date;
+    to: Date;
+  }): Promise<HallCapacity[]> {
+    assertUUID(input.encounterId, "encounterId");
+    if (new Date(input.to) < new Date(input.from)) {
+      throw new GraphQLError("The range must end after it starts", {
+        extensions: { code: ErrorCode.BAD_USER_INPUT },
+      });
+    }
+
+    const encounter = await EncounterCompetition.findByPk(input.encounterId, {
+      attributes: ["id", "date", "locationId", "drawId"],
+      include: [{ association: "home", attributes: ["id", "clubId"], paranoid: false }],
+    });
+    if (!encounter) {
+      throw new GraphQLError(`Encounter not found: ${input.encounterId}`, {
+        extensions: { code: ErrorCode.ENCOUNTER_NOT_FOUND },
+      });
+    }
+
+    const event = await this._loadEvent(encounter);
+    const season = seasonOfEncounter(event?.season, encounter.date);
+
+    // Only the days of the competition season, the dates propose accepts.
+    const seasonDays = brusselsDayRange(competitionSeasonWindow(season));
+    const from = new Date(Math.max(new Date(input.from).getTime(), seasonDays.start.getTime()));
+    const to = new Date(
+      Math.min(new Date(input.to).getTime(), seasonDays.endExclusive.getTime() - 1)
+    );
+    if (to < from) {
+      return [];
+    }
+
+    const clubHalls = encounter.home?.clubId
+      ? await Location.findAll({ attributes: ["id"], where: { clubId: encounter.home.clubId } })
+      : [];
+    const locationIds = [
+      ...new Set(
+        [encounter.locationId, ...clubHalls.map((hall) => hall.id)].filter(
+          (id): id is string => !!id
+        )
+      ),
+    ];
+
+    return this.encounterValidationService.hallCapacity({ locationIds, season, from, to });
+  }
+
+  /**
+   * Serialises confirmations per hall until the transaction ends. Postgres
+   * only; other databases (tests) skip it.
+   */
+  private async _lockHall(locationId: string, transaction: Transaction): Promise<void> {
+    if (this._sequelize.getDialect() !== "postgres") {
       return;
     }
-    const isSeason1 =
-      !!event.season &&
-      (encounter.date?.getFullYear() === event.season ||
-        encounter.date?.getFullYear() === event.season + 1);
-    const closedDate = isSeason1
-      ? event.changeCloseRequestDatePeriod1
-      : event.changeCloseRequestDatePeriod2;
-    if (moment().isAfter(moment(closedDate))) {
-      this.logger.warn(`[${context}] deadline passed encounterId=${encounter.id}`);
-      throw new GraphQLError("The deadline for requesting date changes has passed", {
-        extensions: { code: ErrorCode.DEADLINE_PASSED },
+    await this._sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", {
+      replacements: { key: `encounter-location:${locationId}` },
+      transaction,
+    });
+  }
+
+  /**
+   * Refuses a date whose time slot in the hall is full, counted straight from
+   * the database (C320: an encounter needs 2 courts; BAD-464). A date without
+   * a hall uses the encounter's.
+   */
+  private async _assertHallNotFull(
+    encounter: EncounterCompetition,
+    date: Date,
+    locationId: string | null | undefined,
+    season: number,
+    context: string,
+    transaction?: Transaction
+  ): Promise<void> {
+    const hallId = locationId ?? encounter.locationId;
+    if (!hallId) {
+      return;
+    }
+    const errors = await this.encounterValidationService.locationCapacityErrors(
+      { encounterId: encounter.id, date: new Date(date), locationId: hallId, season },
+      transaction
+    );
+    if (errors.length > 0) {
+      this.logger.warn(`[${context}] hall full encounterId=${encounter.id} locationId=${hallId}`);
+      throw new GraphQLError(errors[0].message, {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors },
       });
     }
   }
 
-  private _isInCompetitionSeason(date: Date, season: number): boolean {
-    const d = moment(date);
-    const start = moment(`${season}-09-01`);
-    const end = moment(`${season + 1}-04-30`).endOf("day");
-    return d.isBetween(start, end, undefined, "[]");
+  /**
+   * Runs the change-encounter rules on the given dates. Errors (a date in the
+   * past, a forbidden date, no time slot in the hall, a full slot in the hall
+   * (BAD-464)) refuse the whole call. Warnings do not: the other half, the
+   * start hour, a week of the other competition, a discouraged date or a
+   * public holiday (BAD-465). They run when a date is proposed, accepted by the
+   * away team and confirmed by the home team, so a date that cannot work is
+   * refused at the first step (BAD-466). A date without a hall uses the
+   * encounter's.
+   */
+  private async _validateDates(
+    encounter: EncounterCompetition,
+    dates: { date: Date; locationId?: string | null }[],
+    context: string
+  ): Promise<EncounterValidationError<unknown>[]> {
+    // Nothing to check, e.g. a triage that only rejects dates
+    if (dates.length === 0) {
+      return [];
+    }
+    this.logger.debug(`[${context}] running validation for encounterId=${encounter.id}`);
+    const validationResult = await this.encounterValidationService.validate({
+      encounterId: encounter.id,
+      suggestedDates: dates.map((d) => ({
+        date: new Date(d.date),
+        locationId: (d.locationId ?? encounter.locationId)!,
+      })),
+    });
+
+    if (!validationResult.valid) {
+      this.logger.warn(
+        `[${context}] validation failed encounterId=${encounter.id}`,
+        validationResult.errors
+      );
+      const firstError = validationResult.errors?.[0];
+      throw new GraphQLError(firstError?.message ?? "Validation failed for the proposed date", {
+        extensions: { code: ErrorCode.VALIDATION_FAILED, errors: validationResult.errors },
+      });
+    }
+
+    return validationResult.warnings ?? [];
   }
 }

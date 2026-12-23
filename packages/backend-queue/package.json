@@ -2,6 +2,8 @@
   "name": "@badman/backend-queue",
   "version": "6.187.0",
   "dependencies": {
+    "@badman/backend-logging": "workspace:*",
+    "@sentry/nestjs": "^10.43.0",
     "@badman/utils": "workspace:*",
     "tslib": "^2.8.1",
     "@nestjs/common": "^11.0.0",

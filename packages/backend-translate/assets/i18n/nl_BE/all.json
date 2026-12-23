@@ -124,13 +124,19 @@
         "exception-day": "Er mag geen competitie gespeeld worden op deze dag",
         "invalid": "Gelieve alle beschikbaarheid aan te vullen voor het versturen.",
         "location-no-timeslot": "Geen tijdslot gevonden voor locatie",
-        "location-not-free": "Er zijn geen voldoende velden vrij",
+        "location-not-free": "Sporthal {locationName} is vol op {timeSlot}: {conflictingEncounters} ontmoetingen voor {availableCourts} velden.",
         "not-accepted": "Het voorstel is nog niet geaccepteerd",
+        "past-date": "De voorgestelde datum {date} ligt in het verleden. Kies een datum in de toekomst.",
         "same-club": "De ontmoeting tegen eigen club moeten als eerste gespeeld worden",
         "same-semester": "De thuis en uit ontmoeting ligt in dezelfde speelhelft",
         "same-semester-date": "Deze datum zorgt er voor dat de thuis en uit wedstrijd in het zelfde semester vallen, vergeet niet de andere wedstrijd ook te verleggen",
+        "start-hour": "Het voorgestelde beginuur {startTime} op {dayOfWeek} valt buiten de toegelaten uren ({from} tot {to}).",
         "select-one-date": "Gelieve minstens 1 dag te selecteren.",
-        "select-one-date-or-comment": "Gelieve opmerking te geven (minstens 15 karakters) of een datum te kiezen."
+        "select-one-date-or-comment": "Gelieve opmerking te geven (minstens 15 karakters) of een datum te kiezen.",
+        "mixed-week": "De voorgestelde datum {date} valt in week {week}, een week van de gemengde competitie. Spelers kunnen die week al een gemengde ontmoeting hebben.",
+        "men-women-week": "De voorgestelde datum {date} valt in week {week}, een week van de heren- en damescompetitie. Spelers kunnen die week al een heren- of damesontmoeting hebben.",
+        "discouraged-day": "Afgeraden datum: {exceptionName} ({exceptionStart} tot {exceptionEnd}). Competitie is toegestaan, maar afgeraden.",
+        "holiday": "De voorgestelde datum {date} is een feestdag of de dag ervoor. Veel sporthallen zijn die dag gesloten."
       },
       "email": {
         "action": {
@@ -287,7 +293,11 @@
         "players-above-lower": "Paar met hogere opstellingsindex staat voor dit paar opgesteld.",
         "team-index": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag minimaal <strong>{baseIndex}</strong> zijn.",
         "team-to-strong": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de grens van de afdeling <strong>{minIndex}</strong> komen.",
+        "team-to-strong-base": "Ploegindex titularissen is <strong>{teamIndex}</strong> en mag niet onder de basisindex van de ploeg <strong>{baseIndex}</strong> komen. Die is sterker dan de grens van de afdeling (<strong>{divisionMinIndex}</strong>) en geldt daarom als grens.",
         "title": "Fouten",
+        "substitutes-gender-max": "Een gemengde ploeg mag maximaal <strong>{max}</strong> invallers van geslacht {gender} hebben, de opstelling heeft er <strong>{count}</strong>",
+        "substitutes-max": "Er zijn maximaal <strong>{max}</strong> invallers toegestaan, de opstelling heeft er <strong>{count}</strong>",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is al opgesteld voor {team.name} in {encounter.home.name} - {encounter.away.name} om {encounter.time}",
         "to-much": "Speler mag maximaal 2 (gemengd) dubbels en 1 enkel spelen."
       },
       "info": "Opmerkingen bij opstelling",
@@ -311,7 +321,13 @@
       "team-index-ignored": "Ploegindex basisspelers mag onderschreden worden bij de 1e ploeg.",
       "title": "Ploegopstelling",
       "warnings": {
-        "subtitute-team-index": "s"
+        "player-club": "<strong>{player.fullName}</strong> is op de dag van de ontmoeting geen lid van {club.name} (club: {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> heeft op de dag van de ontmoeting geen club",
+        "same-pairs": "Dezelfde paren van beide ploegen spelen tegen elkaar in <strong>{game1}</strong> en <strong>{game2}</strong>. De wedstrijdleider wisselt de paren van de bezoekers om bij het startuur.",
+        "subtitute-team-index": "s",
+        "incomplete": "De opstelling is onvolledig: <strong>{missing}</strong> wedstrijd(en) niet volledig ingevuld. De ploeg verliest de laagste wedstrijden.",
+        "substitute-too-strong": "<strong>{player.fullName}</strong> is sterker dan elke titularis en kan nooit invallen",
+        "player-other-line-up": "<strong>{player.fullName}</strong> is ook opgesteld voor {team.name} in {encounter.home.name} - {encounter.away.name} om {encounter.time}"
       }
     },
     "team-enrollment": {
@@ -1296,6 +1312,7 @@
         "baseIndex": {
           "loading": "Team laden..."
         },
+        "divisionLimitsExempt": "Gestegen of gedaald: de grenzen van de afdeling gelden niet",
         "categories": {
           "M": "Heren",
           "F": "Dames",
@@ -1499,6 +1516,7 @@
           "adminSettings": "Admin Instellingen",
           "copyCompetitions": "Competities kopiëren",
           "adminCompetitions": "Admin Competities",
+          "adminProfileClaims": "Profielaanvragen",
           "dev": "Ontwikkelaar",
           "devQueue": "Wachtrijen",
           "devLogin": "Ontwikkelaar Aanmelding"
@@ -1602,7 +1620,11 @@
         "mix": "Gemengd"
       },
       "messages": {
-        "claimAccountSuccess": "Account succesvol geclaimd"
+        "claimAccountSuccess": "Account succesvol geclaimd",
+        "claimAccountPending": "Je aanvraag is verstuurd. Een clubbeheerder of een beheerder van Badminton Vlaanderen bekijkt ze.",
+        "claimAccountRefused": "Dit profiel kan niet geclaimd worden. Mogelijk is je login al aan een profiel gekoppeld, hoort het profiel bij iemand anders of heb je nog een open aanvraag voor een ander profiel.",
+        "claimAccountNotFound": "Dit spelersprofiel bestaat niet meer.",
+        "claimAccountFailed": "Het profiel claimen is mislukt. Probeer het later opnieuw."
       },
       "crud": {
         "title": "Profiel bewerken",
@@ -1750,7 +1772,20 @@
             },
             "messages": {
               "successAdd": "Lidmaatschap toegevoegd",
-              "successEdit": "Lidmaatschap bijgewerkt"
+              "successEdit": "Lidmaatschap bijgewerkt",
+              "error": "Het opslaan van de clubgeschiedenis is mislukt. Probeer het opnieuw.",
+              "confirmedNeedsTransferAdmin": "Alleen een transferbeheerder kan de bevestiging wijzigen.",
+              "clubNeedsGlobalAdmin": "Alleen een beheerder van Badminton Vlaanderen kan een lidmaatschap naar een andere club verplaatsen.",
+              "permissionDenied": "Je mag deze clubgeschiedenis niet wijzigen.",
+              "clubNotFound": "Deze club bestaat niet meer.",
+              "membershipNotFound": "Dit lidmaatschap bestaat niet meer."
+            },
+            "hints": {
+              "confirmedNeedsTransferAdmin": "Alleen een transferbeheerder kan dit wijzigen.",
+              "clubNeedsGlobalAdmin": "Alleen een beheerder van Badminton Vlaanderen kan de club wijzigen."
+            },
+            "warnings": {
+              "losesConfirmation": "Door deze wijziging loopt het lidmaatschap langer. Het verliest zijn bevestiging tot een transferbeheerder het opnieuw bevestigt."
             },
             "buttons": {
               "cancel": "Annuleren",
@@ -1869,7 +1904,8 @@
         "S": "Enkel",
         "unknown": "Onbekend"
       },
-      "points": "punten"
+      "points": "punten",
+      "playersNotKnownYet": "Spelers nog niet gekend"
     },
     "rankingPage": {
       "title": "Rangschikkingssystemen",
@@ -2053,7 +2089,9 @@
       "notFound": "Geen ploegopstelling gevonden",
       "messages": {
         "saved": "Ploegopstelling opgeslagen",
-        "downloaded": "Ploegopstelling gedownload"
+        "downloaded": "Ploegopstelling gedownload",
+        "notSaved": "De opstelling kon niet worden opgeslagen.",
+        "notSavedStarted": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de opstelling nu nog wijzigen."
       },
       "buttons": {
         "cancel": "Annuleren",
@@ -2185,7 +2223,9 @@
             "select": "Selecteren"
           },
           "messages": {
-            "saved": "Tijdelijke ploegkapitein opgeslagen"
+            "saved": "Tijdelijke ploegkapitein opgeslagen",
+            "error": "De tijdelijke ploegkapitein kon niet worden opgeslagen.",
+            "started": "De ontmoeting is begonnen: alleen de wedstrijdleider kan de tijdelijke ploegkapitein nu nog wijzigen."
           }
         }
       },
@@ -2283,7 +2323,13 @@
           "messages": {
             "successAdd": "Team is toegevoegd",
             "successEdit": "Team is bijgewerkt",
-            "error": "Er is iets misgegaan. Probeer het opnieuw."
+            "error": "Er is iets misgegaan. Probeer het opnieuw.",
+            "successAddSetBasePlayers": "Team is toegevoegd. Stel de basisspelers in bij de inschrijving.",
+            "enrollmentClosed": "De inschrijvingsperiode is afgelopen. Alleen Badminton Vlaanderen kan nu ploegen toevoegen of de afdeling wijzigen.",
+            "captainNotMember": "De kapitein moet een bevestigd lid van de club zijn.",
+            "locationNotOfClub": "De voorkeurslocatie moet van de club zijn.",
+            "permissionDenied": "Je hebt geen rechten om de ploegen van deze club te beheren.",
+            "savedEnrollmentRefused": "De ploeg is opgeslagen, maar de afdeling is niet gewijzigd."
           },
           "buttons": {
             "cancel": "Annuleren",
@@ -2878,7 +2924,7 @@
           "base-other-team": "{playerFullName} mag slechts eenmaal per competitie als basis speler worden opgegeven",
           "comp-status-base": "Basis speler {playerFullName} is niet gemarkeerd als competitie speler",
           "comp-status-team": "{playerFullName} is niet gemarkeerd als competitie speler",
-          "faller": "Het team zou moeten degraderen, maar is niet ingeschreven in een lagere klasse",
+          "faller": "De ploeg is vorig seizoen gedaald en hoort exact één afdeling lager ingeschreven te worden.",
           "first-team-index": "Een eerste team dat is gedegradeerd mag geen team met een lagere teamindex opstellen dan hun basisindex gedurende het seizoen",
           "no-subevent": "Geen divisie gevonden",
           "none": "Geen fouten gevonden",
@@ -2887,7 +2933,7 @@
           "player-gender": "{playerFullName} is een {playerGender}, maar een {gender} werd verwacht",
           "player-min-level": "{playerFullName} heeft een index van {playerRanking} in {rankingType} en mag minimaal {minLevel} zijn.",
           "player-subevent": "{playerFullName} maakt deel uit van het baseteam {teamName} dat ook speelt in {subEventName}",
-          "riser": "Het team zou moeten promoveren, maar is niet ingeschreven in een hogere klasse",
+          "riser": "De ploeg is vorig seizoen gestegen en hoort exact één afdeling hoger ingeschreven te worden.",
           "team-index": "Sterkste opstelling is niet mogelijk. De teamindex is {teamIndex} en de basisteamindex is {baseIndex}.",
           "team-order": "Team {teamName} zit in een lagere klasse maar heeft een lagere teamnummer",
           "team-order-same-subevent": "Team {teamName} heeft een betere index in dezelfde reeks, maar heeft een lagere teamnummer",
@@ -3166,7 +3212,6 @@
         "setRisersFallers": "Stel stijgers/dalers in",
         "openCloseDate": "Openen/sluiten datum",
         "makeOfficial": "Officieel maken",
-        "openCloseEncounterChangeDate": "Openen/sluiten verplaatsen ontmoetingen",
         "makeUnofficial": "Unofficieel maken",
         "sync": "Synchroniseren",
         "messages": {
@@ -3200,31 +3245,13 @@
       },
       "deleteCompetitionDialog": {
         "title": "Competitie verwijderen?",
-        "body": "Weet je zeker dat je deze competitie wilt verwijderen? Als je bevestigt, worden alle gegevens met betrekking tot deze competitie permanent verwijderd.",
+        "body": "Weet je zeker dat je deze competitie wilt verwijderen? Ze verdwijnt uit Badman, samen met haar afdelingen en ontmoetingen.",
         "buttons": {
           "cancel": "Annuleren",
           "delete": "Verwijderen"
         },
         "successMessage": "Competitie succesvol verwijderd van platform",
         "errorMessage": "Fout bij het verwijderen van de competitie"
-      },
-      "openCloseEncounterChangeDateDialog": {
-        "title": "Open/sluit verplaatsen ontmoetingen",
-        "form": {
-          "changeOpenDate": "Open aanvragen",
-          "changeCloseRequestDatePeriod1": "Sluit nieuwe aanvragen (periode 1)",
-          "changeCloseDatePeriod1": "Sluit aanvaarde aanvragen (periode 1)",
-          "changeCloseRequestDatePeriod2": "Sluit nieuwe aanvragen (periode 2)",
-          "changeCloseDatePeriod2": "Sluit aanvaarde aanvragen (periode 2)"
-        },
-        "buttons": {
-          "cancel": "Annuleren",
-          "save": "Opslaan"
-        },
-        "messages": {
-          "success": "Datum succesvol bijgewerkt",
-          "error": "Fout bij het bijwerken van de datum. Probeer het opnieuw."
-        }
       },
       "competitionStatusDialog": {
         "title": "Competitie {status} maken?",
@@ -3392,7 +3419,7 @@
           },
           "deleteDivisionDialog": {
             "title": "Afdeling verwijderen?",
-            "body": "Weet je zeker dat je deze afdeling wilt verwijderen? Als je bevestigt, worden alle gegevens met betrekking tot deze afdeling permanent verwijderd.",
+            "body": "Weet je zeker dat je deze afdeling wilt verwijderen? Ze verdwijnt uit Badman, samen met haar ontmoetingen.",
             "buttons": {
               "cancel": "Annuleren",
               "delete": "Verwijderen"
@@ -3479,7 +3506,8 @@
         "gameUpdated": "Wedstrijd bijgewerkt",
         "presenceUpdated": "Aanwezigheid van {position} bijgewerkt",
         "confirmationUpdated": "Bevestiging van {position} bijgewerkt",
-        "encounterUpdated": "Ontmoeting bijgewerkt"
+        "encounterUpdated": "Ontmoeting bijgewerkt",
+        "lineupNotVisible": "Opstelling nog niet zichtbaar"
       },
       "inputs": {
         "present": "Aanwezig",
@@ -3538,7 +3566,11 @@
             "invalidSet3Scores": "Ongeldige set 3 scores",
             "notEnoughGamesPlayed": "Er zijn niet genoeg games gespeeld",
             "tooManyGamesPlayed": "Er zijn te veel games gespeeld",
-            "gameValidationError": "Er zijn niet genoeg games gespeeld"
+            "gameValidationError": "Er zijn niet genoeg games gespeeld",
+            "singleSet": "Een wedstrijd telt minstens twee games.",
+            "matchUndecided": "Eén game elk: vul de derde game in.",
+            "setMissing": "Vul game {set} in voor een latere game.",
+            "winnerMismatch": "De winnaar klopt niet met de games."
           }
         }
       },
@@ -3559,7 +3591,8 @@
         "playersNotSavedNoPermission": "De spelers zijn niet gewijzigd: je mag de opstelling van {team} niet wijzigen.",
         "playersNotSavedNotStarted": "De spelers zijn niet gewijzigd: de opstelling van {team} kan pas gewijzigd worden zodra de ontmoeting begonnen is.",
         "playersNotSavedWindowClosed": "De spelers zijn niet gewijzigd: de periode om de opstelling van {team} te wijzigen is voorbij.",
-        "playersNotSavedFinished": "De spelers zijn niet gewijzigd: de ontmoeting is afgelopen, dus de opstelling van {team} kan enkel nog door de federatie gecorrigeerd worden."
+        "playersNotSavedFinished": "De spelers zijn niet gewijzigd: de ontmoeting is afgelopen, dus de opstelling van {team} kan enkel nog door de federatie gecorrigeerd worden.",
+        "playersNotSavedStarted": "De spelers zijn niet gewijzigd: de ontmoeting is begonnen, dus alleen de wedstrijdleider kan de opstelling van {team} nog wijzigen."
       }
     },
     "settings": {
@@ -3629,6 +3662,10 @@
         "title": "Verplaatsingen gesloten",
         "message": "Het verplaatsen van ontmoetingen is momenteel gesloten. Probeer later opnieuw."
       },
+      "closedWindow": {
+        "opensOn": "Het verplaatsen van ontmoetingen kan vanaf {date}.",
+        "closedOn": "Het verplaatsen van ontmoetingen kon tot en met {date}."
+      },
       "encounterNotFound": "Ontmoeting niet gevonden",
       "proposals": {
         "title": "Voorstellen",
@@ -3697,6 +3734,10 @@
         "buttons": {
           "close": "Sluiten"
         },
+        "weeks": {
+          "mixed": "Gemengd",
+          "menWomen": "Heren/dames"
+        },
         "dayContent": {
           "otherEncounters": "Andere ontmoetings",
           "originalDate": "Oorspronkelijke datum",
@@ -3707,6 +3748,17 @@
             "alreadyProposedTooltip": "Deze datum is al voorgesteld"
           },
           "eventWarning": "Competitie is niet toegestaan",
+          "discouragedWarning": "Afgeraden datum: ontmoetingen mogen, maar het wordt afgeraden",
+          "holidayWarning": "Feestdag of de dag ervoor: veel sporthallen zijn gesloten",
+          "holidays": {
+            "armistice": "Wapenstilstand",
+            "christmas-eve": "Kerstavond",
+            "christmas": "Kerstmis",
+            "new-years-eve": "Oudejaarsavond",
+            "new-year": "Nieuwjaar",
+            "easter": "Pasen",
+            "easter-monday": "Paasmaandag"
+          },
           "drawer": {
             "courts": "veld(en)",
             "proposal": "Voorstel",
@@ -3720,12 +3772,18 @@
               "success": "Aanvraag verstuurd",
               "error": "Fout bij het versturen van de aanvraag",
               "duplicateDate": "Deze datum is al voorgesteld",
-              "deadlinePassed": "De deadline voor het aanvragen van datumwijzigingen is verstreken",
               "outsideCompetitionSeason": "Datum valt buiten het competitieseizoen",
               "dateNotEndorsed": "Deze datum is niet door de uitploeg goedgekeurd",
               "validationFailed": "Deze datum kon niet worden gevalideerd",
               "permissionDenied": "U hebt geen toestemming om deze actie uit te voeren",
               "invalidState": "Deze actie kan niet worden uitgevoerd in de huidige staat"
+            },
+            "otherCompetitionWeek": {
+              "title": "Week van de andere competitie",
+              "mixed": "Deze datum valt in een week van de gemengde competitie. Spelers kunnen die week al een gemengde ontmoeting hebben. Bent u zeker dat u deze datum wilt voorstellen?",
+              "menWomen": "Deze datum valt in een week van de heren- en damescompetitie. Spelers kunnen die week al een heren- of damesontmoeting hebben. Bent u zeker dat u deze datum wilt voorstellen?",
+              "confirm": "Toch voorstellen",
+              "cancel": "Annuleren"
             }
           }
         }
@@ -3748,6 +3806,38 @@
         "clubEnrollment": "Club-inschrijvingsupdate",
         "default": "Melding"
       }
+    },
+    "profileClaims": {
+      "title": "Aanvragen om een profiel te claimen",
+      "description": "Deze spelers willen hun login koppelen aan een profiel waarvan het e-mailadres niet overeenkomt met hun geverifieerde e-mailadres. Controleer of het profiel echt van die persoon is voor je goedkeurt.",
+      "empty": "Er zijn geen openstaande aanvragen.",
+      "columns": {
+        "player": "Speler",
+        "memberId": "Lidnummer",
+        "email": "E-mailadres login",
+        "requestedOn": "Aangevraagd op",
+        "actions": "Acties"
+      },
+      "emailVerified": "Geverifieerd",
+      "emailNotVerified": "Niet geverifieerd",
+      "noEmail": "Geen e-mailadres",
+      "playerRemoved": "Profiel verwijderd",
+      "approve": "Goedkeuren",
+      "reject": "Weigeren",
+      "messages": {
+        "approved": "Aanvraag goedgekeurd. Het profiel is nu aan de login gekoppeld.",
+        "rejected": "Aanvraag geweigerd."
+      },
+      "errors": {
+        "load": "De aanvragen konden niet geladen worden.",
+        "cannotDecide": "Over deze aanvraag kan niet meer beslist worden: ze is al behandeld, het profiel bestaat niet meer, of de login is intussen aan een profiel gekoppeld.",
+        "notFound": "Deze aanvraag bestaat niet meer.",
+        "permissionDenied": "Je mag niet beslissen over deze aanvraag.",
+        "generic": "Er ging iets mis. Probeer het opnieuw."
+      }
+    },
+    "errors": {
+      "reference": "Referentie: {reference}"
     }
   }
 }

@@ -1,4 +1,11 @@
-import { User } from "@badman/backend-authorization";
+import { clubOfAvailability, clubOfAvailabilityLocation } from "../location/location.policies";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  Permission,
+  Public,
+} from "@badman/backend-authorization";
 import {
   Availability,
   AvailabilityNewInput,
@@ -6,12 +13,13 @@ import {
   AvailiblyDayType,
   ExceptionType,
   Location,
-  Player,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs } from "../../utils";
+import { IsUUID } from "@badman/utils";
+import { GraphQLError } from "graphql";
+import { ErrorCode, ListArgs } from "../../utils";
 
 @Resolver(() => Availability)
 export class AvailabilitysResolver {
@@ -19,11 +27,13 @@ export class AvailabilitysResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Availability)
   async availability(@Args("id", { type: () => ID }) id: string): Promise<Availability | null> {
     return Availability.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Availability])
   async availabilities(
     @Args() listArgs: ListArgs
@@ -31,6 +41,7 @@ export class AvailabilitysResolver {
     return Availability.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [AvailiblyDayType], { nullable: true })
   async days(@Parent() availability: Availability) {
     return availability.days?.map((day) => ({
@@ -40,6 +51,7 @@ export class AvailabilitysResolver {
     }));
   }
 
+  @Public()
   @ResolveField(() => [ExceptionType], { nullable: true })
   async exceptions(@Parent() availability: Availability) {
     // return availability.exceptions and map the start en end as date
@@ -52,10 +64,13 @@ export class AvailabilitysResolver {
       }));
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfAvailabilityLocation),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Availability)
   async createAvailability(
-    @Args("data") newAvailibilityData: AvailabilityNewInput,
-    @User() user: Player
+    @Args("data") newAvailibilityData: AvailabilityNewInput
   ): Promise<Availability> {
     const transaction = await this._sequelize.transaction();
     try {
@@ -65,10 +80,6 @@ export class AvailabilitysResolver {
 
       if (!dbLocation) {
         throw new NotFoundException(`${Location.name}: ${newAvailibilityData.locationId}`);
-      }
-
-      if (!(await user.hasAnyPermission([`${dbLocation.clubId}_edit:location`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to change the availiblies`);
       }
 
       const dbAvailability = await Availability.create({ ...newAvailibilityData }, { transaction });
@@ -82,10 +93,13 @@ export class AvailabilitysResolver {
     }
   }
 
+  @Authorize(
+    clubClaim(Permission.EditLocation, clubOfAvailability),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Availability)
   async updateAvailability(
-    @Args("data") updateAvailibilityData: AvailabilityUpdateInput,
-    @User() user: Player
+    @Args("data") updateAvailibilityData: AvailabilityUpdateInput
   ): Promise<Availability> {
     const transaction = await this._sequelize.transaction();
     try {
@@ -103,13 +117,18 @@ export class AvailabilitysResolver {
         throw new NotFoundException(`${Availability.name}: ${updateAvailibilityData.id}`);
       }
 
-      if (
-        !(await user.hasAnyPermission([
-          `${dbAvailability.location?.clubId}_edit:location`,
-          "edit-any:club",
-        ]))
-      ) {
-        throw new UnauthorizedException(`You do not have permission to change the availiblies`);
+      // An availability may move to another location of the same club only (BAD-469).
+      const locationId = updateAvailibilityData.locationId;
+      if (locationId !== undefined && locationId !== dbAvailability.locationId) {
+        const location =
+          locationId && IsUUID(locationId)
+            ? await Location.findByPk(locationId, { attributes: ["id", "clubId"], transaction })
+            : null;
+        if (!location || location.clubId !== dbAvailability.location?.clubId) {
+          throw new GraphQLError("The location must belong to the same club", {
+            extensions: { code: ErrorCode.BAD_USER_INPUT, field: "locationId" },
+          });
+        }
       }
 
       // make sure end dates are filled in

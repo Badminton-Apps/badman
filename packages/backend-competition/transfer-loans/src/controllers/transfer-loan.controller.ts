@@ -1,9 +1,8 @@
+import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { File, UploadGuard } from "@badman/backend-utils";
 import { MultipartValue, MultipartFile } from "@fastify/multipart";
 import { Controller, Logger, Post, Res, UseGuards } from "@nestjs/common";
 import { FastifyReply } from "fastify";
-import "multer";
-import { ChangeTransferGuard } from "../guards";
 import { LoansService } from "../services/loans.service.ts";
 import { TransferService } from "../services/transfers.service";
 
@@ -18,9 +17,10 @@ export class TransferLoanController {
     private readonly _loansService: LoansService
   ) {}
 
+  // The global PolicyGuard checks the marker before UploadGuard reads the multipart body.
+  @Authorize(globalClaim(Permission.ChangeTransfer))
   @Post("process")
-  // Guards run in order: authorize before UploadGuard reads the multipart body.
-  @UseGuards(ChangeTransferGuard, UploadGuard)
+  @UseGuards(UploadGuard)
   async process(@File() file: MultipartFile, @Res() res: FastifyReply) {
     const buffer = await file.toBuffer();
     const transferOrLoan = (file.fields["transferOrLoan"] as MultipartValue)?.value;

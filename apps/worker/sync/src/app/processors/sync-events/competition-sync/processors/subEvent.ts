@@ -6,7 +6,7 @@ import {
 } from "@badman/backend-database";
 import { isBefore } from "date-fns";
 import { Op } from "sequelize";
-import { StepOptions, StepProcessor } from "../../../../processing";
+import { StepOptions, StepProcessor, StopProcess } from "../../../../processing";
 import {
   VisualService,
   XmlGenderID,
@@ -39,7 +39,8 @@ export class CompetitionSyncSubEventProcessor extends StepProcessor {
     super(options);
   }
 
-  public async process(): Promise<SubEventStepData[]> {
+  /** The sub-events, or `{ stop: true }` when an event type is unknown: the sync stops there. */
+  public async process(): Promise<SubEventStepData[] | StopProcess> {
     if (!this.event) {
       throw new NotFoundException(`${EventCompetition.name} not found`);
     }
@@ -93,9 +94,7 @@ export class CompetitionSyncSubEventProcessor extends StepProcessor {
       let type = this.getEventType(xmlEvent);
       if (!type) {
         this.logger.warn(`No event type found for ${xmlEvent.Name} (${xmlEvent.GenderID})`);
-        return {
-          stop: true,
-        } as any;
+        return { stop: true };
       }
 
       if (!dbSubEvent) {

@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import {
   DrawCompetition,
   DrawCompetitionUpdateInput,
@@ -11,13 +11,13 @@ import {
   SubEventCompetition,
 } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
-import { sortStanding } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { promotionFlags, sortStanding } from "@badman/utils";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { SubEventCompetitionLoaderService } from "../../../loaders";
 import { ListArgs } from "../../../utils";
-import { Sync, SyncQueue } from "@badman/backend-queue";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
 
@@ -33,6 +33,7 @@ export class DrawCompetitionResolver {
     private readonly subEventLoader: SubEventCompetitionLoaderService
   ) {}
 
+  @Public()
   @Query(() => DrawCompetition)
   async drawCompetition(@Args("id", { type: () => ID }) id: string): Promise<DrawCompetition> {
     const drawCompetition = await DrawCompetition.findByPk(id);
@@ -43,21 +44,25 @@ export class DrawCompetitionResolver {
     return drawCompetition;
   }
 
+  @Public()
   @Query(() => [DrawCompetition])
   async drawCompetitions(@Args() listArgs: ListArgs): Promise<DrawCompetition[]> {
     return DrawCompetition.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => SubEventCompetition)
   async subEventCompetition(@Parent() draw: DrawCompetition): Promise<SubEventCompetition> {
     return this.subEventLoader.load(draw.subeventId) as Promise<SubEventCompetition>;
   }
 
+  @Public()
   @ResolveField(() => [EventEntry])
   async eventEntries(@Parent() draw: DrawCompetition): Promise<EventEntry[]> {
     return draw.getEventEntries();
   }
 
+  @Public()
   @ResolveField(() => [EncounterCompetition])
   async encounterCompetitions(
     @Parent() draw: DrawCompetition,
@@ -66,15 +71,11 @@ export class DrawCompetitionResolver {
     return draw.getEncounterCompetitions(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => DrawCompetition)
   async updateDrawCompetition(
-    @User() user: Player,
     @Args("data") updateDrawCompetitionData: DrawCompetitionUpdateInput
   ): Promise<DrawCompetition> {
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to update a competition`);
-    }
-
     // if no transaction is passed, create a new one
     const transaction = await this._sequelize.transaction();
 
@@ -105,21 +106,15 @@ export class DrawCompetitionResolver {
         // sort the standings by place
         standings.sort(sortStanding);
 
-        // reset the risers and fallers
-        for (const standing of standings) {
-          standing.riser = false;
-          standing.faller = false;
-        }
-
-        // calculate the risers and fallers
-
-        standings
-          .slice(0, updateDrawCompetitionData.risers)
-          .forEach((standing) => (standing.riser = true));
-
-        standings
-          .slice(standings.length - (updateDrawCompetitionData.fallers ?? 0), standings.length)
-          .forEach((standing) => (standing.faller = true));
+        // Promoted or relegated by the new numbers (C320 art. 31; BAD-403).
+        // A number left out of the update keeps its stored value.
+        const risers = updateDrawCompetitionData.risers ?? drawCompetitionDb.risers;
+        const fallers = updateDrawCompetitionData.fallers ?? drawCompetitionDb.fallers;
+        standings.forEach((standing, i) => {
+          const { riser, faller } = promotionFlags(i + 1, standings.length, risers, fallers);
+          standing.riser = riser;
+          standing.faller = faller;
+        });
 
         // save the standings
         for (const standing of standings) {
@@ -129,10 +124,15 @@ export class DrawCompetitionResolver {
         }
       }
 
-      // Update db
-      const result = await drawCompetitionDb.update(updateDrawCompetitionData, {
-        transaction,
-      });
+      // Update db. A missing or null number keeps the stored one.
+      const result = await drawCompetitionDb.update(
+        {
+          ...updateDrawCompetitionData,
+          risers: updateDrawCompetitionData.risers ?? drawCompetitionDb.risers,
+          fallers: updateDrawCompetitionData.fallers ?? drawCompetitionDb.fallers,
+        },
+        { transaction }
+      );
 
       // Commit transaction
       await transaction.commit();
@@ -145,6 +145,7 @@ export class DrawCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Mutation(() => [DrawCompetition])
   async updateDrawCompetitions(
     @User() user: Player,
@@ -152,14 +153,10 @@ export class DrawCompetitionResolver {
     updateDrawCompetitionData: DrawCompetitionUpdateInput[]
   ): Promise<DrawCompetition[]> {
     // update all draw competitions in a transaction
-    if (!(await user.hasAnyPermission([`edit:competition`]))) {
-      throw new UnauthorizedException(`You do not have permission to update a competition`);
-    }
-
     const results = [];
     for (const data of updateDrawCompetitionData) {
       try {
-        const result = await this.updateDrawCompetition(user, data);
+        const result = await this.updateDrawCompetition(data);
         results.push(result);
       } catch (error) {
         this.logger.error(error);
@@ -170,16 +167,13 @@ export class DrawCompetitionResolver {
     return results;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateDrawCompetitionRankingPoints(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -229,15 +223,12 @@ export class DrawCompetitionResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateStandingDraw(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string
   ) {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     const draw = await DrawCompetition.findByPk(drawId, {
       attributes: ["id"],
     });
@@ -251,10 +242,7 @@ export class DrawCompetitionResolver {
       {
         drawId: draw.id,
       },
-      {
-        removeOnComplete: true,
-        removeOnFail: 1,
-      }
+      jobOptions(Sync.ScheduleRecalculateStandingCompetitionDraw)
     );
 
     return true;
