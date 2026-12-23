@@ -61,8 +61,11 @@ export class TournamentSyncPointProcessor extends StepProcessor {
                 where: { systemId: rankingSystem.id },
               },
               {
+                // Deleted players too, like the points worker, so a game's points do not
+                // change between a sync run and a recalculation (BAD-475).
                 model: Player,
                 attributes: ["id"],
+                paranoid: false,
               },
             ],
             transaction: this.transaction,

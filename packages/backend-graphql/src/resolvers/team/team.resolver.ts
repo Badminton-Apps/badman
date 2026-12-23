@@ -624,6 +624,17 @@ export class TeamsResolver {
             transaction,
           });
           await dbTeam.removePlayers(removePlayers, { transaction });
+          // Same audit entry as removePlayerFromTeam (BAD-473).
+          await AuditService.recordMany(
+            removePlayers.map((player) => ({
+              action: LoggingAction.RecordDeleted,
+              actorId: user.id,
+              entity: "Team" as const,
+              id: dbTeam.id,
+              before: { playerId: player.id },
+            })),
+            transaction
+          );
         }
 
         if (playersToAdd.length > 0) {
@@ -1260,7 +1271,7 @@ export class TeamsResolver {
   }
 
   @Authorize(
-    teamClaim(Permission.EditTeam, (args: { teamId: string }) => args.teamId),
+    teamClaim(Permission.EditTeam, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
     globalClaim(Permission.EditAnyClub)
   )
   @Mutation(() => PlayerWithTeamMembershipType, {

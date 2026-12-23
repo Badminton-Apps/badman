@@ -136,9 +136,11 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       this._entries.push({ entry, xmlTeamName: item });
     }
 
+    // Deleted teams are read too: a team that could not be restored stays deleted
+    // but keeps its entry and standing, as logStillDeleted promises (BAD-475).
     const entries = await draw.getEventEntries({
       transaction: this.transaction,
-      include: [{ model: Team }],
+      include: [{ model: Team, paranoid: false }],
     });
 
     // remove entries where the team is of the wrong season

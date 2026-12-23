@@ -1,4 +1,4 @@
-import { EventEntry, Team } from "@badman/backend-database";
+import { basePlayerIds, EventEntry, Team } from "@badman/backend-database";
 import { EnrollmentValidationService, TeamEnrollmentOutput } from "@badman/backend-enrollment";
 import { Injectable, Logger, Scope } from "@nestjs/common";
 import DataLoader from "dataloader";
@@ -59,9 +59,7 @@ export class EnrollmentValidationCacheService {
             basePlayers: t.entry?.meta?.competition?.players,
             // The enrollment is checked on its base players only, as on submit: the team's
             // player list fills from line-ups during the season (S1-V6, BAD-497).
-            players: t.entry?.meta?.competition?.players
-              ?.map((p) => p.id)
-              .filter((id): id is string => !!id),
+            players: basePlayerIds(t.entry),
             subEventId: t.entry?.subEventId,
             clubId: t.clubId,
           })),

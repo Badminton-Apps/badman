@@ -361,12 +361,20 @@ export class UpdateRankingService {
     players: Player[],
     transaction?: Transaction
   ) {
-    const clubs = await Club.findAll({
-      attributes: ["id", "name", "fullName"],
-      transaction,
-    });
+    // Deleted clubs too, active ones first, so a name that only matches a deleted club is
+    // recognised. Such a club is not restored: a name is too weak a match to undo a deliberate
+    // delete. The competition sync, which matches on the federation club number, does restore
+    // (BAD-475).
+    const clubs = activeFirst(
+      await Club.findAll({
+        attributes: ["id", "name", "fullName", "deletedAt", "deletedById"],
+        paranoid: false,
+        transaction,
+      })
+    );
     const newClubMemberships: InferCreationAttributes<ClubPlayerMembership>[] = [];
     const processedPlayers = new Set<string>();
+    const reportedDeletedClubs = new Set<string>();
 
     for (const row of data) {
       // print progress every 100 players
@@ -390,8 +398,23 @@ export class UpdateRankingService {
             c.name?.toLowerCase() === row.clubName?.toLowerCase() ||
             c.fullName?.toLowerCase() === row.clubName?.toLowerCase()
         );
+        if (club?.deletedAt) {
+          // Reported once per club, not per member; no membership is created there.
+          if (!reportedDeletedClubs.has(club.id)) {
+            reportedDeletedClubs.add(club.id);
+            this._logger.error(
+              `Club ${club.id} stays deleted during the members import: the file names it (${row.clubName}), but a club matched by name is not restored`
+            );
+          }
+          processedPlayers.add(player.id);
+          continue;
+        }
+
         if (club) {
+          // Memberships at deleted clubs too, so they are ended when the player moved on.
           const playerClubs = (await player.getClubs({
+            paranoid: false,
+            transaction,
             include: [
               {
                 model: ClubPlayerMembership,
