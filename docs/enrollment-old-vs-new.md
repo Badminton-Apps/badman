@@ -240,7 +240,7 @@ OLD cascade (`badman/libs/frontend/pages/competition/team-enrollment/src/pages/t
 Both versions:
 
 - Filter the player picker by team type (`MX` accepts both genders, `M` / `F` filter accordingly).
-- Distinguish `basePlayers` (REGULAR membership) from `backupPlayers` (BACKUP membership).
+- Distinguish `basePlayers` (REGULAR membership) from `backupPlayers` (BACKUP membership). Since BAD-497 (S1-V6) the backend no longer writes the team's player list on enrollment and has one list per team; see [`team-player-list-rules.md`](team-player-list-rules.md).
 - Treat the captain as a separately‑set player ID per team.
 
 Where they diverge:

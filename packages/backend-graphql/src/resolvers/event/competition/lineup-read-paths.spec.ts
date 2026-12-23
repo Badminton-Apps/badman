@@ -43,9 +43,9 @@ const KNOWN_READS: Record<string, { count: number; why: string }> = {
     count: 2,
     why: "tournament games, no line-ups",
   },
-  "backend-graphql/src/resolvers/event/enrollment-validation-cache.service.ts": {
+  "backend-graphql/src/resolvers/team/team-player-list.ts": {
     count: 1,
-    why: "team players, not a line-up",
+    why: "after saving a line-up: the team's other line-ups decide who stays on its list; nothing is returned (BAD-497)",
   },
   "backend-graphql/src/resolvers/team/team-association.service.ts": {
     count: 1,

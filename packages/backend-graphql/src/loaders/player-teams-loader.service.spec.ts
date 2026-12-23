@@ -45,7 +45,7 @@ describe("PlayerTeamsLoaderService", () => {
     expect(TeamPlayerMembership.findAll).toHaveBeenCalledWith({
       where: { playerId: { [Op.in]: ["p1", "p2", "p3"] } },
     });
-    expect(findTeams).toHaveBeenCalledTimes(1);
+    expect(findTeams).toHaveBeenCalledTimes(2);
     expect(findTeams).toHaveBeenCalledWith({
       where: { [Op.and]: [{ season: 2025 }, { id: { [Op.in]: ["t1", "t2", "old"] } }] },
     });
@@ -82,6 +82,33 @@ describe("PlayerTeamsLoaderService", () => {
     });
   });
 
+  it("adds the teams a player captains without being on their list (S1-V6, BAD-497)", async () => {
+    jest
+      .spyOn(TeamPlayerMembership, "findAll")
+      .mockResolvedValue([{ playerId: "p1", teamId: "t1" }] as never);
+    const captained = Object.assign(team("t2"), { captainId: "p1" });
+    const onListToo = Object.assign(team("t1"), { captainId: "p1" });
+    const findTeams = jest
+      .spyOn(Team, "findAll")
+      .mockResolvedValueOnce([team("t1")] as never)
+      .mockResolvedValueOnce([onListToo, captained] as never);
+
+    const [p1, p2] = await Promise.all([
+      service.teams("p1", { season: 2025 }),
+      service.teams("p2", { season: 2025 }),
+    ]);
+
+    expect(findTeams).toHaveBeenCalledTimes(2);
+    expect(findTeams).toHaveBeenLastCalledWith({
+      where: { [Op.and]: [{ season: 2025 }, { captainId: { [Op.in]: ["p1", "p2"] } }] },
+    });
+    // t1 once, with its membership; t2 without one.
+    expect(p1.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(p1[0].TeamPlayerMembership).toEqual({ playerId: "p1", teamId: "t1" });
+    expect(p1[1].TeamPlayerMembership).toBeUndefined();
+    expect(p2).toEqual([]);
+  });
+
   it("runs one batch per distinct filter", async () => {
     jest.spyOn(TeamPlayerMembership, "findAll").mockResolvedValue([] as never);
     const findTeams = jest.spyOn(Team, "findAll").mockResolvedValue([] as never);
@@ -92,7 +119,8 @@ describe("PlayerTeamsLoaderService", () => {
     ]);
 
     expect(TeamPlayerMembership.findAll).toHaveBeenCalledTimes(2);
-    expect(findTeams).not.toHaveBeenCalled();
+    // Only the captain lookups: nobody had a membership.
+    expect(findTeams).toHaveBeenCalledTimes(2);
   });
 
   it("only batches plain filters: operators make the caller keep its own query", () => {

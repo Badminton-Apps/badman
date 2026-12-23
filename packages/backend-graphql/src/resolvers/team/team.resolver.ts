@@ -37,6 +37,7 @@ import {
   mergeBaseLevels,
   SubEventTypeEnum,
   TeamMembershipType,
+  TeamPlayerAddedVia,
   LoggingAction,
 } from "@badman/utils";
 import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
@@ -213,8 +214,10 @@ export class TeamsResolver {
         where: { id: players.map((p) => p.id) },
         transaction,
       });
+      // A player is on the list once (unique per team and player, BAD-497).
+      const uniquePlayers = [...new Map(players.map((p) => [p.id, p])).values()];
       await Promise.all(
-        players.map(async (player) => {
+        uniquePlayers.map(async (player) => {
           const dbPlayer = dbPlayers.find((p) => p.id === player.id);
           if (!dbPlayer) {
             this.logger.warn({
@@ -228,7 +231,8 @@ export class TeamsResolver {
             });
           }
           await teamDb.addPlayer(dbPlayer, {
-            through: { membershipType: player.membershipType, start: new Date() },
+            // One list per team: regular/backup is no longer asked (S1-V6, BAD-497).
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         })
@@ -628,7 +632,7 @@ export class TeamsResolver {
             transaction,
           });
           await dbTeam.addPlayers(addPlayers, {
-            through: { start: new Date() },
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         }
@@ -900,11 +904,17 @@ export class TeamsResolver {
       throw new NotFoundException(playerId);
     }
 
-    await team.addPlayer(player, {
-      through: {
-        start: new Date(),
-      },
-    });
+    // A player already on the list (e.g. through a line-up) stays from their first day: only
+    // how they joined changes, so a line-up change no longer takes them off (BAD-497).
+    const [updated] = await TeamPlayerMembership.update(
+      { addedVia: TeamPlayerAddedVia.MANUAL, end: null as unknown as Date },
+      { where: { teamId: team.id, playerId: player.id } }
+    );
+    if (updated === 0) {
+      await team.addPlayer(player, {
+        through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
+      });
+    }
 
     return team;
   }
@@ -1253,7 +1263,10 @@ export class TeamsResolver {
     teamClaim(Permission.EditTeam, (args: { teamId: string }) => args.teamId),
     globalClaim(Permission.EditAnyClub)
   )
-  @Mutation(() => PlayerWithTeamMembershipType)
+  @Mutation(() => PlayerWithTeamMembershipType, {
+    deprecationReason:
+      "There is one player list per team; regular and backup are no longer told apart (BAD-497).",
+  })
   async updateTeamPlayerMembership(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,

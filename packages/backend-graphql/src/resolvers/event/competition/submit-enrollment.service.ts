@@ -108,7 +108,6 @@ export class SubmitEnrollmentService {
         preferredDay: team.preferredDay,
         preferredTime: team.preferredTime,
         prefferedLocationId: team.preferredLocationId,
-        players: team.players,
         txId,
         txIndex: i,
         allowOtherClubLink,

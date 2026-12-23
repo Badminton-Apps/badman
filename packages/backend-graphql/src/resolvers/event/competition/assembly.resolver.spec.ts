@@ -14,15 +14,22 @@ import { RankingSystemService } from "@badman/backend-ranking";
 import * as Sentry from "@sentry/nestjs";
 import { AssemblyResolver, mergeLineUp } from "./assembly.resolver";
 import { ErrorCode } from "../../../utils/error-codes";
+import { Sequelize } from "sequelize-typescript";
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
+import { syncTeamPlayersFromLineUp } from "../../team/team-player-list";
 
 jest.mock("@sentry/nestjs", () => ({ captureException: jest.fn() }));
+jest.mock("../../team/team-player-list", () => ({
+  syncTeamPlayersFromLineUp: jest.fn().mockResolvedValue(undefined),
+}));
 
 describe("AssemblyResolver", () => {
   let resolver: AssemblyResolver;
   let mockAssemblyService: { validate: jest.Mock; anyRuleBlocks: jest.Mock };
   let mockRankingSystemService: { getPrimary: jest.Mock; getById: jest.Mock };
   let mockEncounterGamesService: { generateGames: jest.Mock };
+
+  const fakeSequelize = { transaction: jest.fn() };
 
   const buildUser = (id = "user-uuid", allowed = true) =>
     ({
@@ -45,6 +52,7 @@ describe("AssemblyResolver", () => {
         { provide: AssemblyValidationService, useValue: mockAssemblyService },
         { provide: RankingSystemService, useValue: mockRankingSystemService },
         { provide: EncounterGamesGenerationService, useValue: mockEncounterGamesService },
+        { provide: Sequelize, useValue: fakeSequelize },
       ],
     }).compile();
 
@@ -971,6 +979,73 @@ describe("AssemblyResolver", () => {
         mockEncounterGamesService.generateGames.mockRejectedValue(new Error("generation failed"));
 
         await expect(resolver.createAssembly(buildUser(), input)).resolves.toBe(newAssembly);
+      });
+    });
+
+    describe("team player list after saving (BAD-497)", () => {
+      const sync = syncTeamPlayersFromLineUp as jest.Mock;
+
+      beforeEach(() => sync.mockReset().mockResolvedValue(undefined));
+
+      it("puts the players of a first line-up on the list", async () => {
+        const newAssembly = {
+          id: "a-new",
+          assembly: { single1: "p1" },
+        } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([newAssembly, true]);
+
+        await resolver.createAssembly(buildUser(), { ...input, single1: "p1" });
+
+        expect(sync).toHaveBeenCalledWith(fakeSequelize, {
+          teamId: "t-uuid",
+          encounterId: "enc-uuid",
+          before: undefined,
+          after: { single1: "p1" },
+          started: false,
+          actorId: "user-uuid",
+        });
+      });
+
+      it("passes the stored line-up and the new one when the line-up changes", async () => {
+        // Like a real update, the row holds the new line-up afterwards (F5).
+        const existing = {
+          id: "a-existing",
+          assembly: { single1: "p1", single2: "p2" },
+        } as unknown as Assembly & { update: jest.Mock };
+        existing.update = jest.fn(async (data: Partial<Assembly>) => {
+          existing.assembly = data.assembly;
+          return existing;
+        });
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([existing, false]);
+
+        await resolver.createAssembly(buildUser(), { ...input, single1: "p9" });
+
+        expect(sync).toHaveBeenCalledWith(
+          fakeSequelize,
+          expect.objectContaining({
+            before: { single1: "p1", single2: "p2" },
+            after: expect.objectContaining({ single1: "p9", single2: "p2" }),
+            started: false,
+          })
+        );
+      });
+
+      it("still returns the saved line-up when updating the list fails", async () => {
+        const newAssembly = { id: "a-new", assembly: {} } as unknown as Assembly;
+        jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([newAssembly, true]);
+        sync.mockRejectedValue(new Error("list failed"));
+
+        await expect(resolver.createAssembly(buildUser(), input)).resolves.toBe(newAssembly);
+        expect(Sentry.captureException).toHaveBeenCalled();
+        expect(mockEncounterGamesService.generateGames).toHaveBeenCalledWith("enc-uuid");
+      });
+
+      it("does not touch the list when the save fails", async () => {
+        jest.spyOn(Assembly, "findOrCreate").mockRejectedValue(new Error("db error"));
+
+        await resolver.createAssembly(buildUser(), input);
+
+        expect(sync).not.toHaveBeenCalled();
       });
     });
 

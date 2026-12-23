@@ -314,7 +314,23 @@ export class PlayersResolver {
     ) {
       return this.playerTeamsLoader.teams(player.id, args.where);
     }
-    return player.getTeams(args);
+    const teams = await player.getTeams(args);
+    // The captain always sees the team, also when not on its list (S1-V6, BAD-497), as on the
+    // batched path. Not for a paged query (it would add to every page) or a filter on the
+    // membership, which a captained team does not have.
+    if (
+      !player.id ||
+      listArgs.take != null ||
+      listArgs.skip ||
+      mentionsTeamMembership(args.where)
+    ) {
+      return teams;
+    }
+    const captained = await Team.findAll({
+      where: { [Op.and]: [args.where, { captainId: player.id }] },
+    });
+    const listed = new Set(teams.map((team) => team.id));
+    return [...teams, ...captained.filter((team) => !listed.has(team.id))];
   }
 
   @Public()
@@ -792,4 +808,15 @@ function loginSubChange(stored: string | null | undefined, sent: string | null |
   throw new GraphQLError("A login is linked through the profile claim", {
     extensions: { code: ErrorCode.BAD_USER_INPUT, field: "sub" },
   });
+}
+
+/** Whether a team filter refers to the player's membership (`$TeamPlayerMembership.…$`). */
+function mentionsTeamMembership(where: unknown): boolean {
+  if (Array.isArray(where)) return where.some(mentionsTeamMembership);
+  if (!where || typeof where !== "object") return false;
+  const record = where as Record<string | symbol, unknown>;
+  return (
+    Object.keys(record).some((key) => key.includes("TeamPlayerMembership")) ||
+    Reflect.ownKeys(record).some((key) => mentionsTeamMembership(record[key]))
+  );
 }
