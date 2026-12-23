@@ -2623,6 +2623,7 @@ export type I18nTranslations = {
                             "successAdd": string;
                             "successEdit": string;
                             "error": string;
+                            "successAddSetBasePlayers": string;
                         };
                         "buttons": {
                             "cancel": string;
