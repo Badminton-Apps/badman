@@ -3,6 +3,7 @@ import path, { join } from "path";
 import { TranslateController } from "./controllers";
 import { I18nModule, QueryResolver } from "nestjs-i18n";
 import fs from "fs";
+import { FallbackJsonLoader } from "./loaders";
 
 // This file compiles to packages/backend-translate/dist/, so two levels up is
 // packages/. The generated i18n types are written into the utils package's
@@ -21,6 +22,7 @@ export type I18nPath = Path<I18nTranslations>;`;
   imports: [
     I18nModule.forRootAsync({
       resolvers: [{ use: QueryResolver, options: ["lang"] }],
+      loader: FallbackJsonLoader,
 
       useFactory: () => {
         // check if generated director/file exists
