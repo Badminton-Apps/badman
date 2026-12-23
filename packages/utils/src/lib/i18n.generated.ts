@@ -2624,6 +2624,11 @@ export type I18nTranslations = {
                             "successEdit": string;
                             "error": string;
                             "successAddSetBasePlayers": string;
+                            "enrollmentClosed": string;
+                            "captainNotMember": string;
+                            "locationNotOfClub": string;
+                            "permissionDenied": string;
+                            "savedEnrollmentRefused": string;
                         };
                         "buttons": {
                             "cancel": string;
@@ -4134,6 +4139,9 @@ export type I18nTranslations = {
                     "permissionDenied": string;
                     "generic": string;
                 };
+            };
+            "errors": {
+                "reference": string;
             };
             "editClubPage": {
                 "locations": {

@@ -2605,7 +2605,12 @@
             "successAdd": "Team is added",
             "successEdit": "Team is updated",
             "error": "Something went wrong. Please try again.",
-            "successAddSetBasePlayers": "Team is added. Set its base players in the enrollment."
+            "successAddSetBasePlayers": "Team is added. Set its base players in the enrollment.",
+            "enrollmentClosed": "The enrollment period is closed. Only Badminton Vlaanderen can add teams or change divisions now.",
+            "captainNotMember": "The captain must be a confirmed member of the club.",
+            "locationNotOfClub": "The preferred location must belong to the club.",
+            "permissionDenied": "You don't have permission to manage this club's teams.",
+            "savedEnrollmentRefused": "The team is saved, but its division was not changed."
           },
           "buttons": {
             "cancel": "Cancel",
@@ -3461,7 +3466,7 @@
       },
       "deleteCompetitionDialog": {
         "title": "Delete competition?",
-        "body": " Are you sure you want to delete this competition? If you confirm, all data related to this competition will be permanently deleted.",
+        "body": "Are you sure you want to delete this competition? It will be removed from Badman together with its divisions and encounters.",
         "buttons": {
           "cancel": "Cancel",
           "delete": "Delete"
@@ -3635,7 +3640,7 @@
           },
           "deleteDivisionDialog": {
             "title": "Delete division?",
-            "body": "Are you sure you want to delete this division? If you confirm, all data related to this division will be permanently deleted.",
+            "body": "Are you sure you want to delete this division? It will be removed from Badman together with its encounters.",
             "buttons": {
               "cancel": "Cancel",
               "delete": "Delete"
@@ -4051,6 +4056,9 @@
         "permissionDenied": "You may not decide on this request.",
         "generic": "Something went wrong. Please try again."
       }
+    },
+    "errors": {
+      "reference": "Reference: {reference}"
     }
   }
 }

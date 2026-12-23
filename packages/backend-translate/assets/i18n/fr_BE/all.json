@@ -701,7 +701,7 @@
     },
     "deleteCompetitionDialog": {
       "title": "Supprimer la compétition ?",
-      "body": "Êtes-vous sûr de vouloir supprimer cette compétition ? Si vous confirmez, toutes les données liées à cette compétition seront définitivement supprimées.",
+      "body": "Êtes-vous sûr de vouloir supprimer cette compétition ? Elle sera retirée de Badman avec ses divisions et ses rencontres.",
       "buttons": {
         "cancel": "Annuler",
         "delete": "Supprimer"
@@ -835,7 +835,7 @@
         },
         "deleteDivisionDialog": {
           "title": "Supprimer la division ?",
-          "body": "Êtes-vous sûr de vouloir supprimer cette division ? Si vous confirmez, toutes les données liées à cette division seront définitivement supprimées.",
+          "body": "Êtes-vous sûr de vouloir supprimer cette division ? Elle sera retirée de Badman avec ses rencontres.",
           "buttons": {
             "cancel": "Annuler",
             "delete": "Supprimer"
@@ -2342,7 +2342,12 @@
         "addEditTeamDialog": {
           "messages": {
             "error": "Une erreur s'est produite. Veuillez réessayer.",
-            "successAddSetBasePlayers": "L'équipe a été ajoutée. Définissez ses joueurs de base dans l'inscription."
+            "successAddSetBasePlayers": "L'équipe a été ajoutée. Définissez ses joueurs de base dans l'inscription.",
+            "enrollmentClosed": "La période d'inscription est terminée. Seul Badminton Vlaanderen peut désormais ajouter des équipes ou modifier les divisions.",
+            "captainNotMember": "Le capitaine doit être un membre confirmé du club.",
+            "locationNotOfClub": "Le lieu préféré doit appartenir au club.",
+            "permissionDenied": "Vous n'avez pas les droits nécessaires pour gérer les équipes de ce club.",
+            "savedEnrollmentRefused": "L'équipe a été enregistrée, mais sa division n'a pas été modifiée."
           }
         }
       },
@@ -2498,6 +2503,9 @@
           }
         }
       }
+    },
+    "errors": {
+      "reference": "Référence : {reference}"
     }
   }
 }
