@@ -25,9 +25,11 @@ import {
   HasOneSetAssociationMixin,
   InferAttributes,
   InferCreationAttributes,
+  Op,
 } from "sequelize";
 import {
   BeforeCreate,
+  BeforeSave,
   BelongsToMany,
   Column,
   DataType,
@@ -39,9 +41,9 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 import { ClubWithPlayerMembershipType, TeamWithPlayerMembershipType } from "../_interception";
+import { playerAccountField, playerDetailsField, playerSubField } from "../player-field-visibility";
 import { Slugify } from "../types";
 import { Relation } from "../wrapper";
 import { ClubPlayerMembership } from "./club-player-membership.model";
@@ -54,8 +56,17 @@ import { Claim, PlayerClaimMembership, PlayerRoleMembership, Role } from "./secu
 import { TeamPlayerMembership } from "./team-player-membership.model";
 import { Team } from "./team.model";
 
+/** A login subject as stored on a player: trimmed, and NULL for an empty or placeholder value. */
+export function normaliseLoginSub(sub: string | null | undefined): string | null {
+  const trimmed = sub?.trim();
+  if (!trimmed || trimmed.toUpperCase() === "N/A") return null;
+  return trimmed;
+}
+
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted players.
+  paranoid: true,
   schema: "public",
 })
 @ObjectType("Player", { description: "A player is also a logged in user" })
@@ -73,11 +84,16 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
-  @Field(() => String, { nullable: true })
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
+  @Field(() => String, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.STRING)
   email?: string;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.STRING)
   phone?: string;
 
@@ -85,16 +101,23 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.STRING)
   gender?: "M" | "F";
 
-  @Field(() => Date, { nullable: true })
+  @Field(() => Date, { nullable: true, middleware: [playerDetailsField] })
   @Column(DataType.DATE)
   birthDate?: Date;
 
-  @Field(() => String, { nullable: true })
+  // One login links one profile that is not deleted (BAD-468, BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js (replaces players_sub_unique_idx).
+  @Index({
+    name: "players_sub_active_key",
+    unique: true,
+    where: { sub: { [Op.ne]: null }, deletedAt: null },
+  })
+  @Field(() => String, { nullable: true, middleware: [playerSubField] })
   @Column(DataType.STRING)
   sub?: string;
 
   @Field(() => [TeamWithPlayerMembershipType], { nullable: true })
-  @HasMany(() => Team, "captainId")
+  @HasMany(() => Team, { foreignKey: "captainId", onDelete: "SET NULL" })
   myTeams?: (Team & { TeamPlayerMembership: TeamPlayerMembership })[];
 
   @HasMany(() => EventEntry, "player1Id")
@@ -109,13 +132,13 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   }
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   firstName?: string;
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   lastName?: string;
@@ -131,12 +154,13 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @Column(DataType.BOOLEAN)
   competitionPlayer?: boolean;
 
+  @Index({ name: "players_slug_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   slug?: string;
 
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
+  @Index({ name: "players_name_member_id_active_key", unique: true, where: { deletedAt: null } })
   @Index
   @Column(DataType.STRING)
   memberId?: string;
@@ -157,7 +181,7 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @HasMany(() => Comment, "playerId")
   comments?: Relation<Comment[]>;
 
-  @Field(() => [Notification], { nullable: true })
+  @Field(() => [Notification], { nullable: true, middleware: [playerAccountField] })
   @HasMany(() => Notification, "sendToId")
   notifications?: Relation<Notification[]>;
 
@@ -173,18 +197,18 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   @BelongsToMany(() => Game, () => GamePlayerMembership)
   games?: (Game & { GamePlayerMembership: GamePlayerMembership })[];
 
-  @Field(() => [Role], { nullable: true })
+  @Field(() => [Role], { nullable: true, middleware: [playerAccountField] })
   @BelongsToMany(() => Role, () => PlayerRoleMembership)
   roles?: (Role & { PlayerRoleMembership?: PlayerRoleMembership })[];
 
-  @Field(() => [Claim], { nullable: true })
+  @Field(() => [Claim], { nullable: true, middleware: [playerAccountField] })
   @BelongsToMany(() => Claim, () => PlayerClaimMembership)
   claims?: (Claim & { PlayerClaimMembership?: PlayerClaimMembership })[];
 
-  @Field(() => [String], { nullable: true })
+  @Field(() => [String], { nullable: true, middleware: [playerAccountField] })
   permissions?: string[];
 
-  @Field(() => Setting, { nullable: true })
+  @Field(() => Setting, { nullable: true, middleware: [playerAccountField] })
   @HasOne(() => Setting)
   setting?: Relation<Setting>;
 
@@ -303,6 +327,17 @@ export class Player extends Model<InferAttributes<Player>, InferCreationAttribut
   countNotifications!: HasManyCountAssociationsMixin;
 
   regenerateSlug!: Slugify<Player>;
+
+  /**
+   * A profile without a login has `sub` NULL. Older code and the admin player
+   * form write placeholders ('', 'N/A'); with the unique index on `sub`
+   * (BAD-468) the second placeholder would be refused, so they become NULL.
+   */
+  @BeforeSave
+  static normaliseSub(player: Player) {
+    if (!player.changed("sub")) return;
+    player.sub = normaliseLoginSub(player.sub) as string;
+  }
 
   @BeforeCreate
   static async forceMemberId(player: Player, options: CreateOptions) {
@@ -487,7 +522,10 @@ export class PlayerTeamInput {
   @Field(() => String)
   id!: string;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    deprecationReason: "Ignored: there is one player list per team (BAD-497).",
+  })
   membershipType?: Relation<TeamMembershipType>;
   @Field(() => String, { nullable: true })
   fullName?: Relation<TeamMembershipType>;

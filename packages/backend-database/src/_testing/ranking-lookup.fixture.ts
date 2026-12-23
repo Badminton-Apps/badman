@@ -1,0 +1,182 @@
+import { Op } from "sequelize";
+import { Sequelize } from "sequelize-typescript";
+import { SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
+import { Player, RankingPlace, RankingSystem, Team, TeamPlayerMembership } from "../models";
+import { connectIntegrationDb } from "./integration-db";
+
+/**
+ * Shared fixture for the ranking-lookup integration tests (BAD-409).
+ *
+ * It creates two ranking systems, four players and one team with fixed
+ * publications around the 7 May enrollment cutoff (BAD-401) and in the May
+ * line-up window of a sentinel season, so each caller's
+ * lookup rule can be checked against real Postgres behaviour. Each place has a
+ * distinct `single` level, so a test can tell which row a lookup returned.
+ *
+ * Integration tests only: they write to the database, so `connectRankingLookupDb`
+ * refuses anything but a local Postgres. Every row carries the `bad409-` tag (and
+ * the team the sentinel season), so leftovers of a crashed run are removed when
+ * the next run creates the fixture.
+ */
+export const RANKING_LOOKUP_SEASON = 9999;
+
+const TAG_PREFIX = "bad409-";
+
+export type RankingLookupFixture = {
+  systemA: RankingSystem;
+  systemB: RankingSystem;
+  /**
+   * Places in system A around the cutoff: an update publication exactly on
+   * 7 May 00:00 (single 6), a weekly one the day before (9), and update
+   * publications later in May (10, the newest in May) and in June.
+   */
+  exact: Player;
+  /** A place in system A on 27 April and a newer one in system B on 6 May. */
+  twoSystems: Player;
+  /** Only a place after the cutoff, outside May. */
+  noPlace: Player;
+  /** Only a weekly (non-update) place before the cutoff. */
+  weeklyOnly: Player;
+  /** A team with all four players as members. */
+  team: Team;
+  cleanup: () => Promise<void>;
+};
+
+/**
+ * Connects to the dev Postgres, or returns null when the suite should skip (see
+ * `connectIntegrationDb`).
+ */
+export function connectRankingLookupDb(env = process.env): Sequelize | null {
+  return connectIntegrationDb("Ranking lookup integration tests", env);
+}
+
+/**
+ * Midnight in Brussels of a day in the sentinel season, e.g. `stored("05-07")`:
+ * production runs with TZ=Europe/Brussels, so the ranking sync stores
+ * publication dates that way. All fixture dates fall in summer time (+02:00).
+ */
+const stored = (monthDay: string) =>
+  new Date(`${RANKING_LOOKUP_SEASON}-${monthDay}T00:00:00.000+02:00`);
+
+/** Removes rows left behind by an earlier run that crashed before its cleanup. */
+async function removeLeftovers(): Promise<void> {
+  const tagged = { [Op.like]: `${TAG_PREFIX}%` };
+  const players = await Player.findAll({ attributes: ["id"], where: { lastName: tagged } });
+  const teams = await Team.findAll({
+    attributes: ["id"],
+    where: { season: RANKING_LOOKUP_SEASON, name: tagged },
+  });
+  const playerIds = players.map((p) => p.id);
+  const teamIds = teams.map((t) => t.id);
+
+  if (playerIds.length > 0) {
+    await RankingPlace.destroy({ where: { playerId: playerIds }, hooks: false });
+  }
+  if (teamIds.length > 0) {
+    await TeamPlayerMembership.destroy({ where: { teamId: teamIds }, hooks: false });
+    await Team.destroy({ where: { id: teamIds }, hooks: false, force: true });
+  }
+  if (playerIds.length > 0) {
+    await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
+  }
+  await RankingSystem.destroy({ where: { name: tagged }, hooks: false });
+}
+
+export async function createRankingLookupFixture(): Promise<RankingLookupFixture> {
+  await removeLeftovers();
+  const tag = `${TAG_PREFIX}${Date.now()}`;
+
+  const [systemA, systemB] = await Promise.all(
+    ["A", "B"].map((name) =>
+      RankingSystem.create(
+        {
+          name: `${tag} system ${name}`,
+          amountOfLevels: 12,
+          procentWinning: 75,
+          procentLosing: 50,
+          primary: false,
+        },
+        { hooks: false }
+      )
+    )
+  );
+
+  const [exact, twoSystems, noPlace, weeklyOnly] = await Promise.all(
+    ["exact", "two-systems", "no-place", "weekly-only"].map((name) =>
+      Player.create(
+        {
+          firstName: name,
+          lastName: tag,
+          memberId: `${tag}-${name}`,
+          gender: "M",
+          competitionPlayer: true,
+        },
+        { hooks: false }
+      )
+    )
+  );
+
+  const place = (
+    player: Player,
+    system: RankingSystem,
+    date: string,
+    single: number,
+    update = true
+  ) => ({
+    playerId: player.id,
+    systemId: system.id,
+    rankingDate: stored(date),
+    single,
+    double: single,
+    mix: single,
+    updatePossible: update,
+  });
+
+  await RankingPlace.bulkCreate(
+    [
+      place(exact, systemA, "04-06", 11),
+      place(exact, systemA, "05-06", 9, false),
+      place(exact, systemA, "05-07", 6),
+      place(exact, systemA, "05-25", 10),
+      place(exact, systemA, "06-01", 8),
+      place(exact, systemA, "06-15", 5),
+      place(twoSystems, systemA, "04-27", 8),
+      place(twoSystems, systemB, "05-06", 3),
+      place(noPlace, systemA, "06-15", 5),
+      place(weeklyOnly, systemA, "05-04", 7, false),
+    ],
+    { hooks: false }
+  );
+
+  const team = await Team.create(
+    {
+      name: `${tag} team`,
+      season: RANKING_LOOKUP_SEASON,
+      type: SubEventTypeEnum.M,
+      teamNumber: 1,
+    },
+    { hooks: false }
+  );
+
+  await TeamPlayerMembership.bulkCreate(
+    [exact, twoSystems, noPlace, weeklyOnly].map((p) => ({
+      teamId: team.id,
+      playerId: p.id,
+      membershipType: TeamMembershipType.REGULAR,
+      start: stored("07-01"),
+    })),
+    { hooks: false }
+  );
+
+  const playerIds = [exact, twoSystems, noPlace, weeklyOnly].map((p) => p.id);
+
+  const cleanup = async () => {
+    await RankingPlace.destroy({ where: { playerId: playerIds }, hooks: false });
+    await TeamPlayerMembership.destroy({ where: { teamId: team.id }, hooks: false });
+    await Team.destroy({ where: { id: team.id }, hooks: false, force: true });
+    await Player.destroy({ where: { id: playerIds }, hooks: false, force: true });
+    await RankingSystem.destroy({ where: { id: [systemA.id, systemB.id] }, hooks: false });
+  };
+
+  return { systemA, systemB, exact, twoSystems, noPlace, weeklyOnly, team, cleanup };
+}

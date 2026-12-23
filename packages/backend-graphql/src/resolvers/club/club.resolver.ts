@@ -1,4 +1,12 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  holds,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
 import {
   Club,
   ClubNewInput,
@@ -14,8 +22,8 @@ import {
   Role,
   Team,
 } from "@badman/backend-database";
-import { IsUUID } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { IsUUID, LoggingAction } from "@badman/utils";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -29,13 +37,15 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
-import { Op } from "sequelize";
+import { Includeable, Op } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ListArgs, assertUUID } from "../../utils";
+import { ListArgs, assertUUID, badUserInput, refuseKeyOfDeleted } from "../../utils";
 import { ErrorCode } from "../../utils/error-codes";
 import { AddPlayerToClubResult } from "./add-player-to-club-result.object";
 import { ClubMembershipFilterInput } from "./club-membership-filter.input";
 import { ClubMembershipService } from "./club-membership.service";
+import { clubInData, clubOfMembership, clubOfMembershipId, updatedClub } from "./club.policies";
+import { AuditService, softDelete } from "@badman/backend-database";
 
 @ObjectType()
 export class PagedClub {
@@ -55,6 +65,7 @@ export class ClubsResolver {
     private clubMembershipService: ClubMembershipService
   ) {}
 
+  @Public()
   @Query(() => Club)
   async club(@Args("id", { type: () => ID }) id: string): Promise<Club> {
     // get club
@@ -72,31 +83,37 @@ export class ClubsResolver {
     return club;
   }
 
+  @Public()
   @Query(() => PagedClub)
   async clubs(@Args() listArgs: ListArgs): Promise<{ count: number; rows: Club[] }> {
     return Club.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Team])
   async teams(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Team[]> {
     return club.getTeams(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Location])
   async locations(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Location[]> {
-    return club.getLocations(ListArgs.toFindOptions(listArgs));
+    return club.getLocations(ListArgs.toFindOptions(listArgs, Location));
   }
 
+  @Public()
   @ResolveField(() => [Comment])
   async comments(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Comment[]> {
     return club.getComments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [Role])
   async roles(@Parent() club: Club, @Args() listArgs: ListArgs): Promise<Role[]> {
     return club.getRoles(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [PlayerWithClubMembershipType])
   async players(
     @Parent() club: Club,
@@ -133,8 +150,7 @@ export class ClubsResolver {
 
       const anyFieldSet = Object.keys(membershipWhere).length > 0;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const existingIncludes: any[] = Array.isArray(options.include) ? options.include : [];
+      const existingIncludes: Includeable[] = Array.isArray(options.include) ? options.include : [];
       options.include = [
         ...existingIncludes,
         {
@@ -195,18 +211,16 @@ export class ClubsResolver {
     return distinctPlayers;
   }
 
+  @Authorize(globalClaim(Permission.AddClub))
   @Mutation(() => Club)
-  async createClub(@User() user: Player, @Args("data") newClubData: ClubNewInput) {
-    if (!(await user.hasAnyPermission(["add:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to add a club`);
-    }
-
+  async createClub(@Args("data") newClubData: ClubNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
       if (!newClubData.name) {
-        throw new Error("Club name is required");
+        throw badUserInput("Club name is required", "name");
       }
+      await refuseKeyOfDeleted("Club", "clubId", newClubData.clubId, transaction);
 
       const clubDb = await Club.create(
         { ...newClubData, name: newClubData.name as string },
@@ -224,6 +238,7 @@ export class ClubsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.RemoveClub))
   @Mutation(() => Club)
   async removeClub(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const userId = user?.id ?? null;
@@ -232,10 +247,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "id", value: id, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission(["remove:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to add a club`);
     }
 
     // Do transaction
@@ -247,19 +258,47 @@ export class ClubsResolver {
         throw new NotFoundException(`${Club.name}: ${id}`);
       }
 
-      await clubDb.destroy({ transaction });
+      // A club with active teams is refused: its teams would stay active under a deleted club,
+      // still editable through the club's roles (BAD-475). Delete the teams first.
+      const activeTeamCount = await Team.count({ where: { clubId: clubDb.id }, transaction });
+      if (activeTeamCount > 0) {
+        this.logger.warn({
+          code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS,
+          clubId: id,
+          activeTeamCount,
+          userId,
+        });
+        throw new GraphQLError(
+          `Club ${id} still has ${activeTeamCount} active teams; delete them first`,
+          { extensions: { code: ErrorCode.CLUB_HAS_ACTIVE_TEAMS, activeTeamCount } }
+        );
+      }
+
+      // Soft delete (BAD-475): the club's locations, memberships and history stay.
+      await softDelete("Club", [clubDb.id], user.id, transaction);
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Club",
+          id: clubDb.id,
+          before: { name: clubDb.name, clubId: clubDb.clubId },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();
 
       return clubDb;
     } catch (error) {
-      this.logger.error(error);
       await transaction.rollback();
+      this.logger.error(error);
       throw error;
     }
   }
 
+  @Authorize(clubClaim(Permission.EditClub, updatedClub), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Club)
   async updateClub(@User() user: Player, @Args("data") updateClubData: ClubUpdateInput) {
     const userId = user?.id ?? null;
@@ -269,10 +308,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "id", value: clubIdArg, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission([`${updateClubData.id}_edit:club`, "edit-any:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
     }
 
     // Do transaction
@@ -310,6 +345,7 @@ export class ClubsResolver {
     }
   }
 
+  @Authorize(clubClaim(Permission.EditClub, clubInData), globalClaim(Permission.EditAnyClub))
   @Mutation(() => AddPlayerToClubResult)
   async addPlayerToClub(
     @User() user: Player,
@@ -322,14 +358,6 @@ export class ClubsResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
-    }
-
-    if (
-      !(await user.hasAnyPermission([`${addPlayerToClubData.clubId}_edit:club`, "edit-any:club"]))
-    ) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
-      });
     }
 
     const transaction = await this._sequelize.transaction();
@@ -348,7 +376,7 @@ export class ClubsResolver {
         });
       }
 
-      const confirmed = await user.hasAnyPermission(["change:transfer"]);
+      const confirmed = await holds(user, Permission.ChangeTransfer);
 
       const result = await this.clubMembershipService.upsertMembership({
         clubId: addPlayerToClubData.clubId as string,
@@ -368,33 +396,29 @@ export class ClubsResolver {
       throw error;
     }
   }
+  @Authorize(clubClaim(Permission.EditClub, clubOfMembership), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Boolean)
   async updateClubPlayerMembership(
     @User() user: Player,
     @Args("data")
     updateClubPlayerMembershipData: ClubPlayerMembershipUpdateInput
   ) {
-    const membership = await ClubPlayerMembership.findByPk(updateClubPlayerMembershipData.id);
+    const membershipId = updateClubPlayerMembershipData.id;
+    const membership =
+      membershipId && IsUUID(membershipId)
+        ? await ClubPlayerMembership.findByPk(membershipId)
+        : null;
 
     if (!membership) {
-      throw new GraphQLError("Membership not found", {
-        extensions: {
-          code: ErrorCode.MEMBERSHIP_NOT_FOUND,
-          membershipId: updateClubPlayerMembershipData.id,
-        },
-      });
+      throw membershipNotFound(membershipId);
     }
 
-    if (!(await user.hasAnyPermission([`${membership.clubId}_edit:club`, "edit-any:club"]))) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
-      });
-    }
+    const changes = await this.membershipChanges(user, membership, updateClubPlayerMembershipData);
 
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
-      await membership.update(updateClubPlayerMembershipData, {
+      await membership.update(changes, {
         transaction,
       });
 
@@ -409,6 +433,89 @@ export class ClubsResolver {
     }
   }
 
+  /**
+   * Confirms a membership, for example after a transfer (BAD-469). A club
+   * admin cannot confirm through `updateClubPlayerMembership`.
+   */
+  @Authorize(globalClaim(Permission.ChangeTransfer))
+  @Mutation(() => Boolean)
+  async confirmClubPlayerMembership(@Args("id", { type: () => ID }) id: string) {
+    const membership = IsUUID(id) ? await ClubPlayerMembership.findByPk(id) : null;
+    if (!membership) {
+      throw membershipNotFound(id);
+    }
+    if (membership.confirmed) {
+      return true;
+    }
+
+    const transaction = await this._sequelize.transaction();
+    try {
+      await membership.update({ confirmed: true }, { transaction });
+      await transaction.commit();
+      return true;
+    } catch (error) {
+      this.logger.error(error);
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
+  /**
+   * The columns an update writes. The player never changes. Moving to another
+   * club needs a global club admin and drops the confirmation unless the caller
+   * may confirm. Changing the confirmation needs `change:transfer`, and so does
+   * keeping it while the membership is made to run longer (an earlier start, a
+   * later or removed end). Values equal to the stored ones are not a change, so
+   * a form that sends everything back keeps working.
+   */
+  private async membershipChanges(
+    user: Player,
+    membership: ClubPlayerMembership,
+    data: ClubPlayerMembershipUpdateInput
+  ) {
+    const changes: Partial<
+      Pick<ClubPlayerMembership, "start" | "end" | "membershipType" | "clubId" | "confirmed">
+    > = {};
+    if (data.start != null) changes.start = data.start;
+    if (data.end !== undefined) changes.end = data.end;
+    if (data.membershipType != null) changes.membershipType = data.membershipType;
+
+    const mayConfirm = await holds(user, Permission.ChangeTransfer);
+
+    if (data.clubId !== undefined && data.clubId !== membership.clubId) {
+      if (!data.clubId || !IsUUID(data.clubId)) {
+        throw badUserInput("clubId must be a club id", "clubId");
+      }
+      if (!(await holds(user, Permission.EditAnyClub))) {
+        throw badUserInput("Moving a membership to another club needs edit-any:club", "clubId");
+      }
+      if (!(await Club.findByPk(data.clubId, { attributes: ["id"] }))) {
+        throw new GraphQLError("Club not found", {
+          extensions: { code: ErrorCode.CLUB_NOT_FOUND, clubId: data.clubId },
+        });
+      }
+      changes.clubId = data.clubId;
+      if (!mayConfirm) changes.confirmed = false;
+    }
+
+    if (data.confirmed != null && data.confirmed !== !!membership.confirmed) {
+      if (!mayConfirm) {
+        throw badUserInput("Changing the confirmation needs change:transfer", "confirmed");
+      }
+      changes.confirmed = data.confirmed;
+    }
+
+    if (!mayConfirm && membership.confirmed && runsLonger(membership, changes)) {
+      changes.confirmed = false;
+    }
+
+    return changes;
+  }
+
+  @Authorize(
+    clubClaim(Permission.EditClub, clubOfMembershipId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async removePlayerFromClub(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const membership = await ClubPlayerMembership.findByPk(id);
@@ -419,17 +526,21 @@ export class ClubsResolver {
       });
     }
 
-    if (!(await user.hasAnyPermission([`${membership.clubId}_edit:club`, "edit-any:club"]))) {
-      throw new GraphQLError("Permission denied", {
-        extensions: { code: ErrorCode.PERMISSION_DENIED },
-      });
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
       // remove membership
       await membership.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "ClubPlayerMembership",
+          id: membership.id,
+          before: { clubId: membership.clubId, playerId: membership.playerId },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();
@@ -445,10 +556,33 @@ export class ClubsResolver {
 
 @Resolver(() => ClubWithPlayerMembershipType)
 export class ClubPlayerResolver extends ClubsResolver {
+  @Public()
   @ResolveField(() => ClubPlayerMembership, { nullable: true })
   async clubMembership(
     @Parent() club: Club & { ClubPlayerMembership: ClubPlayerMembership }
   ): Promise<ClubPlayerMembership> {
     return club.ClubPlayerMembership;
   }
+}
+
+function membershipNotFound(membershipId?: string) {
+  return new GraphQLError("Membership not found", {
+    extensions: { code: ErrorCode.MEMBERSHIP_NOT_FOUND, membershipId },
+  });
+}
+
+/** Whether the new dates make the membership start earlier or end later. */
+function runsLonger(
+  membership: Pick<ClubPlayerMembership, "start" | "end">,
+  changes: { start?: Date; end?: Date | null }
+) {
+  const startsEarlier =
+    changes.start != null &&
+    membership.start != null &&
+    new Date(changes.start).getTime() < new Date(membership.start).getTime();
+  const endsLater =
+    changes.end !== undefined &&
+    membership.end != null &&
+    (changes.end === null || new Date(changes.end).getTime() > new Date(membership.end).getTime());
+  return startsEarlier || endsLater;
 }

@@ -1,3 +1,4 @@
 const baseConfig = require("../../eslint.config.js");
 
-module.exports = [...baseConfig];
+// Command-line tools: they print to the console on purpose.
+module.exports = [...baseConfig, { rules: { "no-console": "off" } }];

@@ -1,4 +1,11 @@
-import { User } from "@badman/backend-authorization";
+import {
+  AllowAnonymous,
+  Authorize,
+  globalClaim,
+  Public,
+  User,
+  Permission,
+} from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import { CpDataCollector } from "@badman/backend-generator";
 import { MailingService } from "@badman/backend-mailing";
@@ -9,7 +16,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   GoneException,
   Headers,
@@ -24,7 +30,6 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { AllowAnonymous } from "@badman/backend-authorization";
 import { FastifyReply } from "fastify";
 
 interface CpGenerationRecord {
@@ -62,18 +67,9 @@ export class CpController implements OnModuleInit {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Post("generate")
   async generate(@User() user: Player, @Body() body: { eventId: string; locale?: string }) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Authentication required");
-    }
-
-    const hasPermission = await user.hasAnyPermission(["edit:competition"]);
-
-    if (!hasPermission) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     this._cleanupExpiredRecords();
 
     const { eventId, locale = "nl_BE" } = body;
@@ -108,13 +104,12 @@ export class CpController implements OnModuleInit {
     const repoName = this.configService.get("GITHUB_REPO_NAME") || "badman";
     const callbackUrl = this.configService.get("CP_CALLBACK_URL");
 
-    if (!githubToken) {
-      throw new ServiceUnavailableException("CP export is not configured (missing GH_TOKEN_CP)");
-    }
-    if (!callbackUrl) {
-      throw new ServiceUnavailableException(
-        "CP export is not configured (missing CP_CALLBACK_URL)"
+    if (!githubToken || !callbackUrl) {
+      // The client sees the outcome; which setting is missing is for our logs (BAD-477).
+      this.logger.error(
+        `CP export is not configured: missing ${!githubToken ? "GH_TOKEN_CP" : "CP_CALLBACK_URL"}`
       );
+      throw new ServiceUnavailableException("CP export is not configured");
     }
 
     let gistId: string;
@@ -175,6 +170,8 @@ export class CpController implements OnModuleInit {
     };
   }
 
+  // Called by the GitHub workflow; the shared secret is checked below.
+  @Public()
   @Post("webhook")
   @AllowAnonymous()
   async webhook(
@@ -311,8 +308,9 @@ export class CpController implements OnModuleInit {
     return { ok: true };
   }
 
+  // Same right as generating the file (BAD-468).
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("download/:runId")
-  @AllowAnonymous()
   async download(@Param("runId") runId: string, @Res() res: FastifyReply) {
     const record = this.generations.get(runId);
     if (!record) {
@@ -391,12 +389,12 @@ export class CpController implements OnModuleInit {
       return;
     }
 
-    const callbackUrl = this.configService.get("CP_CALLBACK_URL") || "";
-    const downloadUrl = callbackUrl.replace("/webhook", `/download/${runId}`);
+    // The frontend page signs the user in and downloads with their token; a
+    // direct API link from a mail client carries no token.
+    const clientUrl = (this.configService.get("CLIENT_URL") || "").replace(/\/$/, "");
+    const downloadUrl = `${clientUrl}/cp/download/${runId}`;
 
-    this.logger.log(
-      `CP file ready for user ${player.fullName} (${player.email}). Download: ${downloadUrl}`
-    );
+    this.logger.log(`CP file ready for user ${userId}. Download: ${downloadUrl}`);
 
     await this.mailingService.sendCpExportReadyMail(
       { fullName: player.fullName, email: player.email, slug: player.slug },

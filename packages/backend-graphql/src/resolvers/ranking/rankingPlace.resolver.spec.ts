@@ -1,7 +1,8 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
-import { RankingPlace, RankingSystem } from "@badman/backend-database";
+import { AuditService, Player, RankingPlace, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { RankingPlaceResolver } from "./rankingPlace.resolver";
 
@@ -10,6 +11,7 @@ describe("RankingPlaceResolver — cache integration", () => {
   let rankingSystemService: { getById: jest.Mock };
 
   beforeEach(async () => {
+    jest.spyOn(AuditService, "record").mockResolvedValue(undefined);
     rankingSystemService = { getById: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -62,7 +64,7 @@ describe("RankingPlaceResolver — cache integration", () => {
       rankingSystemService.getById.mockResolvedValue({
         id: "s1",
         amountOfLevels: 12,
-        maxDiffLevels: 4,
+        maxDiffLevels: 2,
       });
 
       await resolver.rankingPlace("p1");
@@ -105,6 +107,84 @@ describe("RankingPlaceResolver — cache integration", () => {
       const result = await resolver.rankingSystem(place);
 
       expect(result).toBeNull();
+    });
+  });
+
+  /**
+   * Only the ranking administrator corrects rankings (BAD-405, S3-V4): the
+   * mutations need `edit:ranking`, editing the player is not enough.
+   */
+  describe("ranking place mutations need edit:ranking (BAD-405)", () => {
+    const userWith = (granted: string[]) =>
+      ({
+        hasAnyPermission: jest.fn(async (perms: string[]) =>
+          perms.some((p) => granted.includes(p))
+        ),
+      }) as unknown as Player;
+    const place = { id: "place-1", playerId: "player-1", systemId: "system-1" };
+
+    beforeEach(() => {
+      jest.spyOn(RankingPlace, "findByPk").mockResolvedValue(place as unknown as RankingPlace);
+    });
+
+    it.each([
+      ["edit-any:player", ["edit-any:player"], "PERMISSION_DENIED"],
+      ["player-1_edit:player", ["player-1_edit:player"], "PERMISSION_DENIED"],
+      ["no permissions", [], "PERMISSION_DENIED"],
+      ["edit:ranking", ["edit:ranking"], "allowed"],
+    ] as const)("a user with %s: %s", async (_label, granted, outcome) => {
+      for (const method of [
+        "updateRankingPlace",
+        "newRankingPlace",
+        "removeRankingPlace",
+      ] as const) {
+        await expect(
+          authorizationOutcome(RankingPlaceResolver, method, { user: testPlayer([...granted]) })
+        ).resolves.toBe(outcome);
+        await expect(authorizationOutcome(RankingPlaceResolver, method, {})).resolves.toBe(
+          "UNAUTHENTICATED"
+        );
+      }
+    });
+
+    it("lets a ranking administrator update and add a place", async () => {
+      const update = jest.fn();
+      jest
+        .spyOn(RankingPlace, "findByPk")
+        .mockResolvedValue({ ...place, update } as unknown as RankingPlace);
+      jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "player-1" } as unknown as Player);
+      const create = jest
+        .spyOn(RankingPlace, "create")
+        .mockResolvedValue({ id: "place-2" } as unknown as RankingPlace);
+      const transaction = { commit: jest.fn(), rollback: jest.fn() };
+      (
+        resolver as unknown as { _sequelize: { transaction: jest.Mock } }
+      )._sequelize.transaction.mockResolvedValue(transaction);
+      const admin = userWith(["edit:ranking"]);
+
+      await resolver.updateRankingPlace({ id: "place-1", single: 8 } as never);
+      await resolver.newRankingPlace({ playerId: "player-1", single: 8 } as never);
+
+      expect(update).toHaveBeenCalledWith({ id: "place-1", single: 8 }, expect.anything());
+      expect(create).toHaveBeenCalled();
+      expect(transaction.commit).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets a ranking administrator remove a place", async () => {
+      const destroy = jest.fn();
+      jest
+        .spyOn(RankingPlace, "findByPk")
+        .mockResolvedValue({ ...place, destroy } as unknown as RankingPlace);
+      const transaction = { commit: jest.fn(), rollback: jest.fn() };
+      (
+        resolver as unknown as { _sequelize: { transaction: jest.Mock } }
+      )._sequelize.transaction.mockResolvedValue(transaction);
+
+      await expect(
+        resolver.removeRankingPlace(userWith(["edit:ranking"]), "place-1")
+      ).resolves.toBe(true);
+      expect(destroy).toHaveBeenCalled();
+      expect(transaction.commit).toHaveBeenCalled();
     });
   });
 });

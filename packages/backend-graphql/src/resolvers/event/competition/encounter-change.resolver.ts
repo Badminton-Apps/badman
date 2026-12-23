@@ -1,4 +1,5 @@
-import { EncounterChange, EncounterChangeDate, Location, Player } from "@badman/backend-database";
+import { EncounterListLoaderService } from "../../../loaders";
+import { EncounterChange, EncounterChangeDate, Player } from "@badman/backend-database";
 import { NotFoundException } from "@nestjs/common";
 import {
   Args,
@@ -13,7 +14,16 @@ import {
   Resolver,
 } from "@nestjs/graphql";
 import { ListArgs } from "../../../utils";
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  LoggedIn,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
+import { HallCapacity } from "@badman/backend-change-encounter";
 import {
   FinalizeEncounterChangeInput,
   ProposeEncounterChangeDatesInput,
@@ -25,6 +35,7 @@ import {
   TriageEncounterChangeResult,
 } from "./encounter-change.result";
 import { EncounterChangeService } from "./encounter-change.service";
+import { awayClubOfEncounter, homeClubOfEncounter } from "./encounter.policies";
 
 @ObjectType()
 export class PagedEncounterChange {
@@ -37,8 +48,12 @@ export class PagedEncounterChange {
 
 @Resolver(() => EncounterChange)
 export class EncounterChangeCompetitionResolver {
-  constructor(private encounterChangeService: EncounterChangeService) {}
+  constructor(
+    private encounterChangeService: EncounterChangeService,
+    private readonly encounterLoader: EncounterListLoaderService
+  ) {}
 
+  @Public()
   @Query(() => EncounterChange)
   async encounterChange(@Args("id", { type: () => ID }) id: string): Promise<EncounterChange> {
     const encounterChange = await EncounterChange.findByPk(id);
@@ -48,6 +63,7 @@ export class EncounterChangeCompetitionResolver {
     return encounterChange;
   }
 
+  @Public()
   @Query(() => PagedEncounterChange)
   async encounterChanges(
     @Args() listArgs: ListArgs
@@ -55,11 +71,33 @@ export class EncounterChangeCompetitionResolver {
     return EncounterChange.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [EncounterChangeDate])
   async dates(@Parent() encounterChange: EncounterChange): Promise<EncounterChangeDate[]> {
-    return encounterChange.getDates();
+    return this.encounterLoader.changeDates(encounterChange.id);
   }
 
+  /**
+   * The free places per time slot and date in the halls the encounter can move
+   * to (BAD-464). For both clubs of the encounter, like proposing a date, and
+   * for Badminton Vlaanderen.
+   */
+  @Authorize(
+    clubClaim(Permission.ChangeEncounter, homeClubOfEncounter),
+    clubClaim(Permission.ChangeEncounter, awayClubOfEncounter),
+    globalClaim(Permission.ChangeAnyEncounter)
+  )
+  @Query(() => [HallCapacity])
+  async encounterHallCapacity(
+    @Args("encounterId", { type: () => ID }) encounterId: string,
+    @Args("from", { type: () => Date }) from: Date,
+    @Args("to", { type: () => Date }) to: Date
+  ): Promise<HallCapacity[]> {
+    return this.encounterChangeService.hallCapacity({ encounterId, from, to });
+  }
+
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => ProposeEncounterChangeDatesResult)
   async proposeEncounterChangeDates(
     @User() user: Player,
@@ -68,6 +106,8 @@ export class EncounterChangeCompetitionResolver {
     return this.encounterChangeService.propose(user, input);
   }
 
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => TriageEncounterChangeResult)
   async triageEncounterChange(
     @User() user: Player,
@@ -76,19 +116,13 @@ export class EncounterChangeCompetitionResolver {
     return this.encounterChangeService.triage(user, input);
   }
 
+  // Logged in; the service checks change:encounter for the caller's side.
+  @LoggedIn()
   @Mutation(() => FinalizeEncounterChangeResult)
   async finalizeEncounterChange(
     @User() user: Player,
     @Args("input") input: FinalizeEncounterChangeInput
   ): Promise<FinalizeEncounterChangeResult> {
     return this.encounterChangeService.finalize(user, input);
-  }
-}
-
-@Resolver(() => EncounterChangeDate)
-export class EncounterChangeDateCompetitionResolver {
-  @ResolveField(() => Location)
-  async dates(@Parent() encounterChangeDate: EncounterChangeDate): Promise<Location> {
-    return encounterChangeDate.getLocation();
   }
 }

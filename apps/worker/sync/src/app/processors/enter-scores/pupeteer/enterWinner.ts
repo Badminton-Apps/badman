@@ -84,7 +84,6 @@ export async function enterWinner(
       const mappedValue = WINNER_VALUE_MAPPING[winner];
       const errorMsg = `Could not find winner ${winner}${mappedValue ? ` or mapped value ${mappedValue}` : ""} in select options`;
       logger.error(errorMsg);
-      console.error(errorMsg);
     }
 
     await option.focus();

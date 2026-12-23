@@ -2,6 +2,7 @@ import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
   BuildOptions,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -13,6 +14,8 @@ import {
   HasManySetAssociationsMixin,
 } from "sequelize";
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   Column,
   DataType,
@@ -32,13 +35,30 @@ import { DrawType } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import { Relation } from "../../../wrapper";
 import { Game } from "../game.model";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 })
 @ObjectType({ description: "A DrawCompetition" })
 export class DrawCompetition extends Model {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: DrawCompetition, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   constructor(values?: Partial<DrawCompetition>, options?: BuildOptions) {
     super(values, options);
   }
@@ -152,11 +172,5 @@ export class DrawCompetition extends Model {
 @InputType()
 export class DrawCompetitionUpdateInput extends PartialType(
   OmitType(DrawCompetition, ["createdAt", "updatedAt", "subEventCompetition"] as const),
-  InputType
-) {}
-
-@InputType()
-export class DrawCompetitionNewInput extends PartialType(
-  OmitType(DrawCompetitionUpdateInput, ["id"] as const),
   InputType
 ) {}

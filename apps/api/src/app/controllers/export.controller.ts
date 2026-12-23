@@ -1,15 +1,5 @@
-import {
-  BadRequestException,
-  Controller,
-  ForbiddenException,
-  Get,
-  Logger,
-  Query,
-  Res,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { User } from "@badman/backend-authorization";
-import { Player } from "@badman/backend-database";
+import { BadRequestException, Controller, Get, Logger, Query, Res } from "@nestjs/common";
+import { Authorize, globalClaim, Permission } from "@badman/backend-authorization";
 import { IsUUID } from "@badman/utils";
 import { toCSV, toXlsx } from "@badman/backend-utils";
 import { FastifyReply } from "fastify";
@@ -71,19 +61,13 @@ export class ExportController {
     private readonly avgLevelService: AvgLevelService
   ) {}
 
+  // Every export declares its policy; the guard checks it before the handler runs.
+  @Authorize(globalClaim(Permission.ExportTeamsCompetition))
   @Get("teams")
   async getTeams(
-    @User() user: Player,
     @Res() res: FastifyReply,
     @Query() query: { eventId: string; format: ExportFormat }
   ) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Login required");
-    }
-    if (!(await user.hasAnyPermission(["edit:competition"]))) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     const format = getExportFormat(query);
 
     if (!query.eventId || !IsUUID(query.eventId)) {
@@ -106,19 +90,12 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim(Permission.ExportExceptionsCompetition))
   @Get("exceptions")
   async getExceptions(
-    @User() user: Player,
     @Res() res: FastifyReply,
     @Query() query: { eventId: string; format: ExportFormat }
   ) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Login required");
-    }
-    if (!(await user.hasAnyPermission(["export-exceptions:competition"]))) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     const format = getExportFormat(query);
 
     if (!query.eventId || !IsUUID(query.eventId)) {
@@ -144,19 +121,12 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim(Permission.ExportLocationsCompetition))
   @Get("locations")
   async getLocations(
-    @User() user: Player,
     @Res() res: FastifyReply,
     @Query() query: { eventId: string; format: ExportFormat }
   ) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Login required");
-    }
-    if (!(await user.hasAnyPermission(["export-locations:competition"]))) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     const format = getExportFormat(query);
 
     if (!query.eventId || !IsUUID(query.eventId)) {
@@ -179,19 +149,12 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("enrollment")
   async getEnrollment(
-    @User() user: Player,
     @Res() res: FastifyReply,
     @Query() query: { eventId: string; format: ExportFormat }
   ) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Login required");
-    }
-    if (!(await user.hasAnyPermission(["edit:competition"]))) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     const format = getExportFormat(query);
 
     if (!query.eventId || !IsUUID(query.eventId)) {
@@ -217,19 +180,12 @@ export class ExportController {
     this.logger.debug("Done");
   }
 
+  @Authorize(globalClaim(Permission.EditCompetition))
   @Get("avg-level")
   async getAvgLevel(
-    @User() user: Player,
     @Res() res: FastifyReply,
     @Query() query: { eventId: string; format: ExportFormat }
   ) {
-    if (!user?.id) {
-      throw new UnauthorizedException("Login required");
-    }
-    if (!(await user.hasAnyPermission(["edit:competition"]))) {
-      throw new ForbiddenException("Insufficient permissions");
-    }
-
     const format = getExportFormat(query);
 
     if (!query.eventId || !IsUUID(query.eventId)) {

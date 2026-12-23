@@ -1,4 +1,4 @@
-import { EncounterCompetition } from "@badman/backend-database";
+import { EncounterCompetition, Game } from "@badman/backend-database";
 import {
   acceptCookies,
   createProtocolTimeoutGuard,
@@ -98,9 +98,14 @@ export class EncounterFormPageService {
     await clearFields({ page: this.page! }, { logger: this.logger });
   }
 
-  async enterGames(encounter: EncounterCompetition, transaction: Transaction): Promise<void> {
+  /** Enters all played games, or only `games` when completing an existing result. */
+  async enterGames(
+    encounter: EncounterCompetition,
+    transaction: Transaction,
+    games?: Game[]
+  ): Promise<Game[]> {
     this._assertPage();
-    await enterGames({ page: this.page! }, { encounter, logger: this.logger, transaction });
+    return enterGames({ page: this.page! }, { encounter, logger: this.logger, transaction, games });
   }
 
   async enterGameLeader(fullName: string): Promise<void> {

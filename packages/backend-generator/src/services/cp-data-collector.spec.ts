@@ -216,6 +216,38 @@ describe("CpDataCollector", () => {
       expect(payload.settings.tournamentName).toBe("Test Competition 2025");
     });
 
+    it("validates each team on its base players only, not on the team's player list (BAD-497)", async () => {
+      const club = mockClub({
+        getLocations: jest.fn().mockResolvedValue([]),
+        getComments: jest.fn().mockResolvedValue([]),
+      });
+      // The team's list also holds a line-up substitute; the memos must follow the enrollment.
+      const team = mockTeam({
+        getClub: jest.fn().mockResolvedValue(club),
+        players: [
+          { id: "player-1", TeamPlayerMembership: { membershipType: "REGULAR" } },
+          { id: "substitute-1", TeamPlayerMembership: { membershipType: "REGULAR" } },
+          { id: "backup-1", TeamPlayerMembership: { membershipType: "BACKUP" } },
+        ],
+      });
+      const entry = mockEntry({ getTeam: jest.fn().mockResolvedValue(team) });
+      const subEvent = mockSubEvent({ getEventEntries: jest.fn().mockResolvedValue([entry]) });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({ teams: [] } as any);
+
+      await collector.collect("event-1");
+
+      const [{ teams }] = mockValidation.fetchAndValidate.mock.calls[0] as any;
+      expect(teams[0].players).toEqual(["player-1", "player-2"]);
+      expect(teams[0].backupPlayers).toBeUndefined();
+      // the team list is no longer loaded for the CP
+      expect(entry.getTeam).toHaveBeenCalledWith();
+    });
+
     it("should deduplicate clubs across multiple sub-events", async () => {
       const club = mockClub({
         getLocations: jest.fn().mockResolvedValue([]),
@@ -372,6 +404,32 @@ describe("CpDataCollector", () => {
       expect(payload.clubs).toHaveLength(0);
     });
 
+    it("skips an entry whose team was deleted (BAD-475)", async () => {
+      // The paranoid lookup gives no team for a soft-deleted one.
+      const deletedTeamEntry = mockEntry({
+        id: "entry-deleted",
+        getTeam: jest.fn().mockResolvedValue(null),
+      });
+      const entry = mockEntry({ getTeam: jest.fn().mockResolvedValue(mockTeam()) });
+      const subEvent = mockSubEvent({
+        getEventEntries: jest.fn().mockResolvedValue([deletedTeamEntry, entry]),
+      });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({
+        teams: [],
+      } as any);
+
+      const payload = await collector.collect("event-1");
+
+      expect(payload.teams).toHaveLength(1);
+      expect(payload.clubs).toHaveLength(1);
+    });
+
     it("should map gender correctly", async () => {
       const subEvents = [
         mockSubEvent({ id: "s1", name: "Heren", eventType: "M" }),
@@ -482,6 +540,34 @@ describe("CpDataCollector", () => {
       expect(payload.teams[0].dayOfWeek).toBeNull();
       expect(payload.teams[0].planTime).toBeNull();
       expect(payload.teams[0].preferredLocationRefId).toBeNull();
+    });
+
+    it("leaves the index out of the team name when the team has none (BAD-401)", async () => {
+      const club = mockClub({
+        getLocations: jest.fn().mockResolvedValue([]),
+        getComments: jest.fn().mockResolvedValue([]),
+      });
+      const team = mockTeam({ getClub: jest.fn().mockResolvedValue(club) });
+      const entry = mockEntry({
+        meta: { competition: { players: [] } },
+        getTeam: jest.fn().mockResolvedValue(team),
+      });
+      const subEvent = mockSubEvent({
+        getEventEntries: jest.fn().mockResolvedValue([entry]),
+      });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({
+        teams: [],
+      } as any);
+
+      const payload = await collector.collect("event-1");
+
+      expect(payload.teams[0].name).toBe(team.name);
     });
 
     it("should include memos with validation errors and comments", async () => {

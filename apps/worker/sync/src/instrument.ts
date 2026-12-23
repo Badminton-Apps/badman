@@ -1,11 +1,4 @@
-import * as Sentry from "@sentry/nestjs";
+// Only light imports here: Sentry has to start before the modules it instruments are loaded.
+import { initSentry } from "@badman/backend-logging/sentry-scrub";
 
-const dsn = process.env.SENTRY_DSN;
-if (dsn) {
-  Sentry.init({
-    dsn,
-    environment: process.env.NODE_ENV ?? "development",
-    sendDefaultPii: true,
-    enabled: process.env.NODE_ENV === "production",
-  });
-}
+initSentry(process.env);

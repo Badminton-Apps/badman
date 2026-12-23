@@ -8,6 +8,7 @@
     "@logtail/winston": "^0.5.2",
     "@nestjs/common": "^11.0.0",
     "@nestjs/config": "^4.0.0",
+    "@sentry/nestjs": "^10.43.0",
     "nest-winston": "^1.10.2",
     "winston": "^3.17.0"
   },
@@ -24,6 +25,17 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sentry-scrub": {
+      "types": "./dist/sentry-scrub.d.ts",
+      "default": "./dist/sentry-scrub.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "sentry-scrub": [
+        "./dist/sentry-scrub.d.ts"
+      ]
     }
   }
 }

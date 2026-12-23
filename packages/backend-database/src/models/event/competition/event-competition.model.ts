@@ -1,4 +1,4 @@
-import { LevelType, UsedRankingTiming } from "@badman/utils";
+import { LevelType } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
@@ -27,7 +27,6 @@ import {
   PrimaryKey,
   Table,
   TableOptions,
-  Unique,
 } from "sequelize-typescript";
 import {
   AvailabilityExceptionInputType,
@@ -47,7 +46,26 @@ import { SubEventCompetition, SubEventCompetitionUpdateInput } from "./sub-event
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted events.
+  paranoid: true,
   schema: "event",
+  // Unique among events that are not deleted (BAD-475), with the column order of the
+  // migration: database/migrations/20261223100100-soft_delete_unique_indexes.js. This list
+  // replaces @Index decorators on this model, so every index of the model is declared here.
+  indexes: [
+    {
+      name: "event_competitions_slug_active_key",
+      unique: true,
+      fields: ["slug"],
+      where: { deletedAt: null },
+    },
+    {
+      name: "event_competitions_natural_active_key",
+      unique: true,
+      fields: ["name", "season", "type", "visualCode"],
+      where: { deletedAt: null },
+    },
+  ],
 } as TableOptions)
 @ObjectType({ description: "A EventCompetition" })
 export class EventCompetition extends Model<
@@ -67,12 +85,15 @@ export class EventCompetition extends Model<
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
-  @Unique("EventCompetitions_unique_constraint")
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
   @Field(() => String)
   @Column(DataType.STRING)
   declare name: string;
 
-  @Unique("EventCompetitions_unique_constraint")
   @Field(() => Int)
   @Column(DataType.NUMBER)
   declare season: number;
@@ -157,7 +178,6 @@ export class EventCompetition extends Model<
   })
   subEventCompetitions?: Relation<SubEventCompetition[]>;
 
-  @Unique("EventCompetitions_unique_constraint")
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   visualCode?: string;
@@ -175,28 +195,6 @@ export class EventCompetition extends Model<
   @Column(DataType.STRING)
   teamMatcher?: string;
 
-  @Field(() => Int)
-  @Column(DataType.NUMBER)
-  usedRankingAmount?: number;
-
-  @Field(() => String)
-  @Column(DataType.ENUM("months", "weeks", "days"))
-  usedRankingUnit?: "months" | "weeks" | "days";
-
-  get usedRanking(): UsedRankingTiming {
-    if (!this.usedRankingAmount || !this.usedRankingUnit) {
-      return {
-        amount: 0,
-        unit: "days",
-      };
-    }
-
-    return {
-      amount: this.usedRankingAmount,
-      unit: this.usedRankingUnit,
-    };
-  }
-
   @Field(() => Boolean)
   @Column({
     type: DataType.BOOLEAN,
@@ -205,7 +203,6 @@ export class EventCompetition extends Model<
   official!: boolean;
 
   @Field(() => String, { nullable: true })
-  @Unique("EventCompetitions_unique_constraint")
   @Column(DataType.ENUM("PROV", "LIGA", "NATIONAL"))
   type!: LevelType;
 
@@ -300,12 +297,6 @@ export class EventCompetitionUpdateInput extends PartialType(
   @Field(() => [SubEventCompetitionUpdateInput], { nullable: true })
   subEventCompetitions?: SubEventCompetition[];
 }
-
-@InputType()
-export class EventCompetitionNewInput extends PartialType(
-  OmitType(EventCompetitionUpdateInput, ["id"] as const),
-  InputType
-) {}
 
 export interface EventException {
   start?: Date;

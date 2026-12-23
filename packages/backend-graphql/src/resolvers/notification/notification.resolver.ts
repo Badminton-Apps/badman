@@ -1,4 +1,13 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  loadOnce,
+  LoggedIn,
+  PolicyContext,
+  Public,
+  selfPlayer,
+  User,
+} from "@badman/backend-authorization";
+import { IsUUID } from "@badman/utils";
 import {
   Club,
   EncounterCompetition,
@@ -20,14 +29,30 @@ export class NotificationResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
-  @Query(() => Notification)
-  async notification(@Args("id", { type: () => ID }) id: string): Promise<Notification | null> {
-    return await Notification.findByPk(id);
+  @Public()
+  @Query(() => Notification, { nullable: true })
+  async notification(
+    @User() user: Player,
+    @Args("id", { type: () => ID }) id: string
+  ): Promise<Notification | null> {
+    if (!user?.id) {
+      return null;
+    }
+    return await Notification.findOne({ where: { id, sendToId: user.id } });
   }
 
+  @Public()
   @Query(() => [Notification])
-  async notifications(@Args() listArgs: ListArgs): Promise<Notification[]> {
-    const results = await Notification.findAll(ListArgs.toFindOptions(listArgs));
+  async notifications(@User() user: Player, @Args() listArgs: ListArgs): Promise<Notification[]> {
+    if (!user?.id) {
+      return [];
+    }
+    const options = ListArgs.toFindOptions(listArgs);
+    // A caller only ever reads their own notifications, whatever the filter asks for.
+    options.where = options.where
+      ? { [Op.and]: [options.where, { sendToId: user.id }] }
+      : { sendToId: user.id };
+    const results = await Notification.findAll(options);
     this.logger.debug(
       `[notifications] returned ${results.length} notifications: ${results
         .map(
@@ -39,12 +64,14 @@ export class NotificationResolver {
     return results;
   }
 
+  @Public()
   @ResolveField(() => EncounterCompetition)
   async encounter(@Parent() notification: Notification): Promise<EncounterCompetition> {
     this.logger.debug(
       `[encounter] resolving encounter for notification id=${notification.id} linkType=${notification.linkType} linkId=${notification.linkId}`
     );
-    const encounter = await notification.getEncounter();
+    // The encounter of a removed event is hidden, but the notification about it stays (BAD-506).
+    const encounter = await notification.getEncounter({ paranoid: false });
     if (!encounter) {
       this.logger.warn(
         `[encounter] no encounter found for notification id=${notification.id} linkId=${notification.linkId}`
@@ -57,21 +84,25 @@ export class NotificationResolver {
     return encounter;
   }
 
+  @Public()
   @ResolveField(() => EventCompetition)
   async competition(@Parent() notification: Notification): Promise<EventCompetition> {
-    return notification.getCompetition();
+    return notification.getCompetition({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => EventTournament)
   async tournament(@Parent() notification: Notification): Promise<EventTournament> {
-    return notification.getTournament();
+    return notification.getTournament({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() notification: Notification): Promise<Club> {
-    return notification.getClub();
+    return notification.getClub({ paranoid: false });
   }
 
+  @LoggedIn()
   @Mutation(() => Int)
   async markAllNotificationsAsRead(@User() user: Player): Promise<number> {
     if (!user?.id) {
@@ -87,6 +118,8 @@ export class NotificationResolver {
     return count;
   }
 
+  /** The recipient marks a notification as read or unread (BAD-469). */
+  @Authorize(selfPlayer(recipientOfNotification))
   @Mutation(() => Notification)
   async updateNotification(
     @Args("data") updateNotificationData: NotificationUpdateInput,
@@ -100,18 +133,13 @@ export class NotificationResolver {
         throw new NotFoundException(`${Notification.name}: ${updateNotificationData.id}`);
       }
 
-      if (dbNotification.sendToId !== user.id) {
-        throw new UnauthorizedException();
-      }
-
       this.logger.log(
         `[updateNotification] notificationId=${dbNotification.id} type=${dbNotification.type} linkType=${dbNotification.linkType} linkId=${dbNotification.linkId} userId=${user.id}`
       );
 
-      await dbNotification.update(
-        { ...dbNotification.toJSON(), ...updateNotificationData },
-        { transaction }
-      );
+      if (updateNotificationData.read != null) {
+        await dbNotification.update({ read: updateNotificationData.read }, { transaction });
+      }
 
       // await dbNotification.update(notification, { transaction });
       await transaction.commit();
@@ -122,4 +150,18 @@ export class NotificationResolver {
       throw e;
     }
   }
+}
+
+/** The recipient of the notification in `args.data.id`, for `selfPlayer` (BAD-469). */
+async function recipientOfNotification(
+  args: { data?: { id?: string } },
+  context: PolicyContext<unknown>
+) {
+  const id = args.data?.id;
+  if (!id || !IsUUID(id)) return undefined;
+  const notification = await loadOnce(context, `Notification:${id}`, async () => {
+    const found = await Notification.findByPk(id, { attributes: ["id", "sendToId"] });
+    return found ? { sendToId: found.sendToId } : null;
+  });
+  return notification?.sendToId;
 }

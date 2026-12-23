@@ -7,7 +7,11 @@ import {
   RankingSystem,
 } from "@badman/backend-database";
 
-import { PointsService, StartVisualRankingDate } from "@badman/backend-ranking";
+import {
+  EXISTING_POINT_ATTRIBUTES,
+  PointsService,
+  StartVisualRankingDate,
+} from "@badman/backend-ranking";
 import { Logger } from "@nestjs/common";
 import { Op } from "sequelize";
 import { StepOptions, StepProcessor } from "../../../../processing";
@@ -73,24 +77,32 @@ export class CompetitionSyncPointProcessor extends StepProcessor {
             },
             include: [
               {
+                // Everything createRankingPointforGame compares, so it does not
+                // read the points of every game again (BAD-416, D3).
                 model: RankingPoint,
-                attributes: ["id"],
+                attributes: [...EXISTING_POINT_ATTRIBUTES],
                 required: false,
                 where: { systemId: rankingSystem.id },
               },
               {
+                // Deleted players too, like the points worker, so a game's points do not
+                // change between a sync run and a recalculation (BAD-475).
                 model: Player,
                 attributes: ["id"],
+                paranoid: false,
               },
             ],
             transaction: this.transaction,
           });
 
           await runParallel(
-            games?.map((game) =>
-              this.pointService.createRankingPointforGame(rankingSystem, game, {
-                transaction: this.transaction,
-              })
+            games?.map(
+              (game) => () =>
+                this.pointService.createRankingPointforGame(rankingSystem, game, {
+                  transaction: this.transaction,
+                  // undefined when not loaded: the service then reads them itself
+                  existingPoints: game.rankingPoints,
+                })
             ) ?? []
           );
 

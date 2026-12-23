@@ -1,6 +1,7 @@
 import { Page } from "puppeteer";
 import { waitForSelectors } from "./selectors";
 import { acceptCookies } from "./accept-cookies";
+import { errorMessage } from "./errors";
 import { Logger } from "@nestjs/common";
 
 const HOME_URL = "https://www.toernooi.nl/";
@@ -112,12 +113,12 @@ export async function signIn(
         timeout: timeout || 5000,
         waitUntil: "networkidle0",
       })
-      .catch((error: any) => {
+      .catch((error: unknown) => {
         // Handle detached frame errors gracefully
-        if (error?.message?.includes("detached") || error?.message?.includes("Frame")) {
+        if (errorMessage(error)?.includes("detached") || errorMessage(error)?.includes("Frame")) {
           logger?.warn(
             "Navigation frame detached, page may have already navigated:",
-            error?.message
+            errorMessage(error)
           );
           return null;
         }
@@ -129,12 +130,12 @@ export async function signIn(
 
     try {
       await Promise.all(promises);
-    } catch (error: any) {
+    } catch (error: unknown) {
       // If navigation failed but page is still usable, continue
-      if (error?.message?.includes("detached") || error?.message?.includes("Frame")) {
+      if (errorMessage(error)?.includes("detached") || errorMessage(error)?.includes("Frame")) {
         logger?.warn(
           "Navigation promise failed due to detached frame, continuing:",
-          error?.message
+          errorMessage(error)
         );
         // Wait a bit for page to stabilize
         await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -174,12 +175,12 @@ export async function signIn(
         timeout: timeout || 5000,
         waitUntil: "networkidle0",
       })
-      .catch((error: any) => {
+      .catch((error: unknown) => {
         // Handle detached frame errors gracefully
-        if (error?.message?.includes("detached") || error?.message?.includes("Frame")) {
+        if (errorMessage(error)?.includes("detached") || errorMessage(error)?.includes("Frame")) {
           logger?.warn(
             "Navigation frame detached during login, page may have already navigated:",
-            error?.message
+            errorMessage(error)
           );
           return null;
         }
@@ -193,12 +194,12 @@ export async function signIn(
 
     try {
       await Promise.all(promises);
-    } catch (error: any) {
+    } catch (error: unknown) {
       // If navigation failed but page is still usable, continue
-      if (error?.message?.includes("detached") || error?.message?.includes("Frame")) {
+      if (errorMessage(error)?.includes("detached") || errorMessage(error)?.includes("Frame")) {
         logger?.warn(
           "Login navigation promise failed due to detached frame, continuing:",
-          error?.message
+          errorMessage(error)
         );
         // Wait a bit for page to stabilize
         await new Promise((resolve) => setTimeout(resolve, 1000));

@@ -1,6 +1,9 @@
+import { Logger } from "@nestjs/common";
 import path from "path";
 import { Page, Browser } from "puppeteer";
 import { promises as fsPromises } from "fs";
+
+const logger = new Logger("Browser");
 
 // Single shared browser instance for all requests
 let sharedBrowser: Browser | null = null;
@@ -50,7 +53,7 @@ export async function getBrowser(headless = true, args: string[] = []): Promise<
   if (sharedBrowser && browserStartTime > 0) {
     const browserAge = Date.now() - browserStartTime;
     if (browserAge > BROWSER_MAX_AGE_MS) {
-      console.log("Browser aged out, restarting...");
+      logger.log("Browser aged out, restarting...");
       await sharedBrowser.close();
       resetBrowserState();
     }
@@ -119,14 +122,14 @@ export async function getPage(headless = true, args: string[] = []): Promise<Pag
     const pages = await browser.pages();
     if (pages.length > MAX_PAGES) {
       // Too many pages, restart browser
-      console.log("Too many pages, restarting browser...");
+      logger.log("Too many pages, restarting browser...");
       await browser.close();
       resetBrowserState();
       return await getPage(headless, args); // Recursive call to get fresh browser
     }
   } catch {
     // Browser might be disconnected, restart
-    console.log("Browser disconnected, restarting...");
+    logger.log("Browser disconnected, restarting...");
     await forceCloseBrowser(browser);
     resetBrowserState();
     return await getPage(headless, args); // Recursive call to get fresh browser
@@ -140,7 +143,7 @@ export async function getPage(headless = true, args: string[] = []): Promise<Pag
   } catch (error) {
     // CDP session may be stale (e.g. "Session with given id not found") after a previous job
     const msg = error instanceof Error ? error.message : String(error);
-    console.log("browser.newPage() failed (stale session?), restarting browser:", msg);
+    logger.log(`browser.newPage() failed (stale session?), restarting browser: ${msg}`);
     await forceCloseBrowser(browser);
     resetBrowserState();
     return await getPage(headless, args); // Recursive call to get fresh browser
@@ -193,7 +196,7 @@ async function createSharedBrowser(headless = true, args: string[] = []): Promis
     await fsPromises.unlink(singletonLock);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.log("Failed to remove SingletonLock file, ignoring...", err);
+      logger.log(`Failed to remove SingletonLock file, ignoring: ${(err as Error).message}`);
     }
     // ENOENT: file doesn't exist, nothing to remove
   }
@@ -259,20 +262,22 @@ export async function restartBrowser(): Promise<void> {
 async function gracefulRestart(): Promise<void> {
   if (sharedBrowser && isBrowserSafeToRestart()) {
     isRestarting = true;
-    console.log("Performing graceful browser restart...");
+    logger.log("Performing graceful browser restart...");
 
     try {
       await restartBrowser();
-      console.log("Browser restart completed successfully");
+      logger.log("Browser restart completed successfully");
     } catch (error: unknown) {
-      console.log("Error during browser restart:", error instanceof Error ? error.message : error);
+      logger.log(
+        `Error during browser restart: ${error instanceof Error ? error.message : String(error)}`
+      );
     } finally {
       isRestarting = false;
     }
   } else if (isRestarting) {
-    console.log("Browser restart already in progress, skipping...");
+    logger.log("Browser restart already in progress, skipping...");
   } else {
-    console.log("Browser has active requests, skipping restart for now...");
+    logger.log("Browser has active requests, skipping restart for now...");
   }
 }
 
@@ -303,15 +308,14 @@ export function startBrowserHealthMonitoring(): () => void {
         const needsRestart = tooManyPages || idleAndNoPages;
 
         if (needsRestart) {
-          console.log(
+          logger.log(
             `Browser restart needed: age=${browserAge}ms, pages=${pageCount}, inactive=${inactiveTime}ms, activeRequests=${activeRequestCount}`
           );
           await gracefulRestart();
         }
       } catch (error: unknown) {
-        console.log(
-          "Error checking browser health, restarting...",
-          error instanceof Error ? error.message : error
+        logger.log(
+          `Error checking browser health, restarting: ${error instanceof Error ? error.message : String(error)}`
         );
         await gracefulRestart();
       }

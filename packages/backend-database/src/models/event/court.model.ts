@@ -59,7 +59,7 @@ export class Court extends Model {
   @Column(DataType.STRING)
   name?: string;
 
-  @HasMany(() => Game, "courtId")
+  @HasMany(() => Game, { foreignKey: "courtId", onDelete: "SET NULL" })
   games?: Relation<Game[]>;
 
   @BelongsTo(() => Location, "locationId")

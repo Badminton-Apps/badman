@@ -10,12 +10,13 @@ import { Module } from "@nestjs/common";
 import {
   DrawCompetitionLoaderService,
   EventCompetitionLoaderService,
-  SubEventCompetitionLoaderService,
-  TeamLoaderService,
+  LoadersModule,
 } from "../../loaders";
 import {
   AssemblyResolver,
   CalculateIndexResolver,
+  CompetitionCalendarResolver,
+  LineUpRuleResolver,
   DrawCompetitionResolver,
   EncounterChangeCompetitionResolver,
   EncounterCompetitionResolver,
@@ -34,6 +35,7 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
 
 @Module({
   imports: [
+    LoadersModule,
     DatabaseModule,
     NotificationsModule,
     QueueModule,
@@ -48,9 +50,11 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
     EventCompetitionResolver,
     EncounterCompetitionResolver,
     EncounterChangeCompetitionResolver,
+    CompetitionCalendarResolver,
     DrawCompetitionResolver,
     SubEventCompetitionResolver,
     AssemblyResolver,
+    LineUpRuleResolver,
     EnrollmentResolver,
     EnrollmentEntryService,
     CalculateIndexResolver,
@@ -60,10 +64,8 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
     ClubMembershipService,
     TeamWriteService,
     EnrollmentFinalizeService,
-    TeamLoaderService,
     DrawCompetitionLoaderService,
     EventCompetitionLoaderService,
-    SubEventCompetitionLoaderService,
   ],
 })
 export class CompetitionResolverModule {}

@@ -11,4 +11,17 @@ export enum LoggingAction {
   ResultPushSkipped = "ResultPushSkipped",
 
   GameDeleted = "GameDeleted",
+
+  LineUpRuleChanged = "LineUpRuleChanged",
+
+  // Audit entries (BAD-473): `meta` holds { entity, id, actorId, before, after, requestId }.
+  RoleChanged = "RoleChanged",
+  RoleMembersChanged = "RoleMembersChanged",
+  RoleDeleted = "RoleDeleted",
+  ClaimChanged = "ClaimChanged",
+  RecordDeleted = "RecordDeleted",
+  RecordRestored = "RecordRestored",
+  ProfileClaimed = "ProfileClaimed",
+  ProfileClaimDecided = "ProfileClaimDecided",
+  ProfileUnlinked = "ProfileUnlinked",
 }

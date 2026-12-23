@@ -1,5 +1,9 @@
 import Joi from "joi";
 
+/** The log levels `LOG_LEVEL` accepts: winston's npm levels, most severe first. */
+export const LOG_LEVELS = ["error", "warn", "info", "http", "verbose", "debug", "silly"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
 export const configSchema = Joi.object({
   // default values
   NODE_ENV: Joi.string()
@@ -40,9 +44,17 @@ export const configSchema = Joi.object({
   }),
   DB_SSL: Joi.boolean().optional(),
   DB_CACHE: Joi.boolean().default(false),
-  DB_CACHE_PREFIX: Joi.string().optional(),
   DB_LOGGING: Joi.boolean().optional(),
   DB_SLOW_QUERY_MS: Joi.number().integer().min(0).optional(),
+  // Connection pool per process (BAD-413). The sum over all services must stay
+  // below the server's max_connections; per-service values are in
+  // specs/040-s2-slow-queries/plan.md.
+  // A blank value means the default. Times below a second are refused: the pool
+  // treats 0 as "use 30 s".
+  DB_POOL_MAX: Joi.number().integer().min(1).empty("").optional(),
+  DB_POOL_MIN: Joi.number().integer().min(0).empty("").optional(),
+  DB_POOL_IDLE_MS: Joi.number().integer().min(1000).empty("").optional(),
+  DB_POOL_ACQUIRE_MS: Joi.number().integer().min(1000).empty("").optional(),
   ENTER_SCORES_ENABLED: Joi.boolean().optional(),
   HANG_BEFORE_BROWSER_CLEANUP: Joi.boolean().optional(),
   VISUAL_SYNC_ENABLED: Joi.boolean().optional(),
@@ -71,8 +83,12 @@ export const configSchema = Joi.object({
   QUEUE_JOB_TIMEOUT_MS: Joi.number().integer().min(60000).optional(),
 
   CLIENT_URL: Joi.string().uri().required(),
-  LEGACY_CLIENT_URL: Joi.string().uri().required(),
   LOGTAIL_TOKEN: Joi.string().optional(),
+  /** Log level; defaults to `info` in production and `debug` elsewhere (spec 041, FR-038). */
+  LOG_LEVEL: Joi.string()
+    .valid(...LOG_LEVELS)
+    .empty("")
+    .optional(),
   SENTRY_DSN: Joi.when("NODE_ENV", {
     is: "production",
     then: Joi.string().uri().optional(),
@@ -176,13 +192,51 @@ export const configSchema = Joi.object({
   CP_CALLBACK_URL: Joi.string().optional(),
   CP_WEBHOOK_SECRET: Joi.string().optional(),
 
+  // Personal data and API exposure (BAD-470). See .env.example.
+  // Each entry exactly an origin (scheme, host, optional non-default port), as browsers send it.
+  CORS_ORIGINS: Joi.string()
+    .allow("")
+    .optional()
+    .custom((value: string, helpers) => {
+      const entries = value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0);
+      for (const entry of entries) {
+        let origin: string | undefined;
+        try {
+          origin = new URL(entry).origin;
+        } catch {
+          origin = undefined;
+        }
+        if (origin !== entry) {
+          return helpers.message({
+            custom: `CORS_ORIGINS entry "${entry}" must be an origin such as https://app.example`,
+          });
+        }
+      }
+      return value;
+    }),
+  GRAPHQL_INTROSPECTION: Joi.boolean().empty("").optional(),
+  LIST_MAX_TAKE: Joi.number().integer().min(1).empty("").optional(),
+
+  // Request limits (BAD-487). See .env.example.
+  GRAPHQL_MAX_DEPTH: Joi.number().integer().min(1).empty("").optional(),
+  GRAPHQL_MAX_COST: Joi.number().integer().min(1).empty("").optional(),
+  // off: no counting; log (default): warn only; enforce: answer 429.
+  RATE_LIMIT_MODE: Joi.string().valid("off", "log", "enforce").empty("").optional(),
+  RATE_LIMIT_MAX: Joi.number().integer().min(1).empty("").optional(),
+  RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1000).empty("").optional(),
+  RATE_LIMIT_FRONTEND_MAX: Joi.number().integer().min(1).empty("").optional(),
+  // A shared secret: long enough that it cannot be guessed.
+  RATE_LIMIT_FRONTEND_KEY: Joi.string().min(32).empty("").optional(),
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).empty("").optional(),
+
   APOLLO_GRAPH_REF: Joi.when("NODE_ENV", {
     is: Joi.valid("production", "staging", "beta"),
     then: Joi.string().required(),
     otherwise: Joi.string().optional(),
   }),
-
-  GRAPH_ID: Joi.string().optional(),
 
   RENDER_API_KEY: Joi.when("NODE_ENV", {
     is: Joi.valid("production", "staging", "beta"),
@@ -220,9 +274,12 @@ export type ConfigType = {
   DB_DIALECT?: string;
   DB_SSL?: boolean;
   DB_CACHE: boolean;
-  DB_CACHE_PREFIX?: string;
   DB_LOGGING?: boolean;
   DB_SLOW_QUERY_MS?: number;
+  DB_POOL_MAX?: number;
+  DB_POOL_MIN?: number;
+  DB_POOL_IDLE_MS?: number;
+  DB_POOL_ACQUIRE_MS?: number;
   REDIS_DATABASE?: number;
   REDIS_HOST?: string;
   REDIS_PORT?: number;
@@ -233,8 +290,8 @@ export type ConfigType = {
   QUEUE_MAX_STALLED_COUNT?: number;
   QUEUE_JOB_TIMEOUT_MS?: number;
   CLIENT_URL: string;
-  LEGACY_CLIENT_URL: string;
   LOGTAIL_TOKEN?: string;
+  LOG_LEVEL?: LogLevel;
   AUTH0_ISSUER_URL: string;
   AUTH0_AUDIENCE: string;
   VISUAL_SYNC_ENABLED: boolean;
@@ -273,7 +330,17 @@ export type ConfigType = {
   CP_CALLBACK_URL?: string;
   CP_WEBHOOK_SECRET?: string;
   APOLLO_GRAPH_REF?: string;
-  GRAPH_ID: string;
+  CORS_ORIGINS?: string;
+  GRAPHQL_INTROSPECTION?: boolean;
+  LIST_MAX_TAKE?: number;
+  GRAPHQL_MAX_DEPTH?: number;
+  GRAPHQL_MAX_COST?: number;
+  RATE_LIMIT_MODE?: "off" | "log" | "enforce";
+  RATE_LIMIT_MAX?: number;
+  RATE_LIMIT_WINDOW_MS?: number;
+  RATE_LIMIT_FRONTEND_MAX?: number;
+  RATE_LIMIT_FRONTEND_KEY?: string;
+  TRUST_PROXY_HOPS?: number;
   RENDER_API_KEY: string;
   RENDER_API_URL: string;
   RENDER_WAIT_TIME?: number;

@@ -8,8 +8,8 @@ import {
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { ListArgs } from "../../utils";
 import * as cron from "cron";
-import { User } from "@badman/backend-authorization";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { CronService } from "@badman/backend-orchestrator";
 
@@ -22,15 +22,13 @@ export class CronJobResolver {
     private _cronsService: CronService
   ) {}
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Query(() => [CronJob])
-  async cronJobs(@User() user: Player, @Args() listArgs: ListArgs): Promise<CronJob[]> {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to view the CronJobs`);
-    }
-
+  async cronJobs(@Args() listArgs: ListArgs): Promise<CronJob[]> {
     return CronJob.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => String)
   async nextRun(@Parent() job: CronJob) {
     // use the cron time to get the next run
@@ -39,15 +37,12 @@ export class CronJobResolver {
     return cronTime.toISO();
   }
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Mutation(() => CronJob)
   async runCronJob(
     @User() user: Player,
     @Args("id", { type: () => ID }) id: string
   ): Promise<CronJob> {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to run this CronJob`);
-    }
-
     const cronJobDb = await CronJob.findByPk(id);
     if (!cronJobDb) {
       throw new NotFoundException(`${CronJob.name}: ${id}`);
@@ -57,12 +52,9 @@ export class CronJobResolver {
     return cronJobDb;
   }
 
+  @Authorize(globalClaim(Permission.ChangeJob))
   @Mutation(() => CronJob)
-  async updateCronJob(@User() user: Player, @Args("data") updateCronJobData: CronJobUpdateInput) {
-    if (!(await user.hasAnyPermission(["change:job"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this CronJob`);
-    }
-
+  async updateCronJob(@Args("data") updateCronJobData: CronJobUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     let result: CronJob;
@@ -107,6 +99,7 @@ export class CronJobResolver {
 
 @Resolver(() => CronJobMetaType)
 export class CronJobMetaResolver {
+  @Public()
   @ResolveField(() => String)
   async arguments(@Parent() meta: CronJobMeta): Promise<string> {
     return JSON.stringify(meta.arguments);

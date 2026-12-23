@@ -1,5 +1,5 @@
-import { User } from "@badman/backend-authorization";
-import { AdminSetting, Player } from "@badman/backend-database";
+import { forClub, holds, LoggedIn, Permission, User } from "@badman/backend-authorization";
+import { Player } from "@badman/backend-database";
 import { NotificationService } from "@badman/backend-notifications";
 import { Logger } from "@nestjs/common";
 import { Args, Mutation, Resolver } from "@nestjs/graphql";
@@ -9,6 +9,7 @@ import { ErrorCode, assertUUID } from "../../../utils";
 import { SubmitEnrollmentInput } from "./submit-enrollment.input";
 import { SubmitEnrollmentResult } from "./submit-enrollment-result.object";
 import { SubmitEnrollmentService } from "./submit-enrollment.service";
+import { assertEnrollmentOpen } from "./enrollment-window";
 
 @Resolver()
 export class SubmitEnrollmentResolver {
@@ -20,6 +21,7 @@ export class SubmitEnrollmentResolver {
     private readonly _sequelize: Sequelize
   ) {}
 
+  @LoggedIn()
   @Mutation(() => SubmitEnrollmentResult)
   async submitEnrollment(
     @User() user: Player,
@@ -35,26 +37,16 @@ export class SubmitEnrollmentResolver {
       throw e;
     }
 
-    if (!(await user.hasAnyPermission([`${clubId}_edit:club`, "edit-any:club"]))) {
+    // Checked here, after the club id is validated, for the PERMISSION_DENIED + clubId contract.
+    if (!(await holds(user, forClub(clubId, Permission.EditClub), Permission.EditAnyClub))) {
       throw new GraphQLError("Permission denied", {
         extensions: { code: ErrorCode.PERMISSION_DENIED, clubId },
       });
     }
 
-    const enrollmentSetting = await AdminSetting.findOne({ where: { key: "enrollment" } });
-    if (enrollmentSetting) {
-      const now = new Date();
-      const afterStart = !enrollmentSetting.startDate || now >= enrollmentSetting.startDate;
-      const beforeEnd = !enrollmentSetting.endDate || now <= enrollmentSetting.endDate;
-      const isOpen = enrollmentSetting.enabled && afterStart && beforeEnd;
-      if (!isOpen) {
-        throw new GraphQLError("Enrollment is currently closed", {
-          extensions: { code: ErrorCode.ENROLLMENT_CLOSED },
-        });
-      }
-    }
+    await assertEnrollmentOpen(user);
 
-    const confirmed = await user.hasAnyPermission(["change:transfer"]);
+    const confirmed = await holds(user, Permission.ChangeTransfer);
     const transaction = await this._sequelize.transaction();
 
     try {

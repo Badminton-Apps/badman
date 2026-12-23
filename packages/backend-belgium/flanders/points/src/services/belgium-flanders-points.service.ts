@@ -10,6 +10,31 @@ import { GameStatus, GameType, getRankingProtected, Ranking } from "@badman/util
 import { Injectable } from "@nestjs/common";
 import { Op, Transaction } from "sequelize";
 
+/**
+ * Whether a stored value equals a calculated one. `differenceInLevel` is a
+ * DECIMAL column, which Postgres returns as a string (BAD-416, D3).
+ */
+const sameValue = (stored: unknown, calculated: unknown): boolean => {
+  if (stored == null || calculated == null) {
+    return stored == calculated;
+  }
+  return Number(stored) === Number(calculated);
+};
+
+/**
+ * The RankingPoint attributes to load for `existingPoints` of
+ * createRankingPointforGame (BAD-416, D3). Load them with this list: without
+ * `playerId` every point looks missing and is written again on each sync.
+ */
+export const EXISTING_POINT_ATTRIBUTES = [
+  "id",
+  "gameId",
+  "systemId",
+  "playerId",
+  "points",
+  "differenceInLevel",
+] as const;
+
 @Injectable()
 export class BelgiumFlandersPointsService {
   public async createRankingPointforGame(
@@ -17,6 +42,13 @@ export class BelgiumFlandersPointsService {
     game: Game,
     options?: {
       transaction?: Transaction;
+      /**
+       * The game's stored points for this system, loaded with
+       * EXISTING_POINT_ATTRIBUTES. When given, only the points that are missing
+       * or changed are written, so a game whose points did not change costs no
+       * query (BAD-416, D3). Leave it out when they were not loaded.
+       */
+      existingPoints?: RankingPoint[];
     }
   ): Promise<RankingPoint[]> {
     const transaction = options?.transaction;
@@ -114,36 +146,75 @@ export class BelgiumFlandersPointsService {
       );
     }
 
-    if (rankings.length > 0) {
-      // get existing ranking points
-      const points = await RankingPoint.findAll({
-        where: {
-          gameId: game.id,
-          systemId: system.id,
-        },
-        transaction,
-      });
-
-      for (const ranking of rankings) {
-        // find if there is already a ranking point for this player
-        const existing = points.find((p) => p.playerId === ranking.playerId);
-        if (existing) {
-          // update points and difference in level
-          if (
-            existing.points !== ranking.points ||
-            existing.differenceInLevel !== ranking.differenceInLevel
-          ) {
-            existing.points = ranking.points;
-            existing.differenceInLevel = ranking.differenceInLevel;
-            await existing.save({ transaction });
-          }
-        } else {
-          await ranking.save({ transaction });
-        }
-      }
-    }
+    const existingPoints = options?.existingPoints;
+    const changed = existingPoints
+      ? rankings.filter((ranking) => {
+          const stored = existingPoints.find((p) => p.playerId === ranking.playerId);
+          return (
+            !stored ||
+            !sameValue(stored.points, ranking.points) ||
+            !sameValue(stored.differenceInLevel, ranking.differenceInLevel)
+          );
+        })
+      : rankings;
+    await this._storePoints(changed, transaction);
 
     return rankings;
+  }
+
+  /**
+   * Stores a game's points with one upsert on player, game and system
+   * (BAD-417, E3). A point that exists gets the new points and difference in
+   * level and keeps its date, as before; one that did not change is not
+   * written. Raw SQL because bulkCreate's updateOnDuplicate cannot take a
+   * condition.
+   */
+  private async _storePoints(rankings: RankingPoint[], transaction?: Transaction) {
+    const sequelize = RankingPoint.sequelize;
+    if (rankings.length === 0 || !sequelize) {
+      return;
+    }
+    const generator = sequelize.getQueryInterface().queryGenerator as {
+      quoteTable(table: unknown): string;
+      quoteIdentifier(identifier: string): string;
+    };
+    const table = generator.quoteTable(RankingPoint.getTableName());
+    const column = (attribute: string) =>
+      generator.quoteIdentifier(
+        RankingPoint.getAttributes()[attribute as keyof RankingPoint]?.field ?? attribute
+      );
+    const columns = [
+      "id",
+      "points",
+      "systemId",
+      "playerId",
+      "gameId",
+      "rankingDate",
+      "differenceInLevel",
+      "createdAt",
+      "updatedAt",
+    ];
+    const now = new Date();
+    const values = rankings.map((ranking) => {
+      const record: Record<string, unknown> = {
+        ...(ranking.get({ plain: true }) as Record<string, unknown>),
+        createdAt: now,
+        updatedAt: now,
+      };
+      return `(${columns.map((c) => sequelize.escape((record[c] ?? null) as string)).join(", ")})`;
+    });
+    const changed = ["points", "differenceInLevel"];
+
+    await sequelize.query(
+      `INSERT INTO ${table} (${columns.map(column).join(", ")}) VALUES ${values.join(", ")} ` +
+        `ON CONFLICT (${column("playerId")}, ${column("gameId")}, ${column("systemId")}) DO UPDATE SET ` +
+        [...changed, "updatedAt"].map((c) => `${column(c)} = EXCLUDED.${column(c)}`).join(", ") +
+        ` WHERE ` +
+        changed
+          .map((c) => `${table}.${column(c)} IS DISTINCT FROM EXCLUDED.${column(c)}`)
+          .join(" OR "),
+      { transaction }
+    );
   }
 
   private _getPointsForGame(
@@ -301,8 +372,11 @@ export class BelgiumFlandersPointsService {
       })[];
     }
 
+    // paranoid: false: a deleted player keeps their real level in this game, so the points of
+    // the other players do not change (BAD-475).
     return game.getPlayers({
       attributes: ["id", "gender"],
+      paranoid: false,
       include: [
         {
           model: RankingPlace,

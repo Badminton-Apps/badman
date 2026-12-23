@@ -4,10 +4,10 @@ import {
   RankingSystem,
   SubEventTournament,
 } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { VisualService, XmlDrawTypeID } from "@badman/backend-visual";
 import { DrawType } from "@badman/utils";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 
@@ -23,7 +23,7 @@ export class DrawTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentDraw)
+  @ProcessJob(Sync.ProcessSyncTournamentDraw)
   async ProcessSyncTournamentDraw(
     job: Job<{
       // transaction
@@ -195,11 +195,15 @@ export class DrawTournamentProcessor {
 
     if (options.updateStanding || !existing.existed) {
       // also schedule a standing job
-      const standingJob = await this._syncQueue.add(Sync.ProcessSyncTournamentDrawStanding, {
-        transactionId: job.data.transactionId,
-        drawId: draw.id,
-        gameJobIds,
-      });
+      const standingJob = await this._syncQueue.add(
+        Sync.ProcessSyncTournamentDrawStanding,
+        {
+          transactionId: job.data.transactionId,
+          drawId: draw.id,
+          gameJobIds,
+        },
+        jobOptions(Sync.ProcessSyncTournamentDrawStanding)
+      );
 
       await this._transactionManager.addJob(job.data.transactionId, standingJob);
     }
@@ -236,16 +240,20 @@ export class DrawTournamentProcessor {
     // queue the new sub events
     for (const match of matches) {
       // update sub events
-      const matchJob = await this._syncQueue.add(Sync.ProcessSyncTournamentGame, {
-        transactionId,
-        subEventId: draw.subeventId,
-        eventCode,
-        rankingSystemId,
-        drawId: draw.id,
-        gameCode: match.Code,
-        gameId: games?.find((r) => `${r.visualCode}` === `${match.Code}`)?.id,
-        options,
-      });
+      const matchJob = await this._syncQueue.add(
+        Sync.ProcessSyncTournamentGame,
+        {
+          transactionId,
+          subEventId: draw.subeventId,
+          eventCode,
+          rankingSystemId,
+          drawId: draw.id,
+          gameCode: match.Code,
+          gameId: games?.find((r) => `${r.visualCode}` === `${match.Code}`)?.id,
+          options,
+        },
+        jobOptions(Sync.ProcessSyncTournamentGame)
+      );
 
       await this._transactionManager.addJob(transactionId, matchJob);
       gameJobIds.push(matchJob.id);

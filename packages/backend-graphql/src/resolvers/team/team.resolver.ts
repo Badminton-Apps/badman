@@ -1,13 +1,24 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  forClub,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  Public,
+  teamClaim,
+  User,
+} from "@badman/backend-authorization";
 import {
   Club,
+  EncounterCompetition,
   EntryCompetitionPlayer,
   EntryCompetitionPlayersInputType,
   EventEntry,
   Location,
   Player,
   PlayerWithTeamMembershipType,
-  RankingSystem,
   Team,
   TeamNewInput,
   TeamPlayerMembership,
@@ -20,20 +31,36 @@ import {
   IndexCalculationSuccess,
   isFailure,
 } from "@badman/backend-enrollment";
-import { IsUUID, SubEventTypeEnum, TeamMembershipType, getIndexFromPlayers } from "@badman/utils";
 import {
-  BadRequestException,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from "@nestjs/common";
+  correctedLevelSources,
+  IsUUID,
+  mergeBaseLevels,
+  SubEventTypeEnum,
+  TeamMembershipType,
+  TeamPlayerAddedVia,
+  LoggingAction,
+} from "@badman/utils";
+import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { GraphQLError } from "graphql";
 import { Op, Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
-import { ErrorCode, ListArgs, assertUUID } from "../../utils";
+import { ErrorCode, ListArgs, assertUUID, hasClubMembership } from "../../utils";
 import { TeamAssociationService } from "./team-association.service";
 import { TeamResult } from "./team-result.object";
+import {
+  assertCaptainAndLocationsOfClub,
+  assertLinkOfClub,
+  badUserInput,
+  isClubLocation,
+} from "./team-club-fields";
+import { assertEnrollmentOpen } from "../event/competition/enrollment-window";
+import { AuditService, softDelete } from "@badman/backend-database";
+
+/** edit:team through the role of the team's club (`args.teamId`). */
+const TEAM_EDITOR = teamClaim(Permission.EditTeam, (args: { teamId?: string }) =>
+  uuidOrUndefined(args.teamId)
+);
 
 @Resolver(() => Team)
 export class TeamsResolver {
@@ -82,6 +109,7 @@ export class TeamsResolver {
         single: rp.single,
         double: rp.double,
         mix: rp.mix,
+        levelSource: { single: "ranking", double: "ranking", mix: "ranking" },
         levelException: orig?.levelException,
         levelExceptionReason: orig?.levelExceptionReason,
         levelExceptionRequested: orig?.levelExceptionRequested,
@@ -89,7 +117,7 @@ export class TeamsResolver {
     });
     entry.meta = {
       ...entry.meta,
-      competition: { teamIndex: result.index, players: competitionPlayers },
+      competition: { teamIndex: result.index ?? undefined, players: competitionPlayers },
     };
     await entry.save({ transaction, hooks: false } as Parameters<typeof entry.save>[0]);
   }
@@ -102,7 +130,9 @@ export class TeamsResolver {
     newTeamData: TeamNewInput,
     nationalCountsAsMixed: boolean,
     user: Player,
-    transaction: Transaction
+    transaction: Transaction,
+    /** Added to a refusal, e.g. the team's `inputIndex` in createTeams. */
+    errorExtensions?: Record<string, unknown>
   ): Promise<{
     result: TeamResult;
     indexPayload?: {
@@ -124,22 +154,44 @@ export class TeamsResolver {
       });
     }
 
-    if (!(await user.hasAnyPermission([`${dbClub.id}_edit:club`, "edit-any:club"]))) {
+    if (!(await holds(user, forClub(dbClub.id, Permission.EditClub), Permission.EditAnyClub))) {
       this.logger.warn({ code: ErrorCode.PERMISSION_DENIED, clubId: dbClub.id, userId });
       throw new GraphQLError("You do not have permission to create a team for this club.", {
         extensions: { code: ErrorCode.PERMISSION_DENIED, userId, clubId: dbClub.id },
       });
     }
 
+    // Idempotent on (link, season) within the club: the club's own team for the
+    // season is returned, also one Badminton Vlaanderen moved to the club. Only
+    // a new team checks the link's history, so another club's team is never
+    // returned and its link not continued (BAD-482).
     if (newTeamData.link) {
       const existing = await Team.findOne({
-        where: { link: newTeamData.link, season: newTeamData.season },
+        where: { link: newTeamData.link, season: newTeamData.season, clubId: dbClub.id },
         transaction,
       });
       if (existing) {
         return { result: { teamId: existing.id, clubId: dbClub.id, alreadyExisted: true } };
       }
     }
+
+    await assertLinkOfClub({
+      link: newTeamData.link,
+      clubId: dbClub.id,
+      season: newTeamData.season as number,
+      allowOtherClubLink: await holds(user, Permission.EditAnyClub),
+      errorExtensions,
+      transaction,
+    });
+
+    await assertCaptainAndLocationsOfClub({
+      clubId: dbClub.id,
+      season: newTeamData.season as number,
+      captain: { field: "captainId", id: newTeamData.captainId },
+      locations: PREFERRED_LOCATION_FIELDS.map((field) => ({ field, id: newTeamData[field] })),
+      errorExtensions,
+      transaction,
+    });
 
     if (!newTeamData.teamNumber) {
       const types = [newTeamData.type];
@@ -162,8 +214,10 @@ export class TeamsResolver {
         where: { id: players.map((p) => p.id) },
         transaction,
       });
+      // A player is on the list once (unique per team and player, BAD-497).
+      const uniquePlayers = [...new Map(players.map((p) => [p.id, p])).values()];
       await Promise.all(
-        players.map(async (player) => {
+        uniquePlayers.map(async (player) => {
           const dbPlayer = dbPlayers.find((p) => p.id === player.id);
           if (!dbPlayer) {
             this.logger.warn({
@@ -177,7 +231,8 @@ export class TeamsResolver {
             });
           }
           await teamDb.addPlayer(dbPlayer, {
-            through: { membershipType: player.membershipType, start: new Date() },
+            // One list per team: regular/backup is no longer asked (S1-V6, BAD-497).
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         })
@@ -219,6 +274,7 @@ export class TeamsResolver {
     return { result: { teamId: teamDb.id, clubId: dbClub.id, alreadyExisted: false } };
   }
 
+  @Public()
   @Query(() => Team)
   async team(@Args("id", { type: () => ID }) id: string): Promise<Team> {
     const team = IsUUID(id)
@@ -235,12 +291,14 @@ export class TeamsResolver {
     return team;
   }
 
+  @Public()
   @Query(() => [Team])
   async teams(@Args() listArgs: ListArgs): Promise<Team[]> {
     const args = ListArgs.toFindOptions(listArgs);
     return Team.findAll(args);
   }
 
+  @Public()
   @ResolveField(() => [PlayerWithTeamMembershipType])
   async players(@Parent() team: Team, @Args() listArgs: ListArgs) {
     // When no list args are supplied (the common GetClubTeams case) we batch
@@ -254,16 +312,17 @@ export class TeamsResolver {
     return team.getPlayers(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => String)
   async phone(@User() user: Player, @Parent() team: Team) {
-    const perm = [`details-any:team`, `${team.clubId}_details:team`];
-    if (!(await user.hasAnyPermission(perm))) {
+    if (!(await mayViewTeamContact(user, team))) {
       return null;
     }
 
     return team.phone;
   }
 
+  @Public()
   @ResolveField(() => String)
   async abbreviation(@User() user: Player, @Parent() team: Team) {
     if (team.abbreviation) {
@@ -277,16 +336,17 @@ export class TeamsResolver {
     return team.abbreviation;
   }
 
+  @Public()
   @ResolveField(() => String)
   async email(@User() user: Player, @Parent() team: Team) {
-    const perm = [`details-any:team`, `${team.clubId}_details:team`];
-    if (!(await user.hasAnyPermission(perm))) {
+    if (!(await mayViewTeamContact(user, team))) {
       return null;
     }
 
     return team.email;
   }
 
+  @Public()
   @ResolveField(() => EventEntry, { nullable: true })
   async entry(@Parent() team: Team): Promise<EventEntry | null> {
     // Delegates to TeamAssociationService which:
@@ -300,16 +360,19 @@ export class TeamsResolver {
     return this.teamAssociationService.getEntry(team);
   }
 
+  @Public()
   @ResolveField(() => Location)
   async locations(@Parent() team: Team): Promise<Location | null> {
     return this.teamAssociationService.getPrefferedLocation(team);
   }
 
+  @Public()
   @ResolveField(() => Player)
   async captain(@Parent() team: Team): Promise<Player | null> {
     return this.teamAssociationService.getCaptain(team);
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() team: Team): Promise<Club | null> {
     return this.teamAssociationService.getClub(team);
@@ -317,6 +380,10 @@ export class TeamsResolver {
 
   // Object
 
+  @Authorize(
+    clubClaim(Permission.EditClub, (args: { clubId?: string }) => args.clubId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async deleteTeams(
     @Args("clubId", { type: () => ID }) clubId: string,
@@ -331,17 +398,32 @@ export class TeamsResolver {
         throw new NotFoundException(`${Club.name}: ${clubId}`);
       }
 
-      if (!(await user.hasAnyPermission([`${dbClub.id}_edit:club`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete teams`);
-      }
-
-      await Team.destroy({
-        where: {
-          clubId,
-          season,
-        },
+      const teams = await Team.findAll({
+        attributes: ["id", "name", "clubId", "season"],
+        where: { clubId, season },
         transaction,
       });
+
+      // Soft delete (BAD-475): encounters and memberships of the teams stay. The entries of a
+      // team without encounters are withdrawn; those of a team with encounters are history.
+      await softDelete(
+        "Team",
+        teams.map((t) => t.id),
+        user.id,
+        transaction
+      );
+      await this._withdrawEntriesWithoutHistory(teams, user.id, transaction);
+
+      await AuditService.recordMany(
+        teams.map((team) => ({
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team" as const,
+          id: team.id,
+          before: { name: team.name, clubId: team.clubId, season: team.season },
+        })),
+        transaction
+      );
 
       await transaction.commit();
       return true;
@@ -352,9 +434,12 @@ export class TeamsResolver {
     }
   }
 
+  // Logged in; the club permission is checked per team after the club is
+  // found, so the CLUB_NOT_FOUND / PERMISSION_DENIED contract stays.
+  @LoggedIn()
   @Mutation(() => TeamResult, {
     description:
-      "Create a team for a club. Idempotent on (link, season): when an existing team is found for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, INTERNAL_ERROR).",
+      "Create a team for a club. Idempotent on (link, season): when the club already has a team for that pair, returns success with alreadyExisted: true and no writes. To update an existing team, use updateTeam. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, CLUB_NOT_FOUND, PERMISSION_DENIED, PLAYER_NOT_FOUND, RANKING_NOT_FOUND, BAD_USER_INPUT, INTERNAL_ERROR). BAD_USER_INPUT names the field: a captain without a confirmed membership of the club (captainId), a preferred location of another club (prefferedLocationId, prefferedLocation2Id), or a link of another club's team (link; only edit-any:club may continue another club's link from an earlier season). Only Badminton Vlaanderen can create teams outside the enrollment period.",
   })
   async createTeam(
     @Args("data") newTeamData: TeamNewInput,
@@ -371,6 +456,8 @@ export class TeamsResolver {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
     }
+
+    await assertEnrollmentOpen(user);
 
     const transaction = await this._sequelize.transaction();
     try {
@@ -409,7 +496,11 @@ export class TeamsResolver {
     }
   }
 
-  @Mutation(() => [TeamResult])
+  @LoggedIn()
+  @Mutation(() => [TeamResult], {
+    description:
+      "Create several teams in one transaction, with the same rules as createTeam. Only Badminton Vlaanderen can create teams outside the enrollment period (ENROLLMENT_CLOSED).",
+  })
   async createTeams(
     @Args("data", {
       type: () => [TeamNewInput],
@@ -437,20 +528,30 @@ export class TeamsResolver {
       }
     }
 
+    await assertEnrollmentOpen(user);
+
     const transaction = await this._sequelize.transaction();
     try {
       const cores: Awaited<ReturnType<typeof this._createTeamCore>>[] = [];
 
       // Sequential — NOT parallel. Team number auto-assignment uses Team.max + 1
       // which is non-atomic; concurrent calls produce duplicate team numbers.
-      for (const team of newTeamData.sort((a, b) => {
-        if (a.type === SubEventTypeEnum.MX && b.type === SubEventTypeEnum.NATIONAL) return 1;
-        if (a.type === SubEventTypeEnum.NATIONAL && b.type === SubEventTypeEnum.MX) return -1;
-        if (a.type === b.type) return (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
-        return (a.type ?? a.name ?? "").localeCompare(b.type ?? b.name ?? "");
-      })) {
+      // A refusal names the team by its position in the caller's input.
+      const ordered = newTeamData
+        .map((team, inputIndex) => ({ team, inputIndex }))
+        .sort(({ team: a }, { team: b }) => {
+          if (a.type === SubEventTypeEnum.MX && b.type === SubEventTypeEnum.NATIONAL) return 1;
+          if (a.type === SubEventTypeEnum.NATIONAL && b.type === SubEventTypeEnum.MX) return -1;
+          if (a.type === b.type) return (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
+          return (a.type ?? a.name ?? "").localeCompare(b.type ?? b.name ?? "");
+        });
+      for (const { team, inputIndex } of ordered) {
         this.logger.debug(`Creating team ${team.name}`);
-        cores.push(await this._createTeamCore(team, nationalCountsAsMixed, user, transaction));
+        cores.push(
+          await this._createTeamCore(team, nationalCountsAsMixed, user, transaction, {
+            inputIndex,
+          })
+        );
       }
 
       const payloads = cores.flatMap((c) => (c.indexPayload ? [c.indexPayload] : []));
@@ -487,6 +588,7 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(teamClaim(Permission.EditClub, teamOfData), globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async updateTeam(
     @Args("data") updateTeamData: TeamUpdateInput,
@@ -496,18 +598,19 @@ export class TeamsResolver {
     try {
       const dbTeam = await Team.findByPk(updateTeamData.id, {
         include: [{ model: Club }, { model: Player, as: "players" }],
+        transaction,
       });
 
       if (!dbTeam) {
         throw new NotFoundException(`${Team.name}: ${updateTeamData.id}`);
       }
 
-      if (!(await user.hasAnyPermission([`${dbTeam.clubId}_edit:club`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to update a team`);
-      }
+      // `entry` is not written here; enrollments have their own mutations.
+      const { players, entry: _entry, ...input } = updateTeamData;
+      const changes = await this.teamChangesToWrite(user, dbTeam, input, transaction);
 
-      if (updateTeamData.players) {
-        const playerIds = updateTeamData.players.map((p) => p.id);
+      if (players) {
+        const playerIds = players.map((p) => p.id);
 
         const currentPlayers = await dbTeam.getPlayers({ transaction });
         const currentPlayerIds = currentPlayers.map((p) => p.id);
@@ -521,6 +624,17 @@ export class TeamsResolver {
             transaction,
           });
           await dbTeam.removePlayers(removePlayers, { transaction });
+          // Same audit entry as removePlayerFromTeam (BAD-473).
+          await AuditService.recordMany(
+            removePlayers.map((player) => ({
+              action: LoggingAction.RecordDeleted,
+              actorId: user.id,
+              entity: "Team" as const,
+              id: dbTeam.id,
+              before: { playerId: player.id },
+            })),
+            transaction
+          );
         }
 
         if (playersToAdd.length > 0) {
@@ -529,15 +643,14 @@ export class TeamsResolver {
             transaction,
           });
           await dbTeam.addPlayers(addPlayers, {
-            through: { start: new Date() },
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         }
       }
 
-      await dbTeam.update({ ...dbTeam.toJSON(), ...updateTeamData } as Team, { transaction });
+      await dbTeam.update(changes, { transaction });
 
-      // await dbTeam.update(location, { transaction });
       await transaction.commit();
       return dbTeam;
     } catch (e) {
@@ -547,6 +660,206 @@ export class TeamsResolver {
     }
   }
 
+  /** Moves a team to another club (BAD-469). Global club admins only. */
+  @Authorize(globalClaim(Permission.EditAnyClub))
+  @Mutation(() => Team)
+  async moveTeamToClub(
+    @Args("teamId", { type: () => ID }) teamId: string,
+    @Args("clubId", { type: () => ID }) clubId: string
+  ): Promise<Team> {
+    assertUUID(teamId, "teamId");
+    assertUUID(clubId, "clubId");
+
+    const transaction = await this._sequelize.transaction();
+    try {
+      const team = await Team.findByPk(teamId, { transaction });
+      if (!team) {
+        throw new NotFoundException(`${Team.name}: ${teamId}`);
+      }
+      await assertClubExists(clubId, transaction);
+
+      if (team.clubId !== clubId) {
+        // The captain and the preferred locations belong to the old club.
+        const changes: Partial<Team> = { clubId };
+        if (
+          team.captainId &&
+          !(await hasClubMembership(team.captainId, clubId, { season: team.season, transaction }))
+        ) {
+          changes.captainId = null as unknown as string;
+        }
+        for (const field of PREFERRED_LOCATION_FIELDS) {
+          const locationId = team[field];
+          if (locationId && !(await isClubLocation(locationId, clubId, transaction))) {
+            changes[field] = null as unknown as string;
+          }
+        }
+        await team.update(changes, { transaction });
+      }
+
+      await transaction.commit();
+      return team;
+    } catch (e) {
+      this.logger.warn("rollback", e);
+      await transaction.rollback();
+      throw e;
+    }
+  }
+
+  /**
+   * Sets the team captain (BAD-469). The player must have a confirmed
+   * membership of the team's club that has not ended.
+   */
+  @Authorize(
+    teamClaim(Permission.EditClub, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
+    globalClaim(Permission.EditAnyClub)
+  )
+  @Mutation(() => Team)
+  async setTeamCaptain(
+    @Args("teamId", { type: () => ID }) teamId: string,
+    @Args("playerId", { type: () => ID }) playerId: string
+  ): Promise<Team> {
+    assertUUID(teamId, "teamId");
+    assertUUID(playerId, "playerId");
+
+    const transaction = await this._sequelize.transaction();
+    try {
+      const team = await Team.findByPk(teamId, { transaction });
+      if (!team) {
+        throw new NotFoundException(`${Team.name}: ${teamId}`);
+      }
+      await assertCaptainAndLocationsOfClub({
+        clubId: team.clubId,
+        season: team.season,
+        captain: { field: "playerId", id: playerId },
+        transaction,
+      });
+      await team.update({ captainId: playerId }, { transaction });
+      await transaction.commit();
+      return team;
+    } catch (e) {
+      this.logger.warn("rollback", e);
+      await transaction.rollback();
+      throw e;
+    }
+  }
+
+  /**
+   * The columns an update writes, after checking the fields that tie a team to
+   * a club: moving needs a global club admin, a new captain must be a member of
+   * the club, and a new preferred location must be one of the club's. Values
+   * equal to the stored ones are not a change. On a move, a captain or location
+   * that was sent back unchanged but does not belong to the new club is
+   * dropped, as `moveTeamToClub` does.
+   */
+  private async teamChangesToWrite(
+    user: Player,
+    team: Team,
+    input: Omit<TeamUpdateInput, "players" | "entry">,
+    transaction: Transaction
+  ) {
+    const changes: Record<string, unknown> = { ...input };
+    let clubId = team.clubId;
+    let moves = false;
+    if (input.clubId !== undefined && input.clubId !== team.clubId) {
+      if (!input.clubId || !IsUUID(input.clubId)) {
+        throw badUserInput("clubId must be a club id", "clubId");
+      }
+      if (!(await holds(user, Permission.EditAnyClub))) {
+        throw badUserInput("Moving a team to another club needs edit-any:club", "clubId");
+      }
+      await assertClubExists(input.clubId, transaction);
+      clubId = input.clubId;
+      moves = true;
+    }
+
+    if (input.captainId && input.captainId !== team.captainId) {
+      await assertCaptainAndLocationsOfClub({
+        clubId,
+        season: team.season,
+        captain: { field: "captainId", id: input.captainId },
+        transaction,
+      });
+    } else if (moves && team.captainId && input.captainId !== null) {
+      const member = await hasClubMembership(team.captainId, clubId as string, {
+        season: team.season,
+        transaction,
+      });
+      if (!member) {
+        changes["captainId"] = null;
+      }
+    }
+
+    for (const field of PREFERRED_LOCATION_FIELDS) {
+      const locationId = input[field];
+      if (locationId && locationId !== team[field]) {
+        await assertCaptainAndLocationsOfClub({
+          clubId,
+          season: team.season,
+          locations: [{ field, id: locationId }],
+          transaction,
+        });
+      } else if (moves && team[field] && locationId !== null) {
+        if (!(await isClubLocation(team[field] as string, clubId, transaction))) {
+          changes[field] = null;
+        }
+      }
+    }
+
+    return changes as Partial<Team>;
+  }
+
+  /**
+   * An entry is the team's enrollment in a sub-event. Deleting a team that played no encounter
+   * withdraws it, as the old cascade did: its entries are removed, each recorded as a link row
+   * (RecordDeleted on the team, the entry's keys in `before`). A team with encounters keeps its
+   * entries: the draw and standings it played in are history (BAD-475).
+   */
+  private async _withdrawEntriesWithoutHistory(
+    teams: Team[],
+    actorId: string,
+    transaction: Transaction
+  ): Promise<void> {
+    const teamIds = teams.map((t) => t.id);
+    if (teamIds.length === 0) return;
+
+    const encounters = await EncounterCompetition.findAll({
+      attributes: ["homeTeamId", "awayTeamId"],
+      where: { [Op.or]: [{ homeTeamId: teamIds }, { awayTeamId: teamIds }] },
+      transaction,
+    });
+    const withHistory = new Set(encounters.flatMap((e) => [e.homeTeamId, e.awayTeamId]));
+    const withdrawn = teamIds.filter((id) => !withHistory.has(id));
+    if (withdrawn.length === 0) return;
+
+    const entries = await EventEntry.findAll({
+      attributes: ["id", "teamId", "subEventId", "drawId", "entryType"],
+      where: { teamId: withdrawn },
+      transaction,
+    });
+    if (entries.length === 0) return;
+
+    await EventEntry.destroy({ where: { id: entries.map((e) => e.id) }, transaction });
+    await AuditService.recordMany(
+      entries.map((entry) => ({
+        action: LoggingAction.RecordDeleted,
+        actorId,
+        entity: "Team" as const,
+        id: entry.teamId as string,
+        before: {
+          entryId: entry.id,
+          subEventId: entry.subEventId ?? null,
+          drawId: entry.drawId ?? null,
+          entryType: entry.entryType ?? null,
+        },
+      })),
+      transaction
+    );
+  }
+
+  @Authorize(
+    teamClaim(Permission.EditClub, (args: { id?: string }) => uuidOrUndefined(args.id)),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Boolean)
   async deleteTeam(
     @Args("id", { type: () => ID }) id: number,
@@ -560,11 +873,20 @@ export class TeamsResolver {
         throw new NotFoundException(`${Team.name}: ${id}`);
       }
 
-      if (!(await user.hasAnyPermission([`${dbTeam.clubId}_edit:club`, "edit-any:club"]))) {
-        throw new UnauthorizedException(`You do not have permission to delete a team`);
-      }
-
-      await dbTeam.destroy({ transaction });
+      // Soft delete (BAD-475): the team's encounters and memberships stay. Its entries are
+      // withdrawn when it has no encounters, and stay as history when it has.
+      await softDelete("Team", [dbTeam.id], user.id, transaction);
+      await this._withdrawEntriesWithoutHistory([dbTeam], user.id, transaction);
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: dbTeam.id,
+          before: { name: dbTeam.name, clubId: dbTeam.clubId, season: dbTeam.season },
+        },
+        transaction
+      );
 
       await transaction.commit();
       return true;
@@ -576,11 +898,11 @@ export class TeamsResolver {
   }
 
   // Adding / removing links
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async addPlayerFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
-    @Args("playerId", { type: () => ID }) playerId: string,
-    @User() user: Player
+    @Args("playerId", { type: () => ID }) playerId: string
   ) {
     const team = await Team.findByPk(teamId);
 
@@ -588,25 +910,27 @@ export class TeamsResolver {
       throw new NotFoundException(`Team ${teamId}`);
     }
 
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
-
     const player = await Player.findByPk(playerId);
     if (!player) {
       throw new NotFoundException(playerId);
     }
 
-    await team.addPlayer(player, {
-      through: {
-        start: new Date(),
-      },
-    });
+    // A player already on the list (e.g. through a line-up) stays from their first day: only
+    // how they joined changes, so a line-up change no longer takes them off (BAD-497).
+    const [updated] = await TeamPlayerMembership.update(
+      { addedVia: TeamPlayerAddedVia.MANUAL, end: null as unknown as Date },
+      { where: { teamId: team.id, playerId: player.id } }
+    );
+    if (updated === 0) {
+      await team.addPlayer(player, {
+        through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
+      });
+    }
 
     return team;
   }
 
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async removePlayerFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
@@ -618,38 +942,45 @@ export class TeamsResolver {
     if (!team) {
       throw new NotFoundException(`${Team.name}: ${teamId}`);
     }
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
-
     const player = await Player.findByPk(playerId);
     if (!player) {
       throw new NotFoundException(`${Player.name}: ${playerId}`);
     }
 
-    await team.removePlayer(player);
+    const transaction = await this._sequelize.transaction();
+    try {
+      await team.removePlayer(player, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: team.id,
+          before: { playerId: player.id },
+        },
+        transaction
+      );
+      await transaction.commit();
+    } catch (e) {
+      await transaction.rollback();
+      throw e;
+    }
     return team;
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async removeBasePlayerForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,
-    @Args("subEventId", { type: () => ID }) subEventId: string,
-    @User() user: Player
+    @Args("subEventId", { type: () => ID }) subEventId: string
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       const player = await Player.findByPk(playerId);
@@ -694,24 +1025,19 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async addBasePlayerForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,
-    @Args("subEventId", { type: () => ID }) subEventId: string,
-    @User() user: Player
+    @Args("subEventId", { type: () => ID }) subEventId: string
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       const player = await Player.findByPk(playerId);
@@ -761,25 +1087,20 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.ChangeBaseTeam), globalClaim(Permission.EditAnyClub))
   @Mutation(() => EventEntry)
   async updatePlayerMetaForSubEvent(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("subEventId", { type: () => ID }) subEventId: string,
     @Args("player", { type: () => EntryCompetitionPlayersInputType })
-    playerCompetition: EntryCompetitionPlayersInputType,
-    @User() user: Player
+    playerCompetition: EntryCompetitionPlayersInputType
   ) {
-    const perm = [`change-base:team`, "edit-any:club"];
     const transaction = await this._sequelize.transaction();
     try {
       const team = await Team.findByPk(teamId);
 
       if (!team) {
         throw new NotFoundException(`${Team.name}: ${teamId}`);
-      }
-
-      if (!(await user.hasAnyPermission(perm))) {
-        throw new UnauthorizedException();
       }
 
       if (!playerCompetition.id) {
@@ -813,10 +1134,13 @@ export class TeamsResolver {
         throw new BadRequestException("Player not part of base?");
       }
 
-      // update the current player with the new values
-      const updatedPlayer = {
+      // Update the current player with the new values. A level changed here
+      // is a correction: it stays when the team changes later (BAD-401,
+      // S2-V18). Levels saved unchanged keep their source.
+      const updatedPlayer: EntryCompetitionPlayer = {
         ...currentPlayer,
         ...playerCompetition,
+        levelSource: correctedLevelSources(currentPlayer, playerCompetition),
       };
 
       // update the player in the meta
@@ -828,31 +1152,42 @@ export class TeamsResolver {
         throw new BadRequestException(`Team ${teamId} has no type set`);
       }
 
-      // recalculate teamIndex from the manually-set player values
-      // (bypass the @BeforeUpdate hook which would overwrite with RankingPlace data)
-      const rankingSystem = await RankingSystem.findOne({ where: { primary: true }, transaction });
-      const amountOfLevels = rankingSystem?.amountOfLevels ?? 12;
-
-      entry.meta.competition.teamIndex = getIndexFromPlayers(
+      // Fill a -1 from the enrollment ranking and recalculate the team index,
+      // keeping the corrections (BAD-401). When the lookup fails (for example
+      // a base player that no longer exists) the stored levels stay and the
+      // index is calculated from them, so the correction still saves.
+      const players = entry.meta.competition.players;
+      const lookup = await this.indexCalculationService.calculateOne(
+        {
+          key: entry.id as string,
+          type: team.type,
+          subEventCompetitionId: subEventId,
+          players: players.flatMap((p) => (p.id ? [{ id: p.id }] : [])),
+        },
+        { transaction, caller: "TeamsResolver.updatePlayerMetaForSubEvent" }
+      );
+      if (isFailure(lookup)) {
+        this.logger.warn(
+          `updatePlayerMetaForSubEvent: no enrollment levels for entry ${entry.id} (${lookup.error.code}); keeping the stored levels`
+        );
+      }
+      const merged = mergeBaseLevels(
         team.type as SubEventTypeEnum,
-        entry.meta.competition.players.map((p) => ({
-          id: p.id,
-          single: p.single,
-          double: p.double,
-          mix: p.mix,
-          gender: p.gender,
-        })),
-        amountOfLevels
+        players,
+        isFailure(lookup) ? new Map() : new Map(lookup.resolvedPlayers.map((p) => [p.id, p]))
       );
 
-      entry.meta = { ...entry.meta };
+      entry.meta = {
+        ...entry.meta,
+        competition: { players: merged.players, teamIndex: merged.teamIndex ?? undefined },
+      };
       entry.changed("meta", true);
 
       this.logger.debug(
-        `updatePlayerMetaForSubEvent: saving entry ${entry.id} with player ${playerCompetition.id} → single=${updatedPlayer.single} double=${updatedPlayer.double} mix=${updatedPlayer.mix} teamIndex=${entry.meta.competition?.teamIndex}`
+        `updatePlayerMetaForSubEvent: saving entry ${entry.id} with player ${playerCompetition.id} → single=${updatedPlayer.single} double=${updatedPlayer.double} mix=${updatedPlayer.mix} teamIndex=${merged.teamIndex}`
       );
 
-      // hooks: false prevents the @BeforeUpdate hook from overwriting manually-set rankings with RankingPlace data
+      // hooks: false — the levels and the index are calculated above.
       await entry.save({ transaction, hooks: false });
 
       await transaction.commit();
@@ -867,6 +1202,7 @@ export class TeamsResolver {
     }
   }
 
+  @Authorize(TEAM_EDITOR, globalClaim(Permission.EditAnyClub))
   @Mutation(() => Team)
   async removeLocationFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
@@ -878,40 +1214,55 @@ export class TeamsResolver {
     if (!team) {
       throw new NotFoundException(`${Team.name}: ${teamId}`);
     }
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
-
     const location = await Location.findByPk(locationId);
     if (!location) {
       throw new NotFoundException(`${Location.name}: ${locationId}`);
     }
 
-    await team.setPrefferedLocation(undefined);
+    const transaction = await this._sequelize.transaction();
+    try {
+      const prefferedLocationId = team.prefferedLocationId;
+      await team.setPrefferedLocation(undefined, { transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: team.id,
+          before: { prefferedLocationId },
+        },
+        transaction
+      );
+      await transaction.commit();
+    } catch (e) {
+      await transaction.rollback();
+      throw e;
+    }
 
     return team;
   }
 
+  @Authorize(
+    teamClaim(Permission.EditTeam, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => Team)
   async addLocationFromTeam(
     @Args("teamId", { type: () => ID }) teamId: string,
-    @Args("locationId", { type: () => ID }) locationId: string,
-    @User() user: Player
+    @Args("locationId", { type: () => ID }) locationId: string
   ) {
     const team = await Team.findByPk(teamId);
 
     if (!team) {
       throw new NotFoundException(`${Team.name}: ${teamId}`);
     }
-    const perm = [`${team.clubId}_edit:team`, "edit-any:club"];
-    if (!(await user.hasAnyPermission(perm))) {
-      throw new UnauthorizedException();
-    }
 
-    const location = await Location.findByPk(locationId);
+    const location = IsUUID(locationId) ? await Location.findByPk(locationId) : null;
     if (!location) {
       throw new NotFoundException(`${Location.name}: ${locationId}`);
+    }
+    if (location.clubId !== team.clubId) {
+      throw badUserInput("The location must belong to the team's club", "locationId");
     }
 
     await team.setPrefferedLocation(location);
@@ -919,7 +1270,14 @@ export class TeamsResolver {
     return team;
   }
 
-  @Mutation(() => PlayerWithTeamMembershipType)
+  @Authorize(
+    teamClaim(Permission.EditTeam, (args: { teamId?: string }) => uuidOrUndefined(args.teamId)),
+    globalClaim(Permission.EditAnyClub)
+  )
+  @Mutation(() => PlayerWithTeamMembershipType, {
+    deprecationReason:
+      "There is one player list per team; regular and backup are no longer told apart (BAD-497).",
+  })
   async updateTeamPlayerMembership(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,
@@ -957,8 +1315,32 @@ export class TeamsResolver {
   }
 }
 
+const PREFERRED_LOCATION_FIELDS = ["prefferedLocationId", "prefferedLocation2Id"] as const;
+
+/** Whether the caller may see a team's phone and email. */
+function mayViewTeamContact(user: Player, team: Team) {
+  return holds(user, Permission.DetailsAnyTeam, forClub(team.clubId, Permission.DetailsTeam));
+}
+
+function uuidOrUndefined(id?: string) {
+  return id && IsUUID(id) ? id : undefined;
+}
+
+function teamOfData(args: { data?: { id?: string } }) {
+  return uuidOrUndefined(args.data?.id);
+}
+
+async function assertClubExists(clubId: string, transaction?: Transaction) {
+  if (!(await Club.findByPk(clubId, { attributes: ["id"], transaction }))) {
+    throw new GraphQLError("Club not found", {
+      extensions: { code: ErrorCode.CLUB_NOT_FOUND, clubId },
+    });
+  }
+}
+
 @Resolver(() => TeamWithPlayerMembershipType)
 export class TeamPlayerResolver extends TeamsResolver {
+  @Public()
   @ResolveField(() => TeamPlayerMembership, { nullable: true })
   async clubMembership(
     @Parent() team: Team & { TeamPlayerMembership: TeamPlayerMembership }

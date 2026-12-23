@@ -10,6 +10,11 @@
     "rootDir": "./src",
     "declaration": false
   },
-  "exclude": ["jest.config.ts", "src/**/*.spec.ts", "src/**/*.test.ts"],
+  "exclude": [
+    "jest.config.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "src/authorization-declarations/**"
+  ],
   "include": ["src/**/*.ts"]
 }

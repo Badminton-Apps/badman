@@ -1,3 +1,4 @@
+import { Public } from "@badman/backend-authorization";
 import { Player, RankingLastPlace, RankingSystem } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { NotFoundException } from "@nestjs/common";
@@ -31,6 +32,7 @@ export class LastRankingPlaceResolver {
     private readonly playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => RankingLastPlace)
   async rankingLastPlace(@Args("id", { type: () => ID }) id: string): Promise<RankingLastPlace> {
     const lastRankingPlace = await RankingLastPlace.findByPk(id);
@@ -41,11 +43,13 @@ export class LastRankingPlaceResolver {
     return lastRankingPlace;
   }
 
+  @Public()
   @Query(() => [RankingLastPlace])
   async rankingLastPlaces(@Args() listArgs: ListArgs): Promise<RankingLastPlace[]> {
     return RankingLastPlace.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => RankingSystem)
   async rankingSystem(@Parent() rankingPlace: RankingLastPlace): Promise<RankingSystem> {
     const system = await this.rankingSystemService.getById(rankingPlace.systemId);
@@ -55,6 +59,7 @@ export class LastRankingPlaceResolver {
     return system;
   }
 
+  @Public()
   @ResolveField(() => Player, { nullable: true })
   async player(@Parent() rankingPlace: RankingLastPlace): Promise<Player | null> {
     return this.playerLoader.load(rankingPlace.playerId);

@@ -35,7 +35,8 @@ export class TeamLoaderService {
       if (ids.length > 1 && process.env["NODE_ENV"] !== "production") {
         this.logger.debug(`batched ${ids.length} team lookups`);
       }
-      const teams = await Team.findAll({ where: { id: { [Op.in]: [...ids] } } });
+      // paranoid: false: an encounter or entry of a deleted team still shows it (BAD-475).
+      const teams = await Team.findAll({ where: { id: { [Op.in]: [...ids] } }, paranoid: false });
       return reindexByKey(ids, teams, (t) => t.id);
     } catch (err) {
       this.logger.error(`batch team load failed for ${ids.length} ids`, err);

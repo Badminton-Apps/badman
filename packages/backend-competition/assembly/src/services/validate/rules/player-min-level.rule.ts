@@ -1,7 +1,8 @@
 import { Player } from "@badman/backend-database";
-import { Ranking, SubEventTypeEnum } from "@badman/utils";
+import { competitionLevels, Ranking, SubEventTypeEnum } from "@badman/utils";
 import { AssemblyOutput, AssemblyValidationData, AssemblyValidationError } from "../../../models";
 import { Rule } from "./_rule.base";
+import { lineUpPlayers } from "./line-up-players";
 
 export type PlayerMinLevelRuleParams = {
   player: Partial<Player> & { ranking: number };
@@ -13,26 +14,15 @@ export type PlayerMinLevelRuleParams = {
  * Checks if the player isn't better than the max allowed level of the subevent
  *
  * If the player has a level exception, the player is allowed to be better than the max level
+ *
+ * Uses the May ranking (C320 art. 51§1; Badminton Vlaanderen, BAD-407, A4),
+ * `rankingPlaces[0]`, with the C700 fallback for a missing discipline
+ * (`competitionLevels`, BAD-408).
  */
 export class PlayerMinLevelRule extends Rule {
   static override readonly description = "all.rules.team-assembly.player-min-level";
   async validate(assembly: AssemblyValidationData): Promise<AssemblyOutput> {
-    const {
-      system,
-      team,
-      meta,
-      single1,
-      single2,
-      single3,
-      single4,
-      double1,
-      double2,
-      double3,
-      double4,
-      subtitudes,
-      type,
-      subEvent,
-    } = assembly;
+    const { system, team, meta, type, subEvent } = assembly;
 
     const errors = [] as AssemblyValidationError<PlayerMinLevelRuleParams>[];
     let valid = true;
@@ -41,23 +31,16 @@ export class PlayerMinLevelRule extends Rule {
       throw new Error("System has no amount of levels");
     }
 
-    if (!subEvent?.maxLevel) {
-      throw new Error("Subevent has no max level");
+    // A division without a maximum level (synced divisions, among them the
+    // national ones) has nothing to check here. Throwing would fail the whole
+    // line-up check for every team in it (BAD-457).
+    const maxLevel = subEvent?.maxLevel;
+    if (!maxLevel) {
+      return { valid: true, errors: [] };
     }
 
     if (team?.teamNumber != 1) {
-      const uniquePlayers = new Set([
-        single1,
-        single2,
-        single3,
-        single4,
-        ...(double1 ?? []),
-        ...(double2 ?? []),
-        ...(double3 ?? []),
-        ...(double4 ?? []),
-
-        ...(subtitudes ?? []),
-      ]);
+      const uniquePlayers = new Set(lineUpPlayers(assembly));
 
       for (const player of uniquePlayers) {
         const ranking = player?.rankingPlaces?.[0];
@@ -67,12 +50,10 @@ export class PlayerMinLevelRule extends Rule {
         }
 
         const metaPlayer = meta?.competition?.players.find((p) => p.id === player.id);
+        // New values: the place itself is shared through the player cache.
+        const levels = competitionLevels(ranking, system);
 
-        ranking.single = ranking.single ?? system.amountOfLevels;
-        ranking.double = ranking.double ?? system.amountOfLevels;
-        ranking.mix = ranking.mix ?? system.amountOfLevels;
-
-        if (ranking.single < subEvent.maxLevel && !metaPlayer?.levelException) {
+        if (levels.single < maxLevel && !metaPlayer?.levelException) {
           valid = false;
           errors.push({
             message: "all.competition.team-assembly.errors.player-min-level",
@@ -80,15 +61,15 @@ export class PlayerMinLevelRule extends Rule {
               player: {
                 id: player?.id,
                 fullName: player.fullName,
-                ranking: ranking.single,
+                ranking: levels.single,
               },
-              minLevel: subEvent.maxLevel,
+              minLevel: maxLevel,
               rankingType: "single",
             },
           });
         }
 
-        if (ranking.double < subEvent.maxLevel && !metaPlayer?.levelException) {
+        if (levels.double < maxLevel && !metaPlayer?.levelException) {
           valid = false;
           errors.push({
             message: "all.competition.team-assembly.errors.player-min-level",
@@ -96,19 +77,15 @@ export class PlayerMinLevelRule extends Rule {
               player: {
                 id: player?.id,
                 fullName: player.fullName,
-                ranking: ranking.double,
+                ranking: levels.double,
               },
-              minLevel: subEvent.maxLevel,
+              minLevel: maxLevel,
               rankingType: "double",
             },
           });
         }
 
-        if (
-          type === SubEventTypeEnum.MX &&
-          ranking.mix < subEvent.maxLevel &&
-          !metaPlayer?.levelException
-        ) {
+        if (type === SubEventTypeEnum.MX && levels.mix < maxLevel && !metaPlayer?.levelException) {
           valid = false;
           errors.push({
             message: "all.competition.team-assembly.errors.player-min-level",
@@ -116,9 +93,9 @@ export class PlayerMinLevelRule extends Rule {
               player: {
                 id: player?.id,
                 fullName: player.fullName,
-                ranking: ranking.mix,
+                ranking: levels.mix,
               },
-              minLevel: subEvent.maxLevel,
+              minLevel: maxLevel,
               rankingType: "mix",
             },
           });

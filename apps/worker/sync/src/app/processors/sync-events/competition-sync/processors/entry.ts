@@ -1,6 +1,24 @@
-import { Club, EventEntry, Team, Player } from "@badman/backend-database";
+import {
+  Club,
+  EventEntry,
+  Team,
+  Player,
+  RankingSystem,
+  activeFirst,
+  findEnrollmentLevels,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
 import { VisualService, XmlClub, XmlTournament } from "@badman/backend-visual";
-import { LevelType, runParallel, SubEventTypeEnum, teamValues } from "@badman/utils";
+import {
+  baseTeamIndex,
+  enrollmentLevels,
+  keepStoredLevels,
+  LevelType,
+  runParallel,
+  SubEventTypeEnum,
+  teamValues,
+} from "@badman/utils";
 import { Logger } from "@nestjs/common";
 import { Op, WhereOptions } from "sequelize";
 import { StepOptions, StepProcessor } from "../../../../processing";
@@ -16,6 +34,7 @@ export interface EntryStepData {
 export class CompetitionSyncEntryProcessor extends StepProcessor {
   public draws?: DrawStepData[];
   private _entries: EntryStepData[] = [];
+  private _primarySystem?: Promise<RankingSystem | null>;
 
   constructor(
     protected readonly visualTournament: XmlTournament,
@@ -30,7 +49,7 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
   }
 
   public async process(): Promise<EntryStepData[]> {
-    await runParallel(this.draws?.map((e) => this._processEntries(e)) ?? [], 1);
+    await runParallel(this.draws?.map((e) => () => this._processEntries(e)) ?? [], 1);
 
     return this._entries;
   }
@@ -117,9 +136,11 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       this._entries.push({ entry, xmlTeamName: item });
     }
 
+    // Deleted teams are read too: a team that could not be restored stays deleted
+    // but keeps its entry and standing, as logStillDeleted promises (BAD-475).
     const entries = await draw.getEventEntries({
       transaction: this.transaction,
-      include: [{ model: Team }],
+      include: [{ model: Team, paranoid: false }],
     });
 
     // remove entries where the team is of the wrong season
@@ -144,18 +165,33 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
     }
   }
 
+  /** The primary ranking system, looked up once per processor run. */
+  private _getPrimarySystem(): Promise<RankingSystem | null> {
+    this._primarySystem ??= RankingSystem.findOne({
+      attributes: ["id", "amountOfLevels"],
+      where: { primary: true },
+      transaction: this.transaction,
+    });
+    return this._primarySystem;
+  }
+
   private async _getClubByNumber(clubNumber: string | number): Promise<Club | null> {
     const parsedNumber = typeof clubNumber === "string" ? parseInt(clubNumber, 10) : clubNumber;
     if (isNaN(parsedNumber)) {
       return null;
     }
 
-    const club = await Club.findOne({
-      where: { clubId: parsedNumber },
-      transaction: this.transaction,
-    });
+    // A deleted club the federation still has is restored, not created again (BAD-475).
+    const [club] = activeFirst(
+      await Club.findAll({
+        where: { clubId: parsedNumber },
+        paranoid: false,
+        transaction: this.transaction,
+      })
+    );
+    logStillDeleted(this.logger, "Club", await restoreForSync("Club", [club], this.transaction));
 
-    return club;
+    return club ?? null;
   }
 
   private async _getPossibleClubs(clubName: string, state?: string) {
@@ -394,6 +430,16 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       return teamsForSeason[0];
     }
 
+    const deletedTeam = await this._deletedTeamOfSeason(where, season, name);
+    if (deletedTeam) {
+      logStillDeleted(
+        this.logger,
+        "Team",
+        await restoreForSync("Team", [deletedTeam], this.transaction)
+      );
+      return deletedTeam;
+    }
+
     const teamsWithSameName = teams?.filter((r) => r.name === name);
     if (teamsWithSameName?.length === 1) {
       this.logger.debug(`Creating new team for season ${season} based on existing team ${name}`);
@@ -414,6 +460,25 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
       season: season,
       clubId: club.id,
     }).save({ transaction: this.transaction });
+  }
+
+  /**
+   * A deleted team of the club for this season that the federation still has, to restore
+   * instead of creating a new team (BAD-475): the one with the same name, or the only one.
+   */
+  private async _deletedTeamOfSeason(
+    where: WhereOptions,
+    season: number,
+    name: string
+  ): Promise<Team | undefined> {
+    const deleted = await Team.findAll({
+      where: { ...where, season, deletedAt: { [Op.ne]: null } },
+      paranoid: false,
+      transaction: this.transaction,
+    });
+    const sameName = deleted.filter((r) => r.name === name);
+    if (sameName.length === 1) return sameName[0];
+    return deleted.length === 1 ? deleted[0] : undefined;
   }
 
   private async _updateTeamDataFromVisual(team: Team, entry: EventEntry, drawId: number) {
@@ -473,64 +538,89 @@ export class CompetitionSyncEntryProcessor extends StepProcessor {
         );
 
         const memberIds = players.map((p) => p.MemberID).filter((id) => id);
-        // June 10 of the season is the enrollment ranking cutoff.
-        // We use the most recent RankingPlace at or before that date — the same
-        // cutoff used by IndexCalculationService — so that the stored base-player
-        // levels stay aligned with what was locked in at enrollment time.
+        // The enrollment ranking of the season (C320 art. 51§1, BAD-401): the
+        // update publication of the primary ranking system on or before 7 May,
+        // with the C700 fallback for missing levels. The same lookup as
+        // IndexCalculationService, so the stored base-player levels match what
+        // was locked in at enrollment time.
         if (!team.season) {
           this.logger.warn(`Team season not found for ${team.name}`);
           return;
         }
-        const rankingCutoff = new Date(team.season, 5, 10); // month is 0-indexed: 5 = June
 
-        const dbPlayers = await Player.findAll({
-          where: {
-            memberId: {
-              [Op.in]: memberIds.filter((id): id is string => id !== undefined),
-            },
-          },
-          include: [
-            {
-              association: "rankingPlaces",
-              limit: 1,
-              where: {
-                rankingDate: { [Op.lte]: rankingCutoff },
+        // Deleted players too: the federation still has them, so they are restored (BAD-475).
+        const dbPlayers = activeFirst(
+          await Player.findAll({
+            where: {
+              memberId: {
+                [Op.in]: memberIds.filter((id): id is string => id !== undefined),
               },
-              order: [["rankingDate", "DESC"]],
             },
-          ],
-          transaction: this.transaction,
-        });
+            paranoid: false,
+            transaction: this.transaction,
+          })
+        );
+        const firstPerMemberId = new Map(dbPlayers.map((p) => [p.memberId, p] as const).reverse());
+        logStillDeleted(
+          this.logger,
+          "Player",
+          await restoreForSync("Player", [...firstPerMemberId.values()], this.transaction)
+        );
+
+        const primarySystem = await this._getPrimarySystem();
+        if (!primarySystem) {
+          this.logger.warn(
+            `No primary ranking system found; storing levels for ${team.name} without rankings`
+          );
+        }
+        const levels = primarySystem
+          ? await findEnrollmentLevels({
+              playerIds: dbPlayers.map((p) => p.id),
+              systemId: primarySystem.id,
+              season: team.season,
+              amountOfLevels: primarySystem.amountOfLevels ?? 12,
+              transaction: this.transaction,
+            })
+          : new Map();
 
         const existingMeta = entry.meta || {};
         const existingPlayersMeta = existingMeta.competition?.players || [];
+
+        const amountOfLevels = primarySystem?.amountOfLevels ?? 12;
+        const metaPlayers = players.map((xmlPlayer) => {
+          const dbPlayer = dbPlayers.find((p) => p.memberId === xmlPlayer.MemberID);
+
+          // A player who is not in Badman has no id and matches no stored player.
+          const existingPlayerMeta = dbPlayer
+            ? existingPlayersMeta.find((p) => p.id === dbPlayer.id)
+            : undefined;
+
+          // Prefer existing meta values (preserves manual corrections made
+          // via the admin UI), then the enrollment ranking. A player who
+          // is not in Badman gets the lowest level.
+          const enrollment =
+            (dbPlayer && levels.get(dbPlayer.id)) ?? enrollmentLevels(undefined, amountOfLevels);
+
+          return {
+            id: dbPlayer?.id || undefined,
+            gender: (xmlPlayer.GenderID === 1 ? "M" : "F") as "M" | "F",
+            ...keepStoredLevels(existingPlayerMeta, enrollment, amountOfLevels),
+            levelException: existingPlayerMeta?.levelException || false,
+            levelExceptionRequested: existingPlayerMeta?.levelExceptionRequested || false,
+            levelExceptionReason: existingPlayerMeta?.levelExceptionReason || undefined,
+          };
+        });
 
         const entryMeta = {
           ...existingMeta,
           competition: {
             ...existingMeta.competition,
-            players: players.map((xmlPlayer) => {
-              const dbPlayer = dbPlayers.find((p) => p.memberId === xmlPlayer.MemberID);
-
-              const existingPlayerMeta = existingPlayersMeta.find((p) => p.id === dbPlayer?.id);
-
-              // Use the June 10 snapshot ranking for levels.
-              // Prefer existing meta values first (preserves manual corrections made
-              // via the admin UI), then fall back to the snapshot, then to the
-              // system maximum (12) when the player has no ranking at the cutoff.
-              const ranking = dbPlayer?.rankingPlaces?.[0];
-
-              return {
-                id: dbPlayer?.id || undefined,
-                gender: (xmlPlayer.GenderID === 1 ? "M" : "F") as "M" | "F",
-                single: existingPlayerMeta?.single ?? ranking?.single ?? 12,
-                double: existingPlayerMeta?.double ?? ranking?.double ?? 12,
-                mix: existingPlayerMeta?.mix ?? ranking?.mix ?? 12,
-                levelException: existingPlayerMeta?.levelException || false,
-                levelExceptionRequested: existingPlayerMeta?.levelExceptionRequested || false,
-                levelExceptionReason: existingPlayerMeta?.levelExceptionReason || undefined,
-              };
-            }),
+            players: metaPlayers,
+            // The index of the base players as Visual has them (BAD-401); a
+            // team without a type keeps the stored one.
+            teamIndex: team.type
+              ? (baseTeamIndex(team.type as SubEventTypeEnum, metaPlayers) ?? undefined)
+              : existingMeta.competition?.teamIndex,
           },
         };
 

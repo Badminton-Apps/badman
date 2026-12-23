@@ -1,6 +1,5 @@
 import { SubEventTypeEnum } from "@badman/utils";
 import { getHeaderForAssemblyPosition, getAssemblyPositionsInOrder } from "../assemblyPositions";
-import { matchGamesToAssembly } from "../matchGamesToAssembly";
 import { fixMixedDoublesPlayerOrder } from "../fixMixedDoublesPlayerOrder";
 
 // ---------------------------------------------------------------------------
@@ -22,15 +21,6 @@ function makeGame(id: string, playerIds: string[], overrides: Record<string, unk
   }));
   return { id, visualCode: null, players, ...overrides } as any;
 }
-
-function makeAssembly(teamId: string, assembly: Record<string, unknown> | null) {
-  return { teamId, assembly };
-}
-
-const encounter = {
-  home: { id: "home-team" },
-  away: { id: "away-team" },
-};
 
 // ---------------------------------------------------------------------------
 // getHeaderForAssemblyPosition
@@ -91,110 +81,6 @@ describe("getAssemblyPositionsInOrder", () => {
 
   it("returns empty array for unknown team type", () => {
     expect(getAssemblyPositionsInOrder("UNKNOWN" as SubEventTypeEnum)).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// matchGamesToAssembly
-// ---------------------------------------------------------------------------
-
-describe("matchGamesToAssembly", () => {
-  it("returns empty map when no assemblies", () => {
-    const games = [makeGame("g1", ["p1", "p2"])];
-    const result = matchGamesToAssembly(games, [], SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(0);
-  });
-
-  it("returns empty map when assembly data is null", () => {
-    const assemblies = [makeAssembly("home-team", null), makeAssembly("away-team", null)];
-    const games = [makeGame("g1", ["p1", "p2"])];
-    const result = matchGamesToAssembly(games, assemblies, SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(0);
-  });
-
-  it("matches a singles game for M type to single1", () => {
-    const assemblies = [
-      makeAssembly("home-team", { single1: "p1" }),
-      makeAssembly("away-team", { single1: "p2" }),
-    ];
-    const game = makeGame("g1", ["p1", "p2"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(1);
-    const entry = result.get(game);
-    expect(entry?.assemblyPosition).toBe("single1");
-    expect(entry?.gameType).toBe("S");
-  });
-
-  it("matches a doubles game for M type to double1", () => {
-    const assemblies = [
-      makeAssembly("home-team", { double1: ["p1", "p2"] }),
-      makeAssembly("away-team", { double1: ["p3", "p4"] }),
-    ];
-    const game = makeGame("g1", ["p1", "p2", "p3", "p4"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(1);
-    const entry = result.get(game);
-    expect(entry?.assemblyPosition).toBe("double1");
-    expect(entry?.gameType).toBe("D");
-  });
-
-  it("prevents double-matching: second eligible position does not steal the same game", () => {
-    // Both double1 and double2 in assembly point to the same 4 players.
-    const assemblies = [
-      makeAssembly("home-team", { double1: ["p1", "p2"], double2: ["p1", "p2"] }),
-      makeAssembly("away-team", { double1: ["p3", "p4"], double2: ["p3", "p4"] }),
-    ];
-    const game = makeGame("g1", ["p1", "p2", "p3", "p4"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.M, encounter);
-    // Should be matched only once (to double1, which comes first)
-    expect(result.size).toBe(1);
-    const entry = result.get(game);
-    expect(entry?.assemblyPosition).toBe("double1");
-  });
-
-  it("skips games that have players with 'unknown' in memberId", () => {
-    const assemblies = [
-      makeAssembly("home-team", { single1: "p1" }),
-      makeAssembly("away-team", { single1: "p2" }),
-    ];
-    // One player has 'unknown' memberId — valid player count drops below 2
-    const game = makeGame("g1", ["p1", "p2"]);
-    game.players[1].memberId = "unknown-abc";
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(0);
-  });
-
-  it("assigns gameType MX for all games in MX team type (doubles)", () => {
-    const assemblies = [
-      makeAssembly("home-team", { double1: ["p1", "p2"] }),
-      makeAssembly("away-team", { double1: ["p3", "p4"] }),
-    ];
-    const game = makeGame("g1", ["p1", "p2", "p3", "p4"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.MX, encounter);
-    const entry = result.get(game);
-    expect(entry?.gameType).toBe("MX");
-  });
-
-  it("assigns gameType MX for singles in MX team type", () => {
-    const assemblies = [
-      makeAssembly("home-team", { single1: "p1" }),
-      makeAssembly("away-team", { single1: "p2" }),
-    ];
-    const game = makeGame("g1", ["p1", "p2"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.MX, encounter);
-    const entry = result.get(game);
-    expect(entry?.gameType).toBe("MX");
-  });
-
-  it("does not match when players don't align", () => {
-    const assemblies = [
-      makeAssembly("home-team", { single1: "p1" }),
-      makeAssembly("away-team", { single1: "p2" }),
-    ];
-    // Game has completely different players
-    const game = makeGame("g1", ["p9", "p10"]);
-    const result = matchGamesToAssembly([game], assemblies, SubEventTypeEnum.M, encounter);
-    expect(result.size).toBe(0);
   });
 });
 

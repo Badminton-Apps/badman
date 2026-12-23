@@ -1,7 +1,7 @@
 import { Player, RankingPlace, RankingSystem } from "@badman/backend-database";
 import { acceptCookies, getPage, selectBadmninton } from "@badman/backend-pupeteer";
-import { Sync, SyncQueue } from "@badman/backend-queue";
-import { Process, Processor } from "@nestjs/bull";
+import { Sync, SyncQueue, ProcessJob } from "@badman/backend-queue";
+import { Processor } from "@nestjs/bull";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { Job } from "bull";
 import { Page } from "puppeteer";
@@ -17,7 +17,7 @@ export class CheckRankingProcessor {
     this.logger.debug("Check ranking initialized");
   }
 
-  @Process({
+  @ProcessJob({
     name: Sync.CheckRanking,
     concurrency: 1,
   })

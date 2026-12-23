@@ -1,17 +1,16 @@
 import {
   Club,
+  findEnrollmentRankingPlaces,
   Player,
   RankingLastPlace,
-  RankingPlace,
   RankingSystem,
   Team,
   TeamPlayerMembership,
 } from "@badman/backend-database";
-import { TeamMembershipType } from "@badman/utils";
+import { enrollmentLevels, TeamMembershipType } from "@badman/utils";
 import { Injectable, NotFoundException } from "@nestjs/common";
-import moment from "moment";
-import { Op } from "sequelize";
 import { WorkBook, utils, write } from "xlsx";
+import { attachRankingPlaces } from "../ranking-places";
 
 @Injectable()
 export class AssemblyExportService {
@@ -75,16 +74,21 @@ export class AssemblyExportService {
   }
 
   private _getPlayerRow(player: Player) {
-    const mayRanking = player.rankingPlaces?.[0];
-    const currentRanking = player.rankingPlaces?.[0];
+    // The enrollment ranking with the C700 fallback, like the team index
+    // (BAD-401), and the player's last place.
+    const mayRanking = enrollmentLevels(
+      player.rankingPlaces?.[0],
+      this.system?.amountOfLevels ?? 12
+    );
+    const currentRanking = player.rankingLastPlaces?.[0];
 
     return [
       player.gender,
       player.firstName,
       player.lastName,
-      mayRanking?.single ?? this.system?.amountOfLevels,
-      mayRanking?.double ?? this.system?.amountOfLevels,
-      mayRanking?.mix ?? this.system?.amountOfLevels,
+      mayRanking.single,
+      mayRanking.double,
+      mayRanking.mix,
       currentRanking?.single ?? this.system?.amountOfLevels,
       currentRanking?.double ?? this.system?.amountOfLevels,
       currentRanking?.mix ?? this.system?.amountOfLevels,
@@ -115,20 +119,6 @@ export class AssemblyExportService {
               systemId: this.system?.id,
             },
           },
-          {
-            attributes: ["id", "single", "double", "mix", "rankingDate"],
-            required: false,
-            model: RankingPlace,
-            limit: 1,
-            where: {
-              systemId: this.system?.id,
-              rankingDate: {
-                [Op.lte]: moment([season, 5, 10]).toDate(),
-              },
-              updatePossible: true,
-            },
-            order: [["rankingDate", "DESC"]],
-          },
         ],
       });
       players.push(...teamPlayers);
@@ -137,6 +127,17 @@ export class AssemblyExportService {
     // filter out duplicates
     const playerIds = players.map((p) => p.id);
     const uniquePlayers = players.filter((p, i) => playerIds.indexOf(p.id) === i);
+
+    // Enrollment ranking: newest update publication up to and including
+    // 7 May (C320 art. 51§1, BAD-401).
+    if (this.system?.id) {
+      const places = await findEnrollmentRankingPlaces({
+        playerIds: uniquePlayers.map((p) => p.id),
+        systemId: this.system.id,
+        season,
+      });
+      attachRankingPlaces(uniquePlayers, places);
+    }
 
     return uniquePlayers;
   }

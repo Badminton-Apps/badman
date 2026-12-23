@@ -1,4 +1,4 @@
-import { LevelType, UsedRankingTiming } from "@badman/utils";
+import { LevelType } from "@badman/utils";
 import { EventCompetition } from "../models";
 import { SubEventCompetitionBuilder } from "./eventCompetitionSubEventBuilder";
 
@@ -9,20 +9,12 @@ export class EventCompetitionBuilder {
 
   private subEvents: SubEventCompetitionBuilder[] = [];
 
-  constructor(
-    type: LevelType,
-    official = true,
-    season = 2022,
-    usedRanking?: UsedRankingTiming,
-    name = "Test Event",
-    id?: string
-  ) {
+  constructor(type: LevelType, official = true, season = 2022, name = "Test Event", id?: string) {
     this.event = new EventCompetition({
       id,
       name,
       type,
       official,
-      usedRanking: usedRanking ?? { amount: 0, unit: "days" },
       season,
     });
   }
@@ -31,11 +23,10 @@ export class EventCompetitionBuilder {
     type: LevelType,
     official = true,
     season = 2022,
-    usedRanking?: UsedRankingTiming,
     name = "Test Event",
     id?: string
   ): EventCompetitionBuilder {
-    return new EventCompetitionBuilder(type, official, season, usedRanking, name, id);
+    return new EventCompetitionBuilder(type, official, season, name, id);
   }
 
   WithName(name: string): this {
@@ -52,13 +43,6 @@ export class EventCompetitionBuilder {
 
   WithOfficial(official: boolean): this {
     this.event.official = official;
-
-    return this;
-  }
-
-  WithUsedRanking(usedRanking: UsedRankingTiming): this {
-    this.event.usedRankingAmount = usedRanking.amount;
-    this.event.usedRankingUnit = usedRanking.unit;
 
     return this;
   }

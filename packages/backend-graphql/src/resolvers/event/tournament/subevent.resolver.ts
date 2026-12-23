@@ -7,7 +7,7 @@ import {
   RankingSystem,
   SubEventTournament,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -19,11 +19,11 @@ import {
   ResolveField,
   Resolver,
 } from "@nestjs/graphql";
-import { ListArgs } from "../../../utils";
-import { User } from "@badman/backend-authorization";
+import { ListArgs, badUserInput } from "../../../utils";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { Sequelize } from "sequelize-typescript";
-import { SyncQueue, Sync } from "@badman/backend-queue";
+import { SyncQueue, Sync, jobOptions } from "@badman/backend-queue";
 import { InjectQueue } from "@nestjs/bull";
 import { Queue } from "bull";
 import { SyncDrawOptions } from "./draw.resolver";
@@ -51,6 +51,7 @@ export class SubEventTournamentResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => SubEventTournament)
   async subEventTournament(
     @Args("id", { type: () => ID }) id: string
@@ -63,11 +64,13 @@ export class SubEventTournamentResolver {
     return subEventTournament;
   }
 
+  @Public()
   @Query(() => [SubEventTournament])
   async subEventTournaments(@Args() listArgs: ListArgs): Promise<SubEventTournament[]> {
     return SubEventTournament.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => [DrawTournament])
   async drawTournaments(
     @Parent() subEvent: SubEventTournament,
@@ -76,26 +79,25 @@ export class SubEventTournamentResolver {
     return subEvent.getDrawTournaments(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => EventTournament)
   async eventTournament(@Parent() subEvent: SubEventTournament): Promise<EventTournament> {
-    return subEvent.getEvent();
+    return subEvent.getEvent({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => [RankingGroup])
   async rankingGroups(@Parent() subEvent: SubEventTournament): Promise<RankingGroup[]> {
     return subEvent.getRankingGroups();
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateSubEventTournamentwRankingPoints(
     @User() user: Player,
     @Args("drawId", { type: () => ID }) drawId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -145,6 +147,7 @@ export class SubEventTournamentResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.SyncTournament))
   @Mutation(() => Boolean, {
     description: `
     Sync a subEvent from the tournament\n
@@ -168,16 +171,12 @@ export class SubEventTournamentResolver {
 
     @Args("options", { nullable: true }) options: SyncSubEventOptions
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["sync:tournament"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync tournament`);
-    }
-
     // Any of the following combinations are valid
     if (!subEventId && !(eventId && subEventCode) && !(eventCode && subEventCode)) {
-      throw new Error("Invalid arguments");
+      throw badUserInput("Invalid arguments");
     }
 
-    this._syncQueue.add(
+    await this._syncQueue.add(
       Sync.ScheduleSyncTournamentSubEvent,
       {
         subEventId,
@@ -185,9 +184,7 @@ export class SubEventTournamentResolver {
 
         options,
       },
-      {
-        removeOnComplete: true,
-      }
+      jobOptions(Sync.ScheduleSyncTournamentSubEvent)
     );
 
     return true;

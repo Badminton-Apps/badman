@@ -1,24 +1,39 @@
-import { Game, GamePlayerMembership, Player, RankingSystem } from "@badman/backend-database";
+import {
+  EncounterCompetition,
+  findLatestRankingPlaces,
+  Game,
+  GamePlayerMembership,
+  Player,
+  RankingSystem,
+} from "@badman/backend-database";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
 import { VisualService, XmlMatchTypeID, XmlScoreStatus } from "@badman/backend-visual";
 import { GameLinkType, GameStatus } from "@badman/utils";
 import { CompetitionSyncGameProcessor } from "../game";
 
 jest.mock("@badman/backend-database", () => ({
-  EncounterCompetition: jest.fn(),
+  EncounterCompetition: { findByPk: jest.fn() },
   Game: {
     findAll: jest.fn(),
+    updateEncounterScore: jest.fn().mockResolvedValue(undefined),
   },
-  GamePlayerMembership: {
-    destroy: jest.fn().mockResolvedValue(undefined),
-    bulkCreate: jest.fn().mockResolvedValue(undefined),
-  },
+  GamePlayerMembership: Object.assign(
+    jest.fn().mockImplementation((values: Record<string, unknown>) => ({
+      ...values,
+      toJSON: () => values,
+    })),
+    {
+      destroy: jest.fn().mockResolvedValue(undefined),
+      bulkCreate: jest.fn().mockResolvedValue(undefined),
+    }
+  ),
   Player: {
     findOne: jest.fn().mockResolvedValue(null),
   },
   RankingSystem: {
     findOne: jest.fn(),
   },
+  findLatestRankingPlaces: jest.fn(),
 }));
 
 interface FakeGame {
@@ -102,11 +117,22 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
     jest.clearAllMocks();
 
     visualService = { getTeamMatch: jest.fn() };
-    gamesService = { generateGames: jest.fn().mockResolvedValue(undefined) };
+    // generateGames returns all games of the encounter; serve them from the Game.findAll mock.
+    gamesService = { generateGames: jest.fn(() => (Game.findAll as jest.Mock)()) };
 
     fakeGame = makeFakeGame();
 
-    (RankingSystem.findOne as jest.Mock).mockResolvedValue({ id: "rs-1" });
+    (RankingSystem.findOne as jest.Mock).mockResolvedValue({
+      id: "rs-1",
+      amountOfLevels: 12,
+      maxDiffLevels: 2,
+    });
+    (findLatestRankingPlaces as jest.Mock).mockResolvedValue(new Map());
+    (EncounterCompetition.findByPk as jest.Mock).mockImplementation(async (id: string) => ({
+      id,
+      finished: false,
+      fresh: true,
+    }));
     (Game.findAll as jest.Mock).mockResolvedValue([fakeGame]);
     (Player.findOne as jest.Mock).mockResolvedValue(null);
     (GamePlayerMembership.destroy as jest.Mock).mockResolvedValue(undefined);
@@ -239,6 +265,221 @@ describe("CompetitionSyncGameProcessor — per-field merge policy", () => {
 
       expect(GamePlayerMembership.destroy).toHaveBeenCalled();
       expect(GamePlayerMembership.bulkCreate).toHaveBeenCalled();
+    });
+  });
+
+  describe("game player ranking lookups (BAD-416, D4)", () => {
+    const makePlayer = (id: string) => ({
+      id,
+      toJSON: () => ({ id }),
+      getRankingPlaces: jest.fn().mockResolvedValue([]),
+    });
+    const xmlPlayer = (memberId: string) => ({ MemberID: memberId });
+    let players: Map<string, ReturnType<typeof makePlayer>>;
+
+    beforeEach(() => {
+      players = new Map(["p1", "p2", "p3", "p4"].map((id) => [`m-${id}`, makePlayer(id)]));
+      processor.players = players as never;
+    });
+
+    const singles = (code: string, order: number, home: string, away: string) =>
+      makeXmlMatch({
+        Code: code,
+        MatchOrder: order,
+        Winner: 1,
+        Team1: { Player1: xmlPlayer(`m-${home}`), Player2: null },
+        Team2: { Player1: xmlPlayer(`m-${away}`), Player2: null },
+      });
+
+    it("does not look up rankings for games that already had a winner", async () => {
+      fakeGame.winner = 1;
+      visualService.getTeamMatch.mockResolvedValue([singles("500", 1, "p1", "p2")]);
+
+      await processor.process();
+
+      expect(findLatestRankingPlaces).not.toHaveBeenCalled();
+      for (const player of players.values()) {
+        expect(player.getRankingPlaces).not.toHaveBeenCalled();
+      }
+    });
+
+    it("looks up the players of all games of an encounter in one query", async () => {
+      const game2 = makeFakeGame({ id: "g2", order: 2, visualCode: "501" });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        singles("500", 1, "p1", "p2"),
+        singles("501", 2, "p3", "p1"),
+      ]);
+
+      await processor.process();
+
+      expect(findLatestRankingPlaces).toHaveBeenCalledTimes(1);
+      const [options] = (findLatestRankingPlaces as jest.Mock).mock.calls[0];
+      expect([...options.playerIds].sort()).toEqual(["p1", "p2", "p3"]);
+      expect(options).toMatchObject({ systemId: "rs-1", onOrBefore: "2025-01-01" });
+      for (const player of players.values()) {
+        expect(player.getRankingPlaces).not.toHaveBeenCalled();
+      }
+    });
+
+    it("stores each player's levels, with the protected defaults for players without a place", async () => {
+      (findLatestRankingPlaces as jest.Mock).mockResolvedValue(
+        new Map([["p1", { playerId: "p1", single: 5, double: 6, mix: 7 }]])
+      );
+      visualService.getTeamMatch.mockResolvedValue([singles("500", 1, "p1", "p2")]);
+
+      await processor.process();
+
+      const [memberships] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+      expect(memberships).toEqual([
+        expect.objectContaining({
+          playerId: "p1",
+          team: 1,
+          player: 1,
+          single: 5,
+          double: 6,
+          mix: 7,
+        }),
+        expect.objectContaining({
+          playerId: "p2",
+          team: 2,
+          player: 1,
+          single: 12,
+          double: 12,
+          mix: 12,
+        }),
+      ]);
+    });
+
+    it("stores doubles positions and leaves out a partner equal to the first player", async () => {
+      visualService.getTeamMatch.mockResolvedValue([
+        makeXmlMatch({
+          MatchTypeID: XmlMatchTypeID.MD,
+          Team1: { Player1: xmlPlayer("m-p1"), Player2: xmlPlayer("m-p2") },
+          Team2: { Player1: xmlPlayer("m-p3"), Player2: xmlPlayer("m-p3") },
+        }),
+      ]);
+
+      await processor.process();
+
+      const [memberships] = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls[0];
+      expect(
+        memberships.map((m: { playerId: string; team: number; player: number }) => [
+          m.playerId,
+          m.team,
+          m.player,
+        ])
+      ).toEqual([
+        ["p1", 1, 1],
+        ["p2", 1, 2],
+        ["p3", 2, 1],
+      ]);
+    });
+
+    it("uses the Brussels calendar date of the game", async () => {
+      // 23:30 UTC on 1 January is already 2 January in Brussels.
+      fakeGame.playedAt = new Date("2025-01-01T23:30:00Z");
+      visualService.getTeamMatch.mockResolvedValue([singles("500", 1, "p1", "p2")]);
+
+      await processor.process();
+
+      expect(findLatestRankingPlaces).toHaveBeenCalledWith(
+        expect.objectContaining({ onOrBefore: "2025-01-02" })
+      );
+    });
+
+    it("looks up once per play date when the games of an encounter differ", async () => {
+      const game2 = makeFakeGame({
+        id: "g2",
+        order: 2,
+        visualCode: "501",
+        playedAt: new Date("2025-01-08T12:00:00Z"),
+      });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        singles("500", 1, "p1", "p2"),
+        singles("501", 2, "p3", "p4"),
+      ]);
+
+      await processor.process();
+
+      const calls = (findLatestRankingPlaces as jest.Mock).mock.calls.map(([o]) => [
+        o.onOrBefore,
+        [...o.playerIds].sort(),
+      ]);
+      expect(calls).toEqual([
+        ["2025-01-01", ["p1", "p2"]],
+        ["2025-01-08", ["p3", "p4"]],
+      ]);
+    });
+
+    it("does not change the looked-up place when a player plays several games", async () => {
+      const place = { playerId: "p1", single: 3, double: 9, mix: 9 };
+      (findLatestRankingPlaces as jest.Mock).mockResolvedValue(new Map([["p1", place]]));
+      const game2 = makeFakeGame({ id: "g2", order: 2, visualCode: "501" });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        singles("500", 1, "p1", "p2"),
+        singles("501", 2, "p1", "p3"),
+      ]);
+
+      await processor.process();
+
+      expect(place).toEqual({ playerId: "p1", single: 3, double: 9, mix: 9 });
+      const calls = (GamePlayerMembership.bulkCreate as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(2);
+      for (const [memberships] of calls) {
+        expect(memberships[0]).toMatchObject({ playerId: "p1", single: 3, double: 5, mix: 5 });
+      }
+    });
+  });
+
+  describe("encounter score (BAD-416, D5)", () => {
+    it("saves games without hooks and recalculates the encounter score once", async () => {
+      const game2 = makeFakeGame({ id: "g2", order: 2, visualCode: "501" });
+      (Game.findAll as jest.Mock).mockResolvedValue([fakeGame, game2]);
+      visualService.getTeamMatch.mockResolvedValue([
+        makeXmlMatch({ Winner: 1 }),
+        makeXmlMatch({ Code: "501", MatchOrder: 2, Winner: 2 }),
+      ]);
+
+      await processor.process();
+
+      expect(fakeGame.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
+      expect(game2.save).toHaveBeenCalledWith(expect.objectContaining({ hooks: false }));
+      expect(Game.updateEncounterScore).toHaveBeenCalledTimes(1);
+      // On a fresh copy, like the hook: generation's hooks may have changed the score.
+      expect(EncounterCompetition.findByPk).toHaveBeenCalledWith(
+        "enc-1",
+        expect.objectContaining({ transaction: expect.anything() })
+      );
+      expect(Game.updateEncounterScore).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "enc-1", fresh: true }),
+        expect.objectContaining({ transaction: expect.anything() })
+      );
+    });
+
+    it("does not recalculate the score when no game changed", async () => {
+      fakeGame.changed.mockReturnValue(false);
+      visualService.getTeamMatch.mockResolvedValue([makeXmlMatch({ Winner: 1 })]);
+
+      await processor.process();
+
+      expect(fakeGame.save).not.toHaveBeenCalled();
+      expect(Game.updateEncounterScore).not.toHaveBeenCalled();
+    });
+
+    it("does not recalculate when the fresh encounter is finished, like the hook", async () => {
+      (EncounterCompetition.findByPk as jest.Mock).mockResolvedValue({
+        id: "enc-1",
+        finished: true,
+      });
+      visualService.getTeamMatch.mockResolvedValue([makeXmlMatch({ Winner: 1 })]);
+
+      await processor.process();
+
+      expect(fakeGame.save).toHaveBeenCalled();
+      expect(Game.updateEncounterScore).not.toHaveBeenCalled();
     });
   });
 

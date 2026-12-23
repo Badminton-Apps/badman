@@ -96,7 +96,7 @@ describe("ExceptionRule", () => {
       expect(result.warnings![0].params).toMatchObject({ exceptionName: "YonexBI" });
     });
 
-    it("production scenario: Sep 12 blocked by YonexBI, propose Sep 18 → warning only, can finalize", async () => {
+    it("production scenario: Sep 12 blocked by YonexBI, propose Sep 18 → no error, can finalize", async () => {
       // Regression test for: Buggenhout 4H trying to finalize to 18/09 was
       // blocked because Sep 12 (current date) is on YonexBI day.
       const encounter = makeEncounter("enc-buggenhout", SEP_12);
@@ -106,9 +106,21 @@ describe("ExceptionRule", () => {
 
       // Sep 18 is not in any InfoEvent → no error
       expect(result.errors).toHaveLength(0);
-      // Sep 12 is in YonexBI → warning
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings![0].params).toMatchObject({ exceptionName: "YonexBI" });
+      // Sep 12 is the date the encounter leaves, so it no longer warns (BAD-463)
+      expect(result.warnings).toHaveLength(0);
+    });
+
+    it("only checks the suggested dates once dates are suggested (BAD-463)", async () => {
+      // Propose, accept and confirm return these warnings, so a warning about
+      // the date the encounter is leaving would confuse the club.
+      const encounter = makeEncounter("enc-1", SEP_12);
+      const pkDate = new Date("2026-10-31T18:00:00.000Z"); // inside PK window
+      const result = await rule.validate(
+        makeData(encounter, [YONEXBI, PK], [{ date: pkDate, locationId: "loc-1" }])
+      );
+
+      expect(result.warnings).toEqual([]);
+      expect(result.errors.map((e) => e.params?.exceptionName)).toEqual(["PK"]);
     });
   });
 
@@ -129,16 +141,70 @@ describe("ExceptionRule", () => {
     });
   });
 
-  describe("allowCompetition: true", () => {
-    it("does not block dates that fall in an explicitly-allowed InfoEvent", async () => {
+  // Badminton Vlaanderen (S5-V8, S5-V15; BAD-465): a discouraged date, such as
+  // the weekend of the VK with competition allowed, may be proposed with a warning.
+  describe("allowCompetition: true (discouraged date)", () => {
+    it("S5-T19: warns for Saturday 21 November 2026 (VK) without blocking it", async () => {
       const encounter = makeEncounter("enc-1", SEP_18);
       const vkDate = new Date("2026-11-21T18:00:00.000Z"); // inside VK window (allowCompetition: true)
       const result = await rule.validate(
         makeData(encounter, [VK], [{ date: vkDate, locationId: "loc-1" }])
       );
 
+      expect(result.valid).toBe(true);
+      expect(result.errors).toHaveLength(0);
+      expect(result.warnings).toEqual([
+        {
+          message: "all.competition.change-encounter.errors.discouraged-day",
+          params: {
+            encounterId: "enc-1",
+            date: vkDate,
+            exceptionName: "VK",
+            exceptionStart: "21/11/2026",
+            exceptionEnd: "22/11/2026",
+          },
+        },
+      ]);
+    });
+
+    it("does not warn for a date outside the discouraged window", async () => {
+      const encounter = makeEncounter("enc-1", SEP_18);
+      const result = await rule.validate(
+        makeData(encounter, [VK], [{ date: SEP_18, locationId: "loc-1" }])
+      );
+
       expect(result.errors).toHaveLength(0);
       expect(result.warnings).toHaveLength(0);
+    });
+
+    it("does not warn for the current date when no date is suggested", async () => {
+      const encounter = makeEncounter("enc-1", new Date("2026-11-21T18:00:00.000Z"));
+      const result = await rule.validate(makeData(encounter, [VK]));
+
+      expect(result.errors).toHaveLength(0);
+      expect(result.warnings).toHaveLength(0);
+    });
+
+    it("refuses a forbidden date and warns for a discouraged one in the same proposal", async () => {
+      const encounter = makeEncounter("enc-1", SEP_18);
+      const vkDate = new Date("2026-11-21T18:00:00.000Z");
+      const result = await rule.validate(
+        makeData(
+          encounter,
+          [YONEXBI, VK],
+          [
+            { date: SEP_12, locationId: "loc-1" },
+            { date: vkDate, locationId: "loc-1" },
+          ]
+        )
+      );
+
+      expect(result.errors?.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.exception-day",
+      ]);
+      expect(result.warnings?.map((w) => w.message)).toEqual([
+        "all.competition.change-encounter.errors.discouraged-day",
+      ]);
     });
   });
 
@@ -157,26 +223,64 @@ describe("ExceptionRule", () => {
       expect(result.warnings).toHaveLength(1);
       expect(result.errors).toHaveLength(0);
     });
+
+    it("refuses a proposed date on an event with allowCompetition null, without a discouraged-day warning", async () => {
+      const infoEvent = {
+        name: "NullFlag",
+        start: new Date("2026-09-11T22:00:00.000Z"),
+        end: new Date("2026-09-11T22:00:00.000Z"),
+        allowCompetition: null,
+      } as unknown as InfoEvent;
+      const encounter = makeEncounter("enc-1", SEP_18);
+      const result = await rule.validate(
+        makeData(encounter, [infoEvent], [{ date: SEP_12, locationId: "loc-1" }])
+      );
+
+      expect(result.errors?.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.exception-day",
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
   });
 
-  describe("findEncountersOnExceptionDays helper", () => {
-    it("returns empty when infoEvents is empty", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_12, "enc-1", []);
-      expect(result).toHaveLength(0);
+  describe("infoEventsOn helper", () => {
+    it("returns nothing when there are no info events", () => {
+      expect(rule.infoEventsOn(SEP_12, [])).toEqual({ forbidden: [], discouraged: [] });
     });
 
-    it("returns a match when date falls within a blocked window (inclusive)", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_12, "enc-1", [YONEXBI]);
-      expect(result).toHaveLength(1);
-      expect(result[0].params).toMatchObject({
-        encounterId: "enc-1",
-        exceptionName: "YonexBI",
+    it("finds a forbidden day when the date falls within its window (inclusive)", () => {
+      expect(rule.infoEventsOn(SEP_12, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [YONEXBI],
+        discouraged: [],
       });
     });
 
-    it("returns nothing when date is outside the blocked window", () => {
-      const result = rule.findEncountersOnExceptionDays(SEP_18, "enc-1", [YONEXBI]);
-      expect(result).toHaveLength(0);
+    it("finds a discouraged day when competition is allowed", () => {
+      const vkDate = new Date("2026-11-21T18:00:00.000Z");
+      expect(rule.infoEventsOn(vkDate, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [],
+        discouraged: [VK],
+      });
+    });
+
+    it("returns nothing when the date is outside every window", () => {
+      expect(rule.infoEventsOn(SEP_18, [YONEXBI, PK, VK])).toEqual({
+        forbidden: [],
+        discouraged: [],
+      });
+    });
+  });
+
+  describe("encounter without a date (BAD-466)", () => {
+    it("still checks the suggested dates instead of throwing", async () => {
+      const encounter = { id: "enc-1" } as unknown as EncounterCompetition;
+      const result = await rule.validate(
+        makeData(encounter, [YONEXBI], [{ date: SEP_12, locationId: "loc-1" }])
+      );
+      expect(result.warnings).toEqual([]);
+      expect(result.errors?.map((e) => e.message)).toEqual([
+        "all.competition.change-encounter.errors.exception-day",
+      ]);
     });
   });
 });

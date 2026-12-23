@@ -1,6 +1,6 @@
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public } from "@badman/backend-authorization";
 import { Club, ClubPlayerMembership, Player } from "@badman/backend-database";
-import { Logger, UnauthorizedException } from "@nestjs/common";
+import { Logger } from "@nestjs/common";
 import {
   Args,
   Field,
@@ -26,25 +26,23 @@ export class PagedClubPlayerMembership {
 export class ClubPlayerMembershipsResolver {
   private readonly logger = new Logger(ClubPlayerMembershipsResolver.name);
 
+  @Authorize(globalClaim(Permission.ChangeTransfer))
   @Query(() => PagedClubPlayerMembership)
   async clubPlayerMemberships(
-    @User() user: Player,
     @Args() listArgs: ListArgs
   ): Promise<{ count: number; rows: ClubPlayerMembership[] }> {
-    if (!user || !(await user.hasAnyPermission(["change:transfer"]))) {
-      throw new UnauthorizedException(`You do not have permission to create a player`);
-    }
-
     return ClubPlayerMembership.findAndCountAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Club)
   async club(@Parent() membership: ClubPlayerMembership): Promise<Club> {
-    return membership.getClub();
+    return membership.getClub({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Player)
   async player(@Parent() membership: ClubPlayerMembership): Promise<Player> {
-    return membership.getPlayer();
+    return membership.getPlayer({ paranoid: false });
   }
 }

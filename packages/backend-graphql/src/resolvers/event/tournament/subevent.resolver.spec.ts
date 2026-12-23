@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import {
@@ -72,16 +73,6 @@ describe("SubEventTournamentResolver", () => {
   });
 
   describe("recalculateSubEventTournamentwRankingPoints (mutation)", () => {
-    it("throws UnauthorizedException when user lacks re-sync:points permission", async () => {
-      await expect(
-        resolver.recalculateSubEventTournamentwRankingPoints(
-          buildUser(false),
-          "se-uuid",
-          "sys-uuid"
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when ranking system not found", async () => {
       mockRankingSystemService.getById.mockResolvedValue(null);
       await expect(
@@ -125,20 +116,7 @@ describe("SubEventTournamentResolver", () => {
   });
 
   describe("syncSubEvent (mutation)", () => {
-    it("throws UnauthorizedException when user lacks sync:tournament permission", async () => {
-      await expect(
-        resolver.syncSubEvent(
-          buildUser(false),
-          null as any,
-          null as any,
-          "se-uuid",
-          null as any,
-          null as any
-        )
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it("throws Error when no valid argument combination provided", async () => {
+    it("refuses a call without a valid argument combination as BAD_USER_INPUT (BAD-477)", async () => {
       await expect(
         resolver.syncSubEvent(
           buildUser(true),
@@ -148,7 +126,10 @@ describe("SubEventTournamentResolver", () => {
           null as any,
           null as any
         )
-      ).rejects.toThrow("Invalid arguments");
+      ).rejects.toMatchObject({
+        message: "Invalid arguments",
+        extensions: { code: "BAD_USER_INPUT" },
+      });
     });
 
     it("adds sync job and returns true when subEventId provided", async () => {
@@ -163,5 +144,29 @@ describe("SubEventTournamentResolver", () => {
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+
+    it("fails when the queue does not accept the job (spec 041, FR-034)", async () => {
+      mockSyncQueue.add.mockRejectedValue(new Error("redis down"));
+
+      await expect(
+        resolver.syncSubEvent(
+          buildUser(true),
+          null as any,
+          null as any,
+          "se-uuid",
+          null as any,
+          null as any
+        )
+      ).rejects.toThrow("redis down");
+    });
+  });
+});
+
+describe("SubEventTournamentResolver authorization (declared policies)", () => {
+  it.each([
+    ["recalculateSubEventTournamentwRankingPoints", ["re-sync:points"]],
+    ["syncSubEvent", ["sync:tournament"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(SubEventTournamentResolver, method, permissions);
   });
 });

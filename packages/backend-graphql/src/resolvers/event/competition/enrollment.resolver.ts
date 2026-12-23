@@ -1,4 +1,4 @@
-import { User } from "@badman/backend-authorization";
+import { LoggedIn, Public, User } from "@badman/backend-authorization";
 import { Player } from "@badman/backend-database";
 import {
   EnrollmentInput,
@@ -12,6 +12,7 @@ import { Sequelize } from "sequelize-typescript";
 import { ErrorCode } from "../../../utils";
 import { EnrollmentEntryService } from "./enrollment-entry.service";
 import { EnrollmentResult } from "./enrollment-result.object";
+import { assertEnrollmentOpen } from "./enrollment-window";
 
 @Resolver(() => EnrollmentOutput)
 export class EnrollmentResolver {
@@ -22,6 +23,7 @@ export class EnrollmentResolver {
     private _sequelize: Sequelize
   ) {}
 
+  @Public()
   @Query(() => EnrollmentOutput, {
     description: `Validate the enrollment\n\r**note**: the levels are the ones from may!`,
   })
@@ -34,9 +36,11 @@ export class EnrollmentResolver {
     );
   }
 
+  // Logged in; the service checks the team's club after loading it (PERMISSION_DENIED contract).
+  @LoggedIn()
   @Mutation(() => EnrollmentResult, {
     description:
-      "Enroll a single team into a single sub-event competition. Idempotent on (teamId, subEventId): re-submitting an already-enrolled pair returns success with alreadyExisted=true. Failures surface as GraphQLError with a stable extensions.code (PERMISSION_DENIED, TEAM_NOT_FOUND, SUB_EVENT_NOT_FOUND, SEASON_MISMATCH, INTERNAL_ERROR).",
+      "Enroll a single team into a single sub-event competition. Idempotent on (teamId, subEventId): re-submitting an already-enrolled pair returns success with alreadyExisted=true. Failures surface as GraphQLError with a stable extensions.code (ENROLLMENT_CLOSED, PERMISSION_DENIED, TEAM_NOT_FOUND, SUB_EVENT_NOT_FOUND, SEASON_MISMATCH, INTERNAL_ERROR). Only Badminton Vlaanderen can enroll outside the enrollment period.",
   })
   async createEnrollment(
     @User() user: Player,
@@ -44,6 +48,8 @@ export class EnrollmentResolver {
     @Args("subEventId") subEventId: string
   ): Promise<EnrollmentResult> {
     const userId = user?.id ?? null;
+    await assertEnrollmentOpen(user);
+
     const transaction = await this._sequelize.transaction();
     try {
       const result = await this.enrollmentEntryService.createEntry({

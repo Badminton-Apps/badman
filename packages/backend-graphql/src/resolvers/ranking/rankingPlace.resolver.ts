@@ -4,14 +4,23 @@ import {
   RankingPlaceNewInput,
   RankingPlaceUpdateInput,
   RankingSystem,
+  AuditService,
 } from "@badman/backend-database";
 import { RankingSystemService } from "@badman/backend-ranking";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { ListArgs } from "../../utils";
-import { getRankingProtected } from "@badman/utils";
+import { getRankingProtected, LoggingAction } from "@badman/utils";
+
+/**
+ * Only Badminton Vlaanderen's ranking administrator corrects rankings
+ * (Badminton Vlaanderen, BAD-405, S3-V4): the rankings come from the
+ * federation's publications, and a correction made there is copied here by
+ * hand. That takes `edit:ranking`, not a permission to edit the player.
+ */
+const RANKING_EDITOR = globalClaim(Permission.EditRanking);
 
 @Resolver(() => RankingPlace)
 export class RankingPlaceResolver {
@@ -22,6 +31,7 @@ export class RankingPlaceResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => RankingPlace)
   async rankingPlace(@Args("id", { type: () => ID }) id: string): Promise<RankingPlace> {
     let place = await RankingPlace.findByPk(id);
@@ -43,6 +53,7 @@ export class RankingPlaceResolver {
     return place;
   }
 
+  @Public()
   @Query(() => [RankingPlace])
   async rankingPlaces(@Args() listArgs: ListArgs): Promise<RankingPlace[]> {
     const places = await RankingPlace.findAll(ListArgs.toFindOptions(listArgs));
@@ -63,31 +74,24 @@ export class RankingPlaceResolver {
     return places;
   }
 
+  @Public()
   @ResolveField(() => RankingSystem)
   async rankingSystem(@Parent() rankingPlace: RankingPlace): Promise<RankingSystem | null> {
     return this.rankingSystemService.getById(rankingPlace.systemId);
   }
 
+  @Public()
   @ResolveField(() => Player)
   async player(@Parent() rankingPlace: RankingPlace): Promise<Player> {
-    return rankingPlace.getPlayer();
+    return rankingPlace.getPlayer({ paranoid: false });
   }
 
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
   async updateRankingPlace(
-    @User() user: Player,
     @Args("data")
     updateRankingPlaceData: RankingPlaceUpdateInput
   ) {
-    if (
-      !(await user.hasAnyPermission([
-        `${updateRankingPlaceData.playerId}_edit:player`,
-        "edit-any:player",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -115,20 +119,9 @@ export class RankingPlaceResolver {
     }
   }
 
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => RankingPlace)
-  async newRankingPlace(
-    @User() user: Player,
-    @Args("data") newRankingPlaceData: RankingPlaceNewInput
-  ) {
-    if (
-      !(await user.hasAnyPermission([
-        `${newRankingPlaceData.playerId}_edit:player`,
-        "edit-any:player",
-      ]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
-
+  async newRankingPlace(@Args("data") newRankingPlaceData: RankingPlaceNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -153,6 +146,7 @@ export class RankingPlaceResolver {
       throw error;
     }
   }
+  @Authorize(RANKING_EDITOR)
   @Mutation(() => Boolean)
   async removeRankingPlace(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
     const rankingPlace = await RankingPlace.findByPk(id);
@@ -161,19 +155,26 @@ export class RankingPlaceResolver {
       throw new NotFoundException(`${RankingPlace.name}: ${id}`);
     }
 
-    if (
-      !(await user.hasAnyPermission([`${rankingPlace.playerId}_edit:player`, "edit-any:player"]))
-    ) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
-      // Update rankingPlace
       await rankingPlace.destroy({
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingPlace",
+          id: rankingPlace.id,
+          before: {
+            playerId: rankingPlace.playerId,
+            systemId: rankingPlace.systemId,
+            rankingDate: rankingPlace.rankingDate,
+          },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

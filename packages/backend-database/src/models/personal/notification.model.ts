@@ -1,4 +1,4 @@
-import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import { Field, ID, InputType, ObjectType, PartialType, PickType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
@@ -22,6 +22,10 @@ import { Relation } from "../../wrapper";
 @Table({
   timestamps: true,
   schema: "personal",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    { name: "notifications_unread_send_to_idx", fields: ["sendToId"], where: { read: false } },
+  ],
 })
 @ObjectType({ description: "The settings" })
 export class Notification extends Model {
@@ -117,17 +121,10 @@ export class Notification extends Model {
   setClub!: BelongsToSetAssociationMixin<Club, string>;
 }
 
+/** A recipient can only mark a notification as read or unread (BAD-469). */
 @InputType()
 export class NotificationUpdateInput extends PartialType(
-  OmitType(Notification, [
-    "createdAt",
-    "updatedAt",
-    "encounter",
-    "competition",
-    "tournament",
-    "club",
-    "sendTo",
-  ] as const),
+  PickType(Notification, ["id", "read"] as const),
   InputType
 ) {}
 

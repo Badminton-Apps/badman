@@ -1,4 +1,7 @@
+import { Logger } from "@nestjs/common";
 import { ElementHandle, Page } from "puppeteer";
+
+const logger = new Logger("Selectors");
 
 export async function waitForSelector(
   selector: string[] | string,
@@ -119,10 +122,7 @@ export async function waitForSelectors(selectors: string[][], frame: Page, timeo
 
   // This will always execute if no selector is found
   if (errors.length > 0) {
-    console.error(
-      "All selectors failed:",
-      errors.map((e) => e.message)
-    );
+    logger.error(`All selectors failed: ${errors.map((e) => e.message).join("; ")}`);
   }
 
   throw new Error("Could not find element for selectors: " + JSON.stringify(selectors));

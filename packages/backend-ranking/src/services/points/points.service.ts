@@ -7,13 +7,16 @@ import {
   RankingPoint,
   RankingSystem,
 } from "@badman/backend-database";
-import { Badminton, Simulation } from "@badman/backend-queue";
+import { Badminton, Simulation, jobOptions } from "@badman/backend-queue";
 import { BelgiumFlandersPointsService } from "@badman/belgium-flanders-points";
 import { InjectQueue } from "@nestjs/bull";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Queue } from "bull";
 import moment from "moment";
 import { Op, Transaction } from "sequelize";
+
+// For callers that load the points they pass as existingPoints (BAD-416, D3).
+export { EXISTING_POINT_ATTRIBUTES } from "@badman/belgium-flanders-points";
 
 /* TODO:
 - [ ] We need to determine which point service / queue to trigger when running the general pointsservice
@@ -97,10 +100,14 @@ export class PointsService {
       const jobs = [];
       const chunk = games.slice(i, i + chunkSize);
       for (const game of chunk) {
-        const newJob = await this.pointsQueue.add(Simulation.CalculatePoint, {
-          systemId: system.id,
-          gameId: game.id,
-        });
+        const newJob = await this.pointsQueue.add(
+          Simulation.CalculatePoint,
+          {
+            systemId: system.id,
+            gameId: game.id,
+          },
+          jobOptions(Simulation.CalculatePoint)
+        );
 
         jobs.push(newJob);
       }
@@ -136,19 +143,26 @@ export class PointsService {
       },
     };
 
+    // The games of a removed event are hidden (BAD-506), but they keep their points, so that a
+    // restore makes them count again without a recalculation: this period's points were just
+    // deleted, so they are calculated too (paranoid: false on the games and their parents).
+
     const gamesC = await Game.findAll({
       where,
       attributes: ["id", "playedAt", "gameType", "winner", "set1Team1", "set1Team2"],
+      paranoid: false,
       include: [
         {
           required: true,
           model: EncounterCompetition,
           attributes: ["id"],
+          paranoid: false,
           include: [
             {
               model: DrawCompetition,
               required: true,
               attributes: ["id"],
+              paranoid: false,
               where: {
                 subeventId: subEventsC,
               },
@@ -162,11 +176,13 @@ export class PointsService {
     const gamesT = await Game.findAll({
       where,
       attributes: ["id", "playedAt", "gameType", "winner", "set1Team1", "set1Team2"],
+      paranoid: false,
       include: [
         {
           model: DrawTournament,
           attributes: ["id"],
           required: true,
+          paranoid: false,
           where: {
             subeventId: subEventsT,
           },
@@ -182,9 +198,11 @@ export class PointsService {
     let subEventsC: string[] = [];
     let subEventsT: string[] = [];
     for (const group of groups) {
+      // Removed events too (BAD-506): see _getGames.
       const c = await group.getSubEventCompetitions({
         transaction,
         attributes: ["id"],
+        paranoid: false,
       });
 
       if ((c?.length ?? 0) > 0) {
@@ -194,6 +212,7 @@ export class PointsService {
       const t = await group.getSubEventTournaments({
         transaction,
         attributes: ["id"],
+        paranoid: false,
       });
       if ((t?.length ?? 0) > 0) {
         subEventsT = subEventsT.concat(t?.map((s) => s.id));
@@ -209,6 +228,8 @@ export class PointsService {
     game: Game,
     options?: {
       transaction?: Transaction;
+      /** See BelgiumFlandersPointsService.createRankingPointforGame. */
+      existingPoints?: RankingPoint[];
     }
   ) {
     return await this.belgiumFlandersPointsService.createRankingPointforGame(system, game, options);

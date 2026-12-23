@@ -1,5 +1,5 @@
 import { ClubMembershipType } from "@badman/utils";
-import { Field, ID, InputType, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import { Field, ID, InputType, ObjectType, OmitType, PartialType, PickType } from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
@@ -50,6 +50,8 @@ export class ClubPlayerMembership extends Model<
   @ForeignKey(() => Club)
   @AllowNull(false)
   @Index("player_club_index")
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  @Index("club_player_memberships_club_idx")
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   declare clubId?: string;
@@ -105,14 +107,47 @@ export class ClubPlayerMembership extends Model<
   declare setPlayer: BelongsToSetAssociationMixin<Player, string>;
 }
 
+/**
+ * The memberships a player may play competition for at `at` (C925, C950):
+ * only memberships Badminton Vlaanderen confirmed count, the transfers and
+ * loans on its own list (BAD-400). A loaned player plays for the borrowing
+ * club only (C950 art. 2; S1-V7), so a confirmed loan replaces the other
+ * memberships. Used by the enrollment and line-up checks (BAD-460).
+ */
+export function membershipsToPlayFor<T extends ClubPlayerMembership>(
+  memberships: T[],
+  at: Date
+): T[] {
+  const active = memberships.filter((m) => m.isActiveFrom(at));
+  const loans = active.filter((m) => m.membershipType === ClubMembershipType.LOAN);
+  return loans.length > 0 ? loans : active;
+}
+
+/**
+ * The fields an update may send (BAD-469). The player is fixed. A changed
+ * `clubId` or `confirmed` is checked separately: moving needs a global club
+ * admin, confirming needs `change:transfer`.
+ */
 @InputType()
 export class ClubPlayerMembershipUpdateInput extends PartialType(
-  OmitType(ClubPlayerMembership, ["createdAt", "updatedAt"] as const),
+  PickType(ClubPlayerMembership, [
+    "id",
+    "start",
+    "end",
+    "membershipType",
+    "clubId",
+    "confirmed",
+  ] as const),
   InputType
-) {}
+) {
+  // The model's `start` has a default value; an update must not fill in a start
+  // date the client did not send.
+  @Field(() => Date, { nullable: true })
+  override start?: Date;
+}
 
 @InputType()
 export class ClubPlayerMembershipNewInput extends PartialType(
-  OmitType(ClubPlayerMembershipUpdateInput, ["id"] as const),
+  OmitType(ClubPlayerMembership, ["createdAt", "updatedAt", "id"] as const),
   InputType
 ) {}

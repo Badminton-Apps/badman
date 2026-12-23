@@ -2,7 +2,8 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
-import { EncounterChange, Player } from "@badman/backend-database";
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
+import { EncounterChange, EncounterCompetition, Player } from "@badman/backend-database";
 import { SyncQueue } from "@badman/backend-queue";
 import { EncounterValidationService } from "@badman/backend-change-encounter";
 import { NotificationService } from "@badman/backend-notifications";
@@ -10,9 +11,20 @@ import { GraphQLError } from "graphql";
 import { EncounterChangeCompetitionResolver } from "./encounter-change.resolver";
 import { EncounterChangeService } from "./encounter-change.service";
 import { ErrorCode } from "../../../utils/error-codes";
+import { EncounterListLoaderService } from "../../../loaders";
+const makeEncounterLoaderMock = () => ({
+  location: jest.fn().mockResolvedValue(null),
+  games: jest.fn().mockResolvedValue([]),
+  gamePlayers: jest.fn().mockResolvedValue([]),
+  rankingPoints: jest.fn().mockResolvedValue([]),
+  latestChange: jest.fn().mockResolvedValue(null),
+  changeDates: jest.fn().mockResolvedValue([]),
+  assemblies: jest.fn().mockResolvedValue([]),
+});
 
 describe("EncounterChangeCompetitionResolver", () => {
   let resolver: EncounterChangeCompetitionResolver;
+  let encounterLoader: ReturnType<typeof makeEncounterLoaderMock>;
   let mockTransaction: { commit: jest.Mock; rollback: jest.Mock };
   let mockSyncQueue: { add: jest.Mock };
   let mockNotificationService: {
@@ -33,6 +45,7 @@ describe("EncounterChangeCompetitionResolver", () => {
     }) as unknown as Player;
 
   beforeEach(async () => {
+    encounterLoader = makeEncounterLoaderMock();
     mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
     mockSyncQueue = { add: jest.fn().mockResolvedValue(undefined) };
     mockNotificationService = {
@@ -57,6 +70,10 @@ describe("EncounterChangeCompetitionResolver", () => {
         { provide: NotificationService, useValue: mockNotificationService },
         { provide: EncounterValidationService, useValue: mockEncounterService },
         { provide: EncounterChangeService, useValue: mockEncounterChangeService },
+        {
+          provide: EncounterListLoaderService,
+          useValue: encounterLoader,
+        },
       ],
     }).compile();
 
@@ -262,33 +279,98 @@ describe("EncounterChangeCompetitionResolver", () => {
   // ---------------------------------------------------------------------------
   // T018/T019: dates ResolveField — availability symbols pass-through
   // availabilityHome/availabilityAway are stored columns, not computed.
-  // The dates() ResolveField calls getDates() and returns rows as-is.
+  // The dates() ResolveField loads the dates through the request loader and returns rows as-is.
   // ---------------------------------------------------------------------------
   describe("dates (ResolveField)", () => {
-    it("returns dates via getDates() with stored availability values", async () => {
+    it("returns dates via the batched loader with stored availability values", async () => {
       const fakeDates = [
         { id: "d1", availabilityHome: "POSSIBLE", availabilityAway: "NOT_POSSIBLE" },
         { id: "d2", availabilityHome: "NOT_POSSIBLE", availabilityAway: "POSSIBLE" },
       ];
-      const fakeChange = {
-        getDates: jest.fn().mockResolvedValue(fakeDates),
-      } as unknown as EncounterChange;
+      encounterLoader.changeDates.mockResolvedValue(fakeDates);
+      const fakeChange = { id: "change-1" } as unknown as EncounterChange;
 
       const result = await resolver.dates(fakeChange);
 
-      expect(fakeChange.getDates).toHaveBeenCalledTimes(1);
+      expect(encounterLoader.changeDates).toHaveBeenCalledWith("change-1");
       expect(result[0].availabilityHome).toBe("POSSIBLE");
       expect(result[0].availabilityAway).toBe("NOT_POSSIBLE");
       expect(result[1].availabilityHome).toBe("NOT_POSSIBLE");
     });
 
     it("returns empty array when encounter change has no dates", async () => {
-      const fakeChange = {
-        getDates: jest.fn().mockResolvedValue([]),
-      } as unknown as EncounterChange;
+      const fakeChange = { id: "change-1" } as unknown as EncounterChange;
 
       const result = await resolver.dates(fakeChange);
       expect(result).toHaveLength(0);
     });
+  });
+});
+
+describe("EncounterChangeCompetitionResolver.encounterHallCapacity (BAD-464)", () => {
+  const args = {
+    encounterId: "9b6f2f8e-3c1a-4d55-9a1e-2f4c8d7b6a10",
+    from: new Date("2026-11-01T00:00:00.000Z"),
+    to: new Date("2026-12-31T00:00:00.000Z"),
+  };
+  const outcome = (user?: ReturnType<typeof testPlayer>) =>
+    authorizationOutcome(EncounterChangeCompetitionResolver, "encounterHallCapacity", {
+      args,
+      user,
+    });
+
+  beforeEach(() => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue({
+      id: "9b6f2f8e-3c1a-4d55-9a1e-2f4c8d7b6a10",
+      home: { clubId: "club-home" },
+      away: { clubId: "club-away" },
+    } as unknown as EncounterCompetition);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("lets both clubs of the encounter and Badminton Vlaanderen read the hall capacity", async () => {
+    await expect(outcome(testPlayer(["club-home_change:encounter"]))).resolves.toBe("allowed");
+    await expect(outcome(testPlayer(["club-away_change:encounter"]))).resolves.toBe("allowed");
+    await expect(outcome(testPlayer(["change-any:encounter"]))).resolves.toBe("allowed");
+  });
+
+  it("refuses another club and anonymous callers", async () => {
+    await expect(outcome(testPlayer(["club-other_change:encounter"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome()).resolves.toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses everyone but Badminton Vlaanderen for an unknown encounter", async () => {
+    jest.spyOn(EncounterCompetition, "findByPk").mockResolvedValue(null);
+    await expect(outcome(testPlayer(["club-home_change:encounter"]))).resolves.toBe(
+      "PERMISSION_DENIED"
+    );
+    await expect(outcome(testPlayer(["change-any:encounter"]))).resolves.toBe("allowed");
+  });
+
+  it("returns what the service gives", async () => {
+    const hallCapacity = jest.fn().mockResolvedValue([{ locationId: "location-1", slots: [] }]);
+    const resolver = new EncounterChangeCompetitionResolver({ hallCapacity } as never, {} as never);
+
+    await expect(
+      resolver.encounterHallCapacity(args.encounterId, args.from, args.to)
+    ).resolves.toEqual([{ locationId: "location-1", slots: [] }]);
+    expect(hallCapacity).toHaveBeenCalledWith(args);
+  });
+});
+
+describe("EncounterChangeCompetitionResolver logged-in mutations (BAD-474)", () => {
+  it.each([
+    "proposeEncounterChangeDates",
+    "triageEncounterChange",
+    "finalizeEncounterChange",
+  ] as const)("%s needs a login; the permission is checked inside", async (method) => {
+    await expect(
+      authorizationOutcome(EncounterChangeCompetitionResolver, method, {})
+    ).resolves.toBe("UNAUTHENTICATED");
+    await expect(
+      authorizationOutcome(EncounterChangeCompetitionResolver, method, { user: testPlayer([]) })
+    ).resolves.toBe("allowed");
   });
 });

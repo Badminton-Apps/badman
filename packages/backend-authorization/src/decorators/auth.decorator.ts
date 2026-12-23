@@ -1,34 +1,39 @@
 import { Player } from "@badman/backend-database";
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  Logger,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import { CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { JwtService } from "@nestjs/jwt";
-import { FastifyRequest } from "fastify";
-import { JwksClient } from "jwks-rsa";
-import { getRequest } from "../utils";
+import { Headers, TokenVerifier } from "../services/token-verifier.service";
+import { AUTH_PAYLOAD_KEY, getRequest, loginSub } from "../utils";
 import { ALLOW_ANONYMOUS_META_KEY } from "./anonymous.decorator";
 
+/** Request property holding `PermGuard`'s token check for the request, as a promise. */
+export const AUTH_HANDLED_KEY = "badmanAuthHandled";
+
+/**
+ * Validates the bearer token of every request (global guard).
+ *
+ * - No token: the request goes on anonymously; operations decide what that
+ *   caller may do.
+ * - Invalid token: `UnauthorizedException`.
+ * - Signing keys cannot be fetched from Auth0: `ServiceUnavailableException`,
+ *   so clients do not log people out for a problem on our side.
+ * - Valid token: its payload goes to `request.authPayload`, and the player
+ *   whose `sub` matches goes to `request.user`. A login without a player
+ *   leaves `request.user` empty, so it is never treated as a player (BAD-471).
+ *
+ * The token checks themselves are in `TokenVerifier`.
+ *
+ * Guards also run on GraphQL field resolvers (BAD-486), so this guard runs many
+ * times per request, also in parallel for the root fields of one document. The
+ * first run stores the token check on the request as a promise; every other run
+ * awaits that same promise, so the token is checked once per request and an
+ * invalid token fails every call.
+ */
 @Injectable()
 export class PermGuard implements CanActivate {
-  private readonly _logger = new Logger(PermGuard.name);
-  private readonly jwksClient: JwksClient;
-
   constructor(
-    private jwtService: JwtService,
     private reflector: Reflector,
-    private configService: ConfigService
-  ) {
-    this.jwksClient = new JwksClient({
-      cache: true,
-      jwksUri: `${this.configService.get("AUTH0_ISSUER_URL")}/.well-known/jwks.json`,
-    });
-  }
+    private tokens: TokenVerifier
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(ALLOW_ANONYMOUS_META_KEY, [
@@ -36,84 +41,34 @@ export class PermGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) {
-      // 💡 See this condition
       return true;
     }
 
     const request = getRequest(context);
-
-    const token = this.extractTokenFromHeader(request);
-
-    if (!token) {
+    if (!request) {
       return true;
     }
-
-    try {
-      const payload = await this.validateToken(token);
-
-      if (!payload) {
-        throw new UnauthorizedException("Invalid token");
-      }
-
-      // 💡 We're assigning the payload to the request object here
-      // so that we can access it in our route handlers
-      const user = await this.validateUser(payload);
-      request["user"] = user;
-    } catch (e) {
-      this._logger.error("Invalid token", e);
-      throw new UnauthorizedException();
-    }
+    // Awaiting a rejected promise throws again, so an invalid token fails every call.
+    request[AUTH_HANDLED_KEY] ??= this.authenticate(request);
+    await request[AUTH_HANDLED_KEY];
     return true;
   }
 
-  private extractTokenFromHeader(request: FastifyRequest): string | undefined {
-    const [type, token] = request?.headers?.["authorization"]?.split(" ") ?? [];
-    return type === "Bearer" ? token : undefined;
-  }
-
-  async validateUser(payload: { sub?: string }) {
-    if (!payload || !payload.sub) {
-      return payload;
+  private async authenticate(request: Record<string, unknown>): Promise<void> {
+    const token = TokenVerifier.bearerToken(request["headers"] as Headers);
+    if (!token) {
+      return;
     }
-
-    try {
-      const user = await Player.findOne({
-        where: { sub: payload.sub },
-      });
-
-      if (user) return user;
-    } catch (e) {
-      this._logger.error(`Error looking up user with sub "${payload.sub}":`, e);
-    }
-
-    // Return payload if user not found - this will cause issues downstream but allows debugging
-    return payload;
-  }
-
-  async validateToken(token: string) {
-    try {
-      const publicKey = await this.getPublicKey();
-      const audience = this.configService.get("AUTH0_AUDIENCE");
-      const issuer = `${this.configService.get("AUTH0_ISSUER_URL")}/`;
-
-      const payload = this.jwtService.verify(token, {
-        algorithms: ["RS256"],
-        publicKey,
-        audience,
-        issuer,
-      });
-      return payload;
-    } catch (error) {
-      // Handle token validation error
-      this._logger.error(`Error validating token:`, error);
-      throw error; // Re-throw so canActivate can handle it
+    const payload = await this.tokens.verify(token);
+    request[AUTH_PAYLOAD_KEY] = payload;
+    const player = await this.playerOf(payload);
+    if (player) {
+      request["user"] = player;
     }
   }
 
-  private async getPublicKey(): Promise<string | Buffer> {
-    const kid = "MzAzRUEwRTA3RjNDOENGRjA2Qzk3RUFFMkMzMjczNEY2NTI4RjIyQw";
-    const signingKey = await this.jwksClient.getSigningKey(kid);
-
-    return signingKey.getPublicKey();
+  private async playerOf(payload: { sub?: string }): Promise<Player | null> {
+    const sub = loginSub(payload);
+    return sub ? Player.findOne({ where: { sub } }) : null;
   }
 }

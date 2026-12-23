@@ -140,9 +140,14 @@ export type I18nTranslations = {
                     "same-date": string;
                     "same-semester": string;
                     "same-semester-date": string;
+                    "start-hour": string;
                     "team-conflict": string;
                     "select-one-date": string;
                     "select-one-date-or-comment": string;
+                    "mixed-week": string;
+                    "men-women-week": string;
+                    "discouraged-day": string;
+                    "holiday": string;
                 };
                 "email": {
                     "action": {
@@ -299,7 +304,11 @@ export type I18nTranslations = {
                     "players-above-lower": string;
                     "team-index": string;
                     "team-to-strong": string;
+                    "team-to-strong-base": string;
                     "title": string;
+                    "substitutes-gender-max": string;
+                    "substitutes-max": string;
+                    "player-other-line-up": string;
                     "to-much": string;
                 };
                 "info": string;
@@ -323,7 +332,13 @@ export type I18nTranslations = {
                 "team-index-ignored": string;
                 "title": string;
                 "warnings": {
+                    "player-club": string;
+                    "player-club-none": string;
+                    "same-pairs": string;
                     "subtitute-team-index": string;
+                    "incomplete": string;
+                    "substitute-too-strong": string;
+                    "player-other-line-up": string;
                 };
             };
             "team-enrollment": {
@@ -1596,6 +1611,7 @@ export type I18nTranslations = {
                     "baseIndex": {
                         "loading": string;
                     };
+                    "divisionLimitsExempt": string;
                     "categories": {
                         "M": string;
                         "F": string;
@@ -1799,6 +1815,7 @@ export type I18nTranslations = {
                         "adminSettings": string;
                         "copyCompetitions": string;
                         "adminCompetitions": string;
+                        "adminProfileClaims": string;
                         "dev": string;
                         "devQueue": string;
                         "devLogin": string;
@@ -1903,6 +1920,10 @@ export type I18nTranslations = {
                 };
                 "messages": {
                     "claimAccountSuccess": string;
+                    "claimAccountPending": string;
+                    "claimAccountRefused": string;
+                    "claimAccountNotFound": string;
+                    "claimAccountFailed": string;
                 };
                 "crud": {
                     "title": string;
@@ -2051,6 +2072,19 @@ export type I18nTranslations = {
                             "messages": {
                                 "successAdd": string;
                                 "successEdit": string;
+                                "error": string;
+                                "confirmedNeedsTransferAdmin": string;
+                                "clubNeedsGlobalAdmin": string;
+                                "permissionDenied": string;
+                                "clubNotFound": string;
+                                "membershipNotFound": string;
+                            };
+                            "hints": {
+                                "confirmedNeedsTransferAdmin": string;
+                                "clubNeedsGlobalAdmin": string;
+                            };
+                            "warnings": {
+                                "losesConfirmation": string;
                             };
                             "buttons": {
                                 "cancel": string;
@@ -2170,6 +2204,7 @@ export type I18nTranslations = {
                     "unknown": string;
                 };
                 "points": string;
+                "playersNotKnownYet": string;
             };
             "rankingPage": {
                 "title": string;
@@ -2354,6 +2389,8 @@ export type I18nTranslations = {
                 "messages": {
                     "saved": string;
                     "downloaded": string;
+                    "notSaved": string;
+                    "notSavedStarted": string;
                 };
                 "buttons": {
                     "cancel": string;
@@ -2486,6 +2523,8 @@ export type I18nTranslations = {
                         };
                         "messages": {
                             "saved": string;
+                            "error": string;
+                            "started": string;
                         };
                     };
                 };
@@ -2584,6 +2623,12 @@ export type I18nTranslations = {
                             "successAdd": string;
                             "successEdit": string;
                             "error": string;
+                            "successAddSetBasePlayers": string;
+                            "enrollmentClosed": string;
+                            "captainNotMember": string;
+                            "locationNotOfClub": string;
+                            "permissionDenied": string;
+                            "savedEnrollmentRefused": string;
                         };
                         "buttons": {
                             "cancel": string;
@@ -3470,7 +3515,6 @@ export type I18nTranslations = {
                     "export": string;
                     "setRisersFallers": string;
                     "openCloseDate": string;
-                    "openCloseEncounterChangeDate": string;
                     "makeOfficial": string;
                     "makeUnofficial": string;
                     "sync": string;
@@ -3530,24 +3574,6 @@ export type I18nTranslations = {
                     "form": {
                         "openDate": string;
                         "closeDate": string;
-                    };
-                    "buttons": {
-                        "cancel": string;
-                        "save": string;
-                    };
-                    "messages": {
-                        "success": string;
-                        "error": string;
-                    };
-                };
-                "openCloseEncounterChangeDateDialog": {
-                    "title": string;
-                    "form": {
-                        "changeOpenDate": string;
-                        "changeCloseRequestDatePeriod1": string;
-                        "changeCloseDatePeriod1": string;
-                        "changeCloseRequestDatePeriod2": string;
-                        "changeCloseDatePeriod2": string;
                     };
                     "buttons": {
                         "cancel": string;
@@ -3785,6 +3811,7 @@ export type I18nTranslations = {
                     "encounterUpdated": string;
                     "gameCreated": string;
                     "gameUpdated": string;
+                    "lineupNotVisible": string;
                 };
                 "buttons": {
                     "back": string;
@@ -3824,6 +3851,10 @@ export type I18nTranslations = {
                             "notEnoughGamesPlayed": string;
                             "tooManyGamesPlayed": string;
                             "gameValidationError": string;
+                            "singleSet": string;
+                            "matchUndecided": string;
+                            "setMissing": string;
+                            "winnerMismatch": string;
                         };
                     };
                 };
@@ -3859,6 +3890,13 @@ export type I18nTranslations = {
                     "errorCreatingGame": string;
                     "errorUpdatingGame": string;
                     "encounterNotUpdated": string;
+                    "errorUpdatingPlayers": string;
+                    "playersNotSaved": string;
+                    "playersNotSavedNoPermission": string;
+                    "playersNotSavedNotStarted": string;
+                    "playersNotSavedWindowClosed": string;
+                    "playersNotSavedFinished": string;
+                    "playersNotSavedStarted": string;
                 };
             };
             "settings": {
@@ -3928,6 +3966,10 @@ export type I18nTranslations = {
                     "title": string;
                     "message": string;
                 };
+                "closedWindow": {
+                    "opensOn": string;
+                    "closedOn": string;
+                };
                 "encounterNotFound": string;
                 "proposals": {
                     "title": string;
@@ -3996,6 +4038,10 @@ export type I18nTranslations = {
                     "buttons": {
                         "close": string;
                     };
+                    "weeks": {
+                        "mixed": string;
+                        "menWomen": string;
+                    };
                     "dayContent": {
                         "otherEncounters": string;
                         "originalDate": string;
@@ -4006,6 +4052,17 @@ export type I18nTranslations = {
                             "alreadyProposedTooltip": string;
                         };
                         "eventWarning": string;
+                        "discouragedWarning": string;
+                        "holidayWarning": string;
+                        "holidays": {
+                            "armistice": string;
+                            "christmas-eve": string;
+                            "christmas": string;
+                            "new-years-eve": string;
+                            "new-year": string;
+                            "easter": string;
+                            "easter-monday": string;
+                        };
                         "drawer": {
                             "courts": string;
                             "proposal": string;
@@ -4019,12 +4076,18 @@ export type I18nTranslations = {
                                 "success": string;
                                 "error": string;
                                 "duplicateDate": string;
-                                "deadlinePassed": string;
                                 "outsideCompetitionSeason": string;
                                 "dateNotEndorsed": string;
                                 "validationFailed": string;
                                 "permissionDenied": string;
                                 "invalidState": string;
+                            };
+                            "otherCompetitionWeek": {
+                                "title": string;
+                                "mixed": string;
+                                "menWomen": string;
+                                "confirm": string;
+                                "cancel": string;
                             };
                         };
                     };
@@ -4047,6 +4110,38 @@ export type I18nTranslations = {
                     "clubEnrollment": string;
                     "default": string;
                 };
+            };
+            "profileClaims": {
+                "title": string;
+                "description": string;
+                "empty": string;
+                "columns": {
+                    "player": string;
+                    "memberId": string;
+                    "email": string;
+                    "requestedOn": string;
+                    "actions": string;
+                };
+                "emailVerified": string;
+                "emailNotVerified": string;
+                "noEmail": string;
+                "playerRemoved": string;
+                "approve": string;
+                "reject": string;
+                "messages": {
+                    "approved": string;
+                    "rejected": string;
+                };
+                "errors": {
+                    "load": string;
+                    "cannotDecide": string;
+                    "notFound": string;
+                    "permissionDenied": string;
+                    "generic": string;
+                };
+            };
+            "errors": {
+                "reference": string;
             };
             "editClubPage": {
                 "locations": {
@@ -4290,7 +4385,6 @@ export type I18nTranslations = {
                 "export": string;
                 "setRisersFallers": string;
                 "openCloseDate": string;
-                "openCloseEncounterChangeDate": string;
                 "makeOfficial": string;
                 "makeUnofficial": string;
                 "sync": string;

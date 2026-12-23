@@ -5,17 +5,22 @@ import { EnterScoresError, EnterScoresErrorCode } from "../enter-scores.errors";
 export interface ExistingMatchRow {
   matchId: string;
   header: string;
+  /** Selected option values of t1p1, t1p2, t2p1, t2p2: toernooi.nl's own player ids. */
   players: string[];
+  /** Selected option texts of the same selects; these show the player's member id. */
+  playerLabels: string[];
   sets: string[];
   winner: string;
 }
 
 export interface ExistingResult {
+  /** Every game row on the form, filled or not. */
+  rows: ExistingMatchRow[];
   filledRows: ExistingMatchRow[];
   resultEntered: string | null;
 }
 
-function isFilledMatchRow(row: ExistingMatchRow): boolean {
+export function isFilledMatchRow(row: ExistingMatchRow): boolean {
   const hasPlayer = row.players.some((player) => player !== "" && player !== "0");
   const hasSet = row.sets.some((set) => set.trim() !== "");
   const hasWinner = Number(row.winner) > 0;
@@ -35,11 +40,17 @@ export async function readExistingResult(
       const matchId = select.id.replace(/^match_/, "").replace(/_t1p1$/, "");
       const valueOf = (id: string) =>
         (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
+      const labelOf = (id: string) => {
+        const el = document.getElementById(id) as HTMLSelectElement | null;
+        return el?.options?.[el.selectedIndex]?.textContent?.trim() ?? "";
+      };
+      const positions = ["t1p1", "t1p2", "t2p1", "t2p2"];
 
       return {
         matchId,
         header: select.closest("tr")?.querySelector("th")?.textContent?.trim() ?? "",
-        players: ["t1p1", "t1p2", "t2p1", "t2p2"].map((p) => valueOf(`match_${matchId}_${p}`)),
+        players: positions.map((p) => valueOf(`match_${matchId}_${p}`)),
+        playerLabels: positions.map((p) => labelOf(`match_${matchId}_${p}`)),
         sets: [1, 2, 3].map((set) => valueOf(`match_${matchId}_set_${set}`)),
         winner: valueOf(`match_${matchId}_winner`),
       };
@@ -64,5 +75,5 @@ export async function readExistingResult(
     return label?.nextElementSibling?.textContent?.trim() || null;
   });
 
-  return { filledRows: rows.filter(isFilledMatchRow), resultEntered };
+  return { rows, filledRows: rows.filter(isFilledMatchRow), resultEntered };
 }

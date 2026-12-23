@@ -293,6 +293,44 @@
       },
       "ci_gate": "none",
       "next_step": "open PR targeting develop"
+    },
+    "039-fix-push-missing-games": {
+      "status": "in_review",
+      "board": "local",
+      "branch": "hotfix/039-fix-push-missing-games",
+      "base": "main",
+      "tasks_total": 52,
+      "scope": "Phases 1-4 and 6 (T001-T031 code, T034-T042); T032-T033 and Phase 7 (US6, frontend) excluded",
+      "work_packages": {
+        "A1": "Phases 2-3 (US1+US2), worker-sync + backend-queue",
+        "B": "Phase 6 (US5), backend-graphql",
+        "A2": "Phase 4 (US3) after A1, opus"
+      },
+      "tdd": true,
+      "feature_status": "done",
+      "qa_status": "rejected_then_fixed_by_coordinator (2 medium findings; QA not re-run)",
+      "tasks_done": "35/52",
+      "tasks_open": [
+        "T027",
+        "T028",
+        "T029",
+        "T030",
+        "T031",
+        "T032",
+        "T033",
+        "T043",
+        "T044",
+        "T045",
+        "T046",
+        "T047",
+        "T048",
+        "T049",
+        "T050",
+        "T051",
+        "T052"
+      ],
+      "tests": "turbo test+lint green for worker-sync, backend-graphql, backend-queue, scripts; build type-checks clean",
+      "next_step": "commit, open PR to main; T027 manual no-save check; Phase 5 (repair script T028-T031, run T032-T033) and Phase 7 (frontend) not started"
     }
   },
   "board": "linear",

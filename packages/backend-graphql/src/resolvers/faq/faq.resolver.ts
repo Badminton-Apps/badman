@@ -1,9 +1,11 @@
-import { User } from "@badman/backend-authorization";
+import { LoggingAction } from "@badman/utils";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { Faq, FaqNewInput, FaqUpdateInput, Player } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
 import { ListArgs } from "../../utils";
+import { AuditService } from "@badman/backend-database";
 
 @Resolver(() => Faq)
 export class FaqResolver {
@@ -11,22 +13,23 @@ export class FaqResolver {
 
   constructor(private _sequelize: Sequelize) {}
 
+  @Public()
   @Query(() => Faq)
   async faq(@Args("id", { type: () => ID }) id: string): Promise<Faq | null> {
     return Faq.findByPk(id);
   }
 
+  @Public()
   @Query(() => [Faq])
   async faqs(@Args() listArgs: ListArgs): Promise<Faq[]> {
     return Faq.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  // Pilot of the policy framework (BAD-467): the guard checks this before the
+  // resolver runs; the inline check goes when every check is converted (BAD-474).
+  @Authorize(globalClaim(Permission.AddFaq))
   @Mutation(() => Faq)
-  async createFaq(@User() user: Player, @Args("data") data: FaqNewInput) {
-    if (!(await user.hasAnyPermission(["add:faq"]))) {
-      throw new UnauthorizedException(`You do not have permission to create a faq`);
-    }
-
+  async createFaq(@Args("data") data: FaqNewInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -47,12 +50,9 @@ export class FaqResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditFaq))
   @Mutation(() => Faq)
-  async updateFaq(@User() user: Player, @Args("data") data: FaqUpdateInput) {
-    if (!(await user.hasAnyPermission([`edit:faq`]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this faq`);
-    }
-
+  async updateFaq(@Args("data") data: FaqUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -76,12 +76,9 @@ export class FaqResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditFaq))
   @Mutation(() => Boolean)
   async deleteFaq(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission([`edit:faq`]))) {
-      throw new UnauthorizedException(`You do not have permission to delete this faq`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -91,8 +88,17 @@ export class FaqResolver {
         throw new NotFoundException(`${Faq.name}: ${id}`);
       }
 
-      // Update club
       await faq.destroy({ transaction });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Faq",
+          id: faq.id,
+          before: { question: faq.question },
+        },
+        transaction
+      );
 
       // Commit transaction
       await transaction.commit();

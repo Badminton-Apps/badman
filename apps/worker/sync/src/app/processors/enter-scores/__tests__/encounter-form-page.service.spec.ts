@@ -208,14 +208,28 @@ describe("EncounterFormPageService", () => {
       expect(clearFields).toHaveBeenCalledWith({ page: fakePage }, expect.anything());
     });
 
-    it("enterGames delegates correctly", async () => {
-      (enterGames as jest.Mock).mockResolvedValue(undefined);
+    it("enterGames delegates correctly and returns the entered games", async () => {
+      const entered = [{ id: "g1" }];
+      (enterGames as jest.Mock).mockResolvedValue(entered);
       const encounter = { id: "enc-1" } as EncounterCompetition;
       const tx = {} as Transaction;
-      await service.enterGames(encounter, tx);
+      const result = await service.enterGames(encounter, tx);
       expect(enterGames).toHaveBeenCalledWith(
         { page: fakePage },
         expect.objectContaining({ encounter, transaction: tx })
+      );
+      expect(result).toBe(entered);
+    });
+
+    it("enterGames passes the games to enter when completing an existing result", async () => {
+      (enterGames as jest.Mock).mockResolvedValue([]);
+      const encounter = { id: "enc-1" } as EncounterCompetition;
+      const tx = {} as Transaction;
+      const games = [{ id: "g3" }] as never;
+      await service.enterGames(encounter, tx, games);
+      expect(enterGames).toHaveBeenCalledWith(
+        { page: fakePage },
+        expect.objectContaining({ encounter, transaction: tx, games })
       );
     });
 

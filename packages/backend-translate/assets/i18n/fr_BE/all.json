@@ -124,13 +124,19 @@
         "exception-day": "Aucune compétition ne peut être jouée ce jour-là",
         "invalid": "Veuillez compléter toutes les disponibilités avant d'envoyer",
         "location-no-timeslot": "Aucun créneau horaire n'a été trouvé pour le lieu",
-        "location-not-free": "Aucun champ suffisant n'est libre",
+        "location-not-free": "La salle {locationName} est complète le {timeSlot} : {conflictingEncounters} rencontres pour {availableCourts} terrains.",
         "not-accepted": "La proposition n'a pas encore été acceptée",
+        "past-date": "La date proposée {date} est dans le passé. Choisissez une date future.",
         "same-club": "La rencontre contre son propre club devrait être jouée en premier",
         "same-semester": "La rencontre à domicile et à l'extérieur se déroule dans la même moitié du match.",
         "same-semester-date": "Cette date garantit que le match à domicile et le match à l'extérieur se déroulent au cours du même semestre ; n'oubliez pas de reprogrammer l'autre match également.",
+        "start-hour": "L'heure de début proposée {startTime} le {dayOfWeek} est en dehors des heures autorisées (de {from} à {to}).",
         "select-one-date": "Veuillez sélectionner au moins 1 jour",
-        "select-one-date-or-comment": "Veuillez commenter (au moins 15 caractères) ou choisir une date."
+        "select-one-date-or-comment": "Veuillez commenter (au moins 15 caractères) ou choisir une date.",
+        "mixed-week": "La date proposée {date} tombe dans la semaine {week}, une semaine de la compétition mixte. Des joueurs ont peut-être déjà une rencontre mixte cette semaine-là.",
+        "men-women-week": "La date proposée {date} tombe dans la semaine {week}, une semaine de la compétition messieurs et dames. Des joueurs ont peut-être déjà une rencontre messieurs ou dames cette semaine-là.",
+        "discouraged-day": "Date déconseillée : {exceptionName} (du {exceptionStart} au {exceptionEnd}). La compétition est autorisée, mais déconseillée.",
+        "holiday": "La date proposée {date} est un jour férié ou la veille d'un jour férié. De nombreuses salles de sport sont fermées ce jour-là."
       },
       "email": {
         "action": {
@@ -287,7 +293,11 @@
         "players-above-lower": "La paire avec un indice de configuration plus élevé est alignée avant cette paire.",
         "team-index": "L'indice de décalage des titulaires est <strong>{teamIndex}</strong> et peut être au moins <strong>{baseIndex}</strong> .",
         "team-to-strong": "L'indice de décalage des titulaires est <strong>{teamIndex}</strong> et ne peut pas tomber en dessous de la limite de la fourchette <strong>{minIndex}</strong> ",
+        "team-to-strong-base": "L'indice d'équipe des titulaires est <strong>{teamIndex}</strong> et ne peut pas descendre en dessous de l'indice de base de l'équipe <strong>{baseIndex}</strong>. Celui-ci est plus fort que la limite de la division (<strong>{divisionMinIndex}</strong>) et constitue donc la limite.",
         "title": "Erreurs",
+        "substitutes-gender-max": "Une équipe mixte peut avoir au maximum <strong>{max}</strong> remplaçants du genre {gender}, la composition en compte <strong>{count}</strong>",
+        "substitutes-max": "Au maximum <strong>{max}</strong> remplaçants sont autorisés, la composition en compte <strong>{count}</strong>",
+        "player-other-line-up": "<strong>{player.fullName}</strong> est déjà aligné(e) pour {team.name} dans {encounter.home.name} - {encounter.away.name} à {encounter.time}",
         "to-much": "Le joueur peut jouer un maximum de 2 doubles (mixtes) et 1 simple."
       },
       "info": "Notes sur la composition",
@@ -311,7 +321,13 @@
       "team-index-ignored": "L'indice d'équipe des joueurs de base peut être inférieur à celui de la première équipe.",
       "title": "Composition de l'équipe",
       "warnings": {
-        "subtitute-team-index": "s"
+        "player-club": "<strong>{player.fullName}</strong> n'est pas membre de {club.name} le jour de la rencontre (club : {activeClub.name})",
+        "player-club-none": "<strong>{player.fullName}</strong> n'a aucun club le jour de la rencontre",
+        "same-pairs": "Les mêmes paires des deux équipes se rencontrent dans <strong>{game1}</strong> et <strong>{game2}</strong>. Le juge-arbitre inverse les paires des visiteurs à l'heure de début.",
+        "subtitute-team-index": "s",
+        "incomplete": "La composition est incomplète : <strong>{missing}</strong> match(s) pas entièrement rempli(s). L'équipe perd les matchs les plus faibles.",
+        "substitute-too-strong": "<strong>{player.fullName}</strong> est plus fort que chaque titulaire et ne peut jamais entrer comme remplaçant",
+        "player-other-line-up": "<strong>{player.fullName}</strong> est aussi aligné(e) pour {team.name} dans {encounter.home.name} - {encounter.away.name} à {encounter.time}"
       }
     },
     "team-enrollment": {
@@ -651,7 +667,6 @@
       "export": "Exporter",
       "setRisersFallers": "Définir les montées/descentes",
       "openCloseDate": "Ouvrir/Fermer la date",
-      "openCloseEncounterChangeDate": "Ouvrir/Fermer la modification de la date de rencontre",
       "makeOfficial": "Rendre officiel",
       "makeUnofficial": "Rendre non officiel",
       "sync": "Synchroniser",
@@ -686,7 +701,7 @@
     },
     "deleteCompetitionDialog": {
       "title": "Supprimer la compétition ?",
-      "body": "Êtes-vous sûr de vouloir supprimer cette compétition ? Si vous confirmez, toutes les données liées à cette compétition seront définitivement supprimées.",
+      "body": "Êtes-vous sûr de vouloir supprimer cette compétition ? Elle sera retirée de Badman avec ses divisions et ses rencontres.",
       "buttons": {
         "cancel": "Annuler",
         "delete": "Supprimer"
@@ -820,7 +835,7 @@
         },
         "deleteDivisionDialog": {
           "title": "Supprimer la division ?",
-          "body": "Êtes-vous sûr de vouloir supprimer cette division ? Si vous confirmez, toutes les données liées à cette division seront définitivement supprimées.",
+          "body": "Êtes-vous sûr de vouloir supprimer cette division ? Elle sera retirée de Badman avec ses rencontres.",
           "buttons": {
             "cancel": "Annuler",
             "delete": "Supprimer"
@@ -1794,7 +1809,7 @@
           "base-other-team": "{playerFullName} ne peut être spécifié comme joueur de base qu'une fois par ligue",
           "comp-status-base": "Le joueur de base {playerFullName} n'est pas marqué comme joueur de compétition",
           "comp-status-team": "{playerFullName} n'est pas marqué comme joueur de compétition",
-          "faller": "L'équipe devrait être rétrogradée, mais elle n'est pas inscrite dans une série inférieure",
+          "faller": "L'équipe a été reléguée la saison dernière et doit être inscrite exactement une division plus bas.",
           "first-team-index": "Une première équipe rétrogradée ne peut pas aligner une équipe avec un indice d'équipe inférieur à son indice de base pendant la saison",
           "no-subevent": "Aucune division trouvée",
           "none": "Aucune erreur trouvée",
@@ -1803,7 +1818,7 @@
           "player-gender": "{playerFullName} est un(e) {playerGender} mais un(e) {gender} était attendu(e)",
           "player-min-level": "{playerFullName} a un indice de {playerRanking} en {rankingType} et doit être au moins {minLevel}.",
           "player-subevent": "{playerFullName} fait partie de l'équipe de base {teamName} qui joue également en {subEventName}",
-          "riser": "L'équipe devrait être promue, mais elle n'est pas inscrite dans une série supérieure",
+          "riser": "L'équipe a été promue la saison dernière et doit être inscrite exactement une division plus haut.",
           "team-index": "La configuration la plus forte n'est pas possible. L'indice d'équipe est {teamIndex} et l'indice d'équipe de base est {baseIndex}.",
           "team-order": "L'équipe {teamName} est dans une série inférieure mais a un numéro d'équipe inférieur",
           "team-order-same-subevent": "L'équipe {teamName} a un meilleur indice dans la même série, mais a un numéro d'équipe inférieur",
@@ -1843,6 +1858,7 @@
           "adminSettings": "Paramètres d'administration",
           "copyCompetitions": "Copier les compétitions",
           "adminCompetitions": "Admin Compétitions",
+          "adminProfileClaims": "Demandes de profil",
           "dev": "Développeur",
           "devQueue": "Files d'attente",
           "devLogin": "Connexion Développeur"
@@ -1940,6 +1956,7 @@
         "baseIndex": {
           "loading": "Chargement de l'équipe..."
         },
+        "divisionLimitsExempt": "Promue ou reléguée : les limites de la division ne s'appliquent pas",
         "categories": {
           "M": "Hommes",
           "F": "Dames",
@@ -2124,6 +2141,10 @@
         "title": "Déplacements fermés",
         "message": "Le déplacement des rencontres est actuellement fermé. Veuillez réessayer plus tard."
       },
+      "closedWindow": {
+        "opensOn": "Le déplacement des rencontres ouvre le {date}.",
+        "closedOn": "Le déplacement des rencontres était possible jusqu'au {date} inclus."
+      },
       "encounterNotFound": "Rencontre non trouvée",
       "proposals": {
         "title": "Propositions",
@@ -2192,6 +2213,10 @@
         "buttons": {
           "close": "Fermer"
         },
+        "weeks": {
+          "mixed": "Mixte",
+          "menWomen": "Messieurs/dames"
+        },
         "dayContent": {
           "otherEncounters": "Autres rencontres",
           "originalDate": "Date originale",
@@ -2202,6 +2227,17 @@
             "alreadyProposedTooltip": "Cette date a déjà été proposée"
           },
           "eventWarning": "La compétition n'est pas autorisée",
+          "discouragedWarning": "Date déconseillée : les rencontres sont permises, mais déconseillées",
+          "holidayWarning": "Jour férié ou veille de jour férié : de nombreuses salles de sport sont fermées",
+          "holidays": {
+            "armistice": "Armistice",
+            "christmas-eve": "Réveillon de Noël",
+            "christmas": "Noël",
+            "new-years-eve": "Saint-Sylvestre",
+            "new-year": "Nouvel An",
+            "easter": "Pâques",
+            "easter-monday": "Lundi de Pâques"
+          },
           "drawer": {
             "courts": "terrain(s)",
             "proposal": "Proposition",
@@ -2215,12 +2251,18 @@
               "success": "Demande envoyée avec succès",
               "error": "Erreur lors de l'envoi de la demande",
               "duplicateDate": "Cette date a déjà été proposée",
-              "deadlinePassed": "La date limite pour demander une modification de date est dépassée",
               "outsideCompetitionSeason": "La date est en dehors de la saison compétitive",
               "dateNotEndorsed": "Cette date n'a pas été approuvée par l'équipe adverse",
               "validationFailed": "Cette date n'a pas pu être validée",
               "permissionDenied": "Vous n'avez pas la permission d'effectuer cette action",
               "invalidState": "Cette action ne peut pas être effectuée dans l'état actuel"
+            },
+            "otherCompetitionWeek": {
+              "title": "Semaine de l'autre compétition",
+              "mixed": "Cette date tombe dans une semaine de la compétition mixte. Des joueurs ont peut-être déjà une rencontre mixte cette semaine-là. Voulez-vous vraiment proposer cette date ?",
+              "menWomen": "Cette date tombe dans une semaine de la compétition messieurs et dames. Des joueurs ont peut-être déjà une rencontre messieurs ou dames cette semaine-là. Voulez-vous vraiment proposer cette date ?",
+              "confirm": "Proposer quand même",
+              "cancel": "Annuler"
             }
           }
         }
@@ -2299,7 +2341,13 @@
       "teams": {
         "addEditTeamDialog": {
           "messages": {
-            "error": "Une erreur s'est produite. Veuillez réessayer."
+            "error": "Une erreur s'est produite. Veuillez réessayer.",
+            "successAddSetBasePlayers": "L'équipe a été ajoutée. Définissez ses joueurs de base dans l'inscription.",
+            "enrollmentClosed": "La période d'inscription est terminée. Seul Badminton Vlaanderen peut désormais ajouter des équipes ou modifier les divisions.",
+            "captainNotMember": "Le capitaine doit être un membre confirmé du club.",
+            "locationNotOfClub": "Le lieu préféré doit appartenir au club.",
+            "permissionDenied": "Vous n'avez pas les droits nécessaires pour gérer les équipes de ce club.",
+            "savedEnrollmentRefused": "L'équipe a été enregistrée, mais sa division n'a pas été modifiée."
           }
         }
       },
@@ -2334,6 +2382,130 @@
           "description": "Recevez une notification lorsqu'un nouveau message est publié sur une demande de replanification."
         }
       }
+    },
+    "encounterFormPage": {
+      "dialogs": {
+        "gameDialog": {
+          "errors": {
+            "singleSet": "Un match compte au moins deux jeux.",
+            "matchUndecided": "Un jeu partout : saisissez le troisième jeu.",
+            "setMissing": "Saisissez le jeu {set} avant un jeu ultérieur.",
+            "winnerMismatch": "Le gagnant ne correspond pas aux jeux."
+          }
+        }
+      },
+      "errors": {
+        "errorUpdatingPlayers": "Erreur lors de la mise à jour des joueurs",
+        "playersNotSaved": "Les joueurs n'ont pas été modifiés : la composition de {team} n'a pas pu être enregistrée.",
+        "playersNotSavedNoPermission": "Les joueurs n'ont pas été modifiés : vous n'êtes pas autorisé à modifier la composition de {team}.",
+        "playersNotSavedNotStarted": "Les joueurs n'ont pas été modifiés : la composition de {team} ne peut être modifiée qu'une fois la rencontre commencée.",
+        "playersNotSavedWindowClosed": "Les joueurs n'ont pas été modifiés : le délai pour modifier la composition de {team} est dépassé.",
+        "playersNotSavedFinished": "Les joueurs n'ont pas été modifiés : la rencontre est terminée, la composition de {team} ne peut donc plus être corrigée que par la fédération.",
+        "playersNotSavedStarted": "Les joueurs n'ont pas été modifiés : la rencontre a commencé, seul le chef de jeu peut encore modifier la composition de {team}."
+      },
+      "messages": {
+        "lineupNotVisible": "Composition pas encore visible"
+      }
+    },
+    "player": {
+      "messages": {
+        "claimAccountSuccess": "Profil revendiqué avec succès",
+        "claimAccountPending": "Votre demande a été envoyée. Un administrateur du club ou de Badminton Vlaanderen va l'examiner.",
+        "claimAccountRefused": "Ce profil ne peut pas être revendiqué. Il se peut que votre connexion soit déjà liée à un profil, que le profil appartienne à quelqu'un d'autre ou que vous ayez encore une demande en cours pour un autre profil.",
+        "claimAccountNotFound": "Ce profil de joueur n'existe plus.",
+        "claimAccountFailed": "La revendication du profil a échoué. Veuillez réessayer plus tard."
+      },
+      "crud": {
+        "clubHistory": {
+          "editDialog": {
+            "titleAdd": "Ajouter un historique",
+            "titleEdit": "Modifier l'historique",
+            "inputs": {
+              "selectClub": "Sélectionner un club",
+              "isCurrentClub": "Club actuel",
+              "start": "Début",
+              "end": "Fin",
+              "membershipType": "Type d'affiliation",
+              "confirmed": "Confirmé"
+            },
+            "membershipTypes": {
+              "NORMAL": "Normal",
+              "LOAN": "Prêt"
+            },
+            "messages": {
+              "successAdd": "Affiliation au club ajoutée",
+              "successEdit": "Affiliation au club mise à jour",
+              "error": "L'enregistrement de l'historique de club a échoué. Veuillez réessayer.",
+              "confirmedNeedsTransferAdmin": "Seul un administrateur des transferts peut modifier la confirmation.",
+              "clubNeedsGlobalAdmin": "Seul un administrateur de Badminton Vlaanderen peut déplacer une affiliation vers un autre club.",
+              "permissionDenied": "Vous n'êtes pas autorisé à modifier cet historique de club.",
+              "clubNotFound": "Ce club n'existe plus.",
+              "membershipNotFound": "Cette affiliation n'existe plus."
+            },
+            "hints": {
+              "confirmedNeedsTransferAdmin": "Seul un administrateur des transferts peut modifier ceci.",
+              "clubNeedsGlobalAdmin": "Seul un administrateur de Badminton Vlaanderen peut modifier le club."
+            },
+            "warnings": {
+              "losesConfirmation": "Cette modification prolonge l'affiliation. Elle perd sa confirmation jusqu'à ce qu'un administrateur des transferts la confirme à nouveau."
+            },
+            "buttons": {
+              "cancel": "Annuler",
+              "add": "Ajouter un historique",
+              "edit": "Modifier l'historique"
+            }
+          }
+        }
+      },
+      "playersNotKnownYet": "Joueurs pas encore connus"
+    },
+    "profileClaims": {
+      "title": "Demandes de revendication de profil",
+      "description": "Ces joueurs veulent lier leur connexion à un profil dont l'adresse e-mail ne correspond pas à leur adresse e-mail vérifiée. Vérifiez que le profil appartient bien à cette personne avant d'approuver.",
+      "empty": "Il n'y a aucune demande en attente.",
+      "columns": {
+        "player": "Joueur",
+        "memberId": "Numéro de membre",
+        "email": "E-mail de connexion",
+        "requestedOn": "Demandé le",
+        "actions": "Actions"
+      },
+      "emailVerified": "Vérifié",
+      "emailNotVerified": "Non vérifié",
+      "noEmail": "Pas d'e-mail",
+      "playerRemoved": "Profil supprimé",
+      "approve": "Approuver",
+      "reject": "Refuser",
+      "messages": {
+        "approved": "Demande approuvée. Le profil est maintenant lié à la connexion.",
+        "rejected": "Demande refusée."
+      },
+      "errors": {
+        "load": "Les demandes n'ont pas pu être chargées.",
+        "cannotDecide": "Cette demande ne peut plus être traitée : elle a déjà été traitée, le profil n'existe plus, ou la connexion a été liée à un profil entre-temps.",
+        "notFound": "Cette demande n'existe plus.",
+        "permissionDenied": "Vous n'êtes pas autorisé à traiter cette demande.",
+        "generic": "Une erreur s'est produite. Veuillez réessayer."
+      }
+    },
+    "teamFormation": {
+      "messages": {
+        "notSaved": "La composition n'a pas pu être enregistrée.",
+        "notSavedStarted": "La rencontre a commencé : seul le chef de jeu peut encore modifier la composition."
+      }
+    },
+    "encounter": {
+      "tempTeamCaptain": {
+        "dialog": {
+          "messages": {
+            "error": "Le capitaine d'équipe temporaire n'a pas pu être enregistré.",
+            "started": "La rencontre a commencé : seul le chef de jeu peut encore modifier le capitaine d'équipe temporaire."
+          }
+        }
+      }
+    },
+    "errors": {
+      "reference": "Référence : {reference}"
     }
   }
 }

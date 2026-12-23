@@ -1,7 +1,7 @@
-// start:ng42.barrel
 export * from "./assemblyPositions";
 export * from "./fixMixedDoublesPlayerOrder";
-export * from "./matchGamesToAssembly";
+export * from "./gameRows";
+export * from "./classifyExistingResult";
 export * from "./clearFields";
 export * from "./clickSaveButton";
 export * from "./enterEditMode";
@@ -15,4 +15,3 @@ export * from "./waitForNavigation";
 export * from "./waitForNetworkIdle";
 export * from "./waitForSaveErrorDialog";
 export * from "./waitForSignInConfirmation";
-// end:ng42.barrel

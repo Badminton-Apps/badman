@@ -9,15 +9,36 @@ import {
   RankingPlace,
   RankingSystemNewInput,
 } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
+import { isFederationRankingSystem, RankingSystems, LoggingAction } from "@badman/utils";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { RankingSystemService } from "@badman/backend-ranking";
 import { ListArgs } from "../../utils";
 import { CacheControl } from "../../decorators";
 import { Op, Transaction } from "sequelize";
 import moment from "moment";
+import { AuditService } from "@badman/backend-database";
+
+/**
+ * The values of a copy of a ranking system. A copy is Badman's own system,
+ * for simulations: the ranking sync never fills it, so a copy of the
+ * federation's system becomes BVL, which calculates the same as VISUAL
+ * (BAD-405).
+ */
+export function copiedSystemValues(
+  values: Partial<RankingSystem>,
+  name: string
+): Partial<RankingSystem> {
+  return {
+    ...values,
+    id: undefined,
+    name,
+    primary: false,
+    ...(isFederationRankingSystem(values) ? { rankingSystem: RankingSystems.BVL } : {}),
+  };
+}
 
 @CacheControl({ maxAge: 31536000 })
 @Resolver(() => RankingSystem)
@@ -29,14 +50,17 @@ export class RankingSystemResolver {
     private readonly rankingSystemService: RankingSystemService
   ) {}
 
+  @Public()
   @Query(() => RankingSystem)
   async rankingSystem(
     @Args("id", { type: () => ID, nullable: true }) id?: string
   ): Promise<RankingSystem> {
+    // Through the 5-minute cache (BAD-415): every page asks for the system, and
+    // the mutations below invalidate the cache when a system changes.
     const rankingSystem =
       (id ?? null) != null
-        ? await RankingSystem.findByPk(id)
-        : await RankingSystem.findOne({ where: { primary: true } });
+        ? await this.rankingSystemService.getById(id)
+        : await this.rankingSystemService.getPrimary();
 
     if (!rankingSystem) {
       throw new NotFoundException(id);
@@ -44,15 +68,17 @@ export class RankingSystemResolver {
     return rankingSystem;
   }
 
+  @Public()
   @Query(() => [RankingSystem])
   async rankingSystems(@Args() listArgs: ListArgs): Promise<RankingSystem[]> {
     return RankingSystem.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @Query(() => RankingSystem)
   async primaryRankingSystem(): Promise<RankingSystem> {
     this.logger.log("Fetching primary ranking system");
-    const primaryRankingSystem = await RankingSystem.findOne({ where: { primary: true } });
+    const primaryRankingSystem = await this.rankingSystemService.getPrimary();
     this.logger.debug("Primary ranking system found", primaryRankingSystem);
     if (!primaryRankingSystem) {
       this.logger.error("No primary ranking system found");
@@ -61,6 +87,7 @@ export class RankingSystemResolver {
     return primaryRankingSystem;
   }
 
+  @Public()
   @ResolveField(() => PagedRankingLastPlaces)
   async rankingLastPlaces(
     @Parent() system: RankingSystem,
@@ -77,6 +104,7 @@ export class RankingSystemResolver {
     return RankingLastPlace.findAndCountAll(options);
   }
 
+  @Public()
   @ResolveField(() => [RankingGroup])
   async rankingGroups(
     @Parent() system: RankingSystem,
@@ -85,15 +113,9 @@ export class RankingSystemResolver {
     return system.getRankingGroups(ListArgs.toFindOptions(listArgs));
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
-  async createRankingSystem(
-    @User() user: Player,
-    @Args("data") createRankingSystemData: RankingSystemNewInput
-  ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to create a ranking system`);
-    }
-
+  async createRankingSystem(@Args("data") createRankingSystemData: RankingSystemNewInput) {
     const transaction = await this._sequelize.transaction();
 
     try {
@@ -138,14 +160,9 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
-  async updateRankingSystem(
-    @User() user: Player,
-    @Args("data") updateRankingSystemData: RankingSystemUpdateInput
-  ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
+  async updateRankingSystem(@Args("data") updateRankingSystemData: RankingSystemUpdateInput) {
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -215,15 +232,13 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
   async addRankingGroupToRankingSystem(
     @User() user: Player,
     @Args("rankingSystemId", { type: () => ID }) rankingSystemId: string,
     @Args("rankingGroupId", { type: () => ID }) rankingGroupId: string
   ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -256,15 +271,13 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
   async removeRankingGroupToRankingSystem(
     @User() user: Player,
     @Args("rankingSystemId", { type: () => ID }) rankingSystemId: string,
     @Args("rankingGroupId", { type: () => ID }) rankingGroupId: string
   ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -282,6 +295,16 @@ export class RankingSystemResolver {
       await dbSystem.removeRankingGroup(dbGroup, {
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingSystem",
+          id: dbSystem.id,
+          before: { rankingGroupId: dbGroup.id },
+        },
+        transaction
+      );
 
       const dbEvent = await RankingSystem.findByPk(rankingSystemId, {
         transaction,
@@ -297,6 +320,7 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
   async copyRankingSystem(
     @User() user: Player,
@@ -306,10 +330,6 @@ export class RankingSystemResolver {
     @Args("copyToEndDate", { type: () => Date, nullable: true })
     copyToEndDate?: Date
   ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to copy a system`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -338,12 +358,9 @@ export class RankingSystemResolver {
         }
       }
 
-      const newSystem = new RankingSystem({
-        ...dbSystem.toJSON(),
-        id: undefined,
-        name: `${dbSystem.name} (V${version})`,
-        primary: false,
-      });
+      const newSystem = new RankingSystem(
+        copiedSystemValues(dbSystem.toJSON(), `${dbSystem.name} (V${version})`)
+      );
 
       await newSystem.save({
         transaction,
@@ -377,6 +394,7 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => RankingSystem)
   async copyPlacesPoints(
     @User() user: Player,
@@ -387,10 +405,6 @@ export class RankingSystemResolver {
     @Args("copyToEndDate", { type: () => Date, nullable: true })
     copyToEndDate?: Date
   ) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to copy a system`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -403,6 +417,12 @@ export class RankingSystemResolver {
       const destinationSystem = await RankingSystem.findByPk(destination);
       if (!destinationSystem) {
         throw new NotFoundException(`${RankingSystem.name}: ${destination}`);
+      }
+      // Only the ranking sync writes the federation's places (BAD-405, S3-V2).
+      if (isFederationRankingSystem(destinationSystem)) {
+        throw new BadRequestException(
+          `${destinationSystem.name} comes from the federation's publications; copy into a system of your own`
+        );
       }
 
       if (copyFromStartDate || copyToEndDate) {
@@ -427,11 +447,9 @@ export class RankingSystemResolver {
     }
   }
 
+  @Authorize(globalClaim(Permission.EditRanking))
   @Mutation(() => Boolean)
   async removeRankingSystem(@User() user: Player, @Args("id", { type: () => ID }) id: string) {
-    if (!(await user.hasAnyPermission(["edit:ranking"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this club`);
-    }
     // Do transaction
     const transaction = await this._sequelize.transaction();
 
@@ -444,6 +462,16 @@ export class RankingSystemResolver {
       await dbSystem.destroy({
         transaction,
       });
+      await AuditService.record(
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "RankingSystem",
+          id: dbSystem.id,
+          before: { name: dbSystem.name },
+        },
+        transaction
+      );
 
       await transaction.commit();
       this.rankingSystemService.invalidate();

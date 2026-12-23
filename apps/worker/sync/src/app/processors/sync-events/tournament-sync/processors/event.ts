@@ -1,4 +1,9 @@
-import { EventTournament } from "@badman/backend-database";
+import {
+  EventTournament,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
 import { addDays, differenceInDays } from "date-fns";
 import { StepProcessor, StepOptions } from "../../../../processing";
 import { VisualService, XmlTournament } from "@badman/backend-visual";
@@ -27,15 +32,25 @@ export class TournamentSyncEventProcessor extends StepProcessor {
 
   public async process(): Promise<EventStepData> {
     this.logger.debug(`Searching for ${this.visualTournament.Name}`);
-    let event = await EventTournament.findOne({
-      where: {
-        [Op.or]: [
-          { name: `${this.visualTournament.Name}` },
-          { visualCode: `${this.visualTournament.Code}` },
-        ],
-      },
-      transaction: this.transaction,
-    });
+    // Deleted events too: an event the federation still has is restored, not created again
+    // (BAD-475). An active event comes first.
+    let [event] = activeFirst(
+      await EventTournament.findAll({
+        where: {
+          [Op.or]: [
+            { name: `${this.visualTournament.Name}` },
+            { visualCode: `${this.visualTournament.Code}` },
+          ],
+        },
+        paranoid: false,
+        transaction: this.transaction,
+      })
+    );
+    logStillDeleted(
+      this.logger,
+      "EventTournament",
+      await restoreForSync("EventTournament", [event], this.transaction)
+    );
     let existed = true;
 
     if (!event) {

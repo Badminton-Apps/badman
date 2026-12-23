@@ -1,10 +1,8 @@
 import { SubEventTypeEnum } from "@badman/utils";
 import { Field, ID, InputType, Int } from "@nestjs/graphql";
-import { IsInt, IsOptional, IsUUID, Min } from "class-validator";
 @InputType()
 export class CalculateIndexPlayerInput {
   @Field(() => ID)
-  @IsUUID()
   id!: string;
 }
 
@@ -19,19 +17,15 @@ export class CalculateIndexInput {
   type!: SubEventTypeEnum;
 
   @Field(() => Int)
-  @IsInt()
-  @Min(1990)
   season!: number;
 
   /**
    * Optional sub-event competition UUID.
    * Used only as a fallback to derive `type` and/or `season` when the caller
-   * omits them. Does NOT influence the ranking-date cutoff — that is always
-   * `<= June 10 of season` (validator's rule).
+   * omits them. Does NOT influence the ranking date — that is always the
+   * enrollment ranking of the season, up to and including 7 May (BAD-401).
    */
   @Field(() => ID, { nullable: true })
-  @IsOptional()
-  @IsUUID()
   subEventCompetitionId?: string;
 
   @Field(() => [CalculateIndexPlayerInput])

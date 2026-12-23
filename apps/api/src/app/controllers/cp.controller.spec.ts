@@ -1,10 +1,10 @@
+import { authorizationOutcome, testPlayer } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -92,24 +92,6 @@ describe("CpController", () => {
   });
 
   describe("POST /cp/generate", () => {
-    it("should reject unauthenticated requests", async () => {
-      const noUser = { id: undefined } as unknown as Player;
-
-      await expect(
-        controller.generate(noUser, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it("should reject users without export-cp:competition permission", async () => {
-      const user = mockUser({
-        hasAnyPermission: jest.fn().mockResolvedValue(false),
-      });
-
-      await expect(
-        controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(ForbiddenException);
-    });
-
     it("should call CpDataCollector and trigger workflow_dispatch", async () => {
       const user = mockUser();
       mockFetch
@@ -193,14 +175,20 @@ describe("CpController", () => {
       ).rejects.toThrow(BadGatewayException);
     });
 
-    it("should return 503 if GH_TOKEN_CP is not configured", async () => {
-      mockConfigService.GH_TOKEN_CP = undefined;
-      const user = mockUser();
+    it.each([["GH_TOKEN_CP"], ["CP_CALLBACK_URL"]])(
+      "should return 503 without naming the setting if %s is not configured (BAD-477)",
+      async (setting) => {
+        mockConfigService[setting] = undefined;
+        const user = mockUser();
 
-      await expect(
-        controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" })
-      ).rejects.toThrow(ServiceUnavailableException);
-    });
+        const result = controller.generate(user, {
+          eventId: "a0000000-0000-4000-8000-000000000001",
+        });
+
+        await expect(result).rejects.toThrow(ServiceUnavailableException);
+        await expect(result).rejects.toThrow(/^CP export is not configured$/);
+      }
+    );
 
     it("should return 409 if generation is already in progress for same event", async () => {
       const user = mockUser();
@@ -355,6 +343,36 @@ describe("CpController", () => {
       });
 
       expect(result).toEqual({ ok: true });
+    });
+
+    it("links the email to the frontend download page", async () => {
+      const user = mockUser();
+      mockFetch
+        .mockResolvedValueOnce({
+          status: 201,
+          json: jest.fn().mockResolvedValue({ id: "gist-abc" }),
+        })
+        .mockResolvedValueOnce({ status: 204 }) // dispatch
+        .mockResolvedValueOnce({ status: 204 }); // _deleteGist on webhook
+      await controller.generate(user, { eventId: "a0000000-0000-4000-8000-000000000001" });
+
+      jest.spyOn(Player, "findByPk").mockResolvedValue({
+        email: "user@test.be",
+        fullName: "Test User",
+      } as any);
+      const mailingService = (controller as any).mailingService;
+      const send = jest.spyOn(mailingService, "sendCpExportReadyMail");
+
+      await controller.webhook("test-secret", {
+        run_id: "gh-run-link",
+        user_id: "user-1",
+        status: "completed",
+      });
+
+      expect(send).toHaveBeenCalledWith(
+        expect.anything(),
+        "https://badman.app/cp/download/gh-run-link"
+      );
     });
 
     // T017
@@ -513,5 +531,28 @@ describe("CpController", () => {
       expect(mockRes.type).toHaveBeenCalledWith("application/zip");
       expect(mockRes.send).toHaveBeenCalled();
     });
+  });
+});
+
+describe("CpController — declared authorization (BAD-468)", () => {
+  it.each(["generate", "download"] as const)("%s needs edit:competition", async (method) => {
+    await expect(authorizationOutcome(CpController, method, { http: true })).resolves.toBe(
+      "UNAUTHENTICATED"
+    );
+    await expect(
+      authorizationOutcome(CpController, method, { http: true, user: testPlayer([]) })
+    ).resolves.toBe("PERMISSION_DENIED");
+    await expect(
+      authorizationOutcome(CpController, method, {
+        http: true,
+        user: testPlayer(["edit:competition"]),
+      })
+    ).resolves.toBe("allowed");
+  });
+
+  it("the webhook is public; its shared secret is checked inside", async () => {
+    await expect(authorizationOutcome(CpController, "webhook", { http: true })).resolves.toBe(
+      "allowed"
+    );
   });
 });

@@ -1,14 +1,20 @@
-import { Player, RankingPlace, RankingSystem, SubEventCompetition } from "@badman/backend-database";
 import {
-  getBestPlayersFromTeam,
-  getIndexFromPlayers,
+  findEnrollmentRankingPlaces,
+  Player,
+  RankingPlace,
+  RankingSystem,
+  SubEventCompetition,
+} from "@badman/backend-database";
+import {
+  baseTeamIndex,
+  enrollmentLevels,
+  getBestPlayers,
   IndexPlayer,
   SubEventTypeEnum,
 } from "@badman/utils";
 import { Injectable, Logger } from "@nestjs/common";
 import * as Sentry from "@sentry/nestjs";
-import moment from "moment";
-import { QueryTypes, Transaction } from "sequelize";
+import { Transaction } from "sequelize";
 import {
   IndexCalculationContributingPlayer,
   IndexCalculationFailure,
@@ -18,18 +24,15 @@ import {
 } from "./index-calculation.types";
 
 /**
- * Resolves a team's strength index using the EnrollmentValidationService's
- * canonical rule:
+ * Resolves the team index of the base players (C320 art. 51, BAD-401):
  *
- *   • RankingPlace.rankingDate <= moment([season, 5, 10]).toDate()
- *     (June 10 of season; moment month is 0-indexed)
- *   • ORDER BY rankingDate DESC, keep the first row per player
- *   • No `updatePossible` filter — both confirmed and in-progress rows count,
- *     same as the validator.
- *   • Missing per-discipline values fall back to
- *     `min(single, double, mix) + 2` (validator's "min+2" penalty).
- *     A player with no RankingPlace at all therefore gets
- *     `amountOfLevels + 2` per discipline.
+ *   • The enrollment ranking: the newest update publication per player up to
+ *     and including 7 May of the season (`findEnrollmentRankingPlaces`).
+ *   • A missing discipline gets the player's best level + 2, never weaker
+ *     than the lowest level; a player without a ranking has the lowest level
+ *     (`enrollmentLevels`, C700 art. 707.3 and 712).
+ *   • The index needs four base players, two men and two women for a mixed
+ *     team; until then it is `null` (`baseTeamIndex`).
  *
  * `subEventCompetitionId` does NOT influence the cutoff — it is consulted only
  * to derive `type` (M / F / MX / NATIONAL) and/or `season` when the caller
@@ -321,10 +324,7 @@ export class IndexCalculationService {
   // Private helpers
   // ---------------------------------------------------------------------------
 
-  /**
-   * Validator's exact rule: most-recent RankingPlace per player whose
-   * `rankingDate` is <= June 10 of `season`.
-   */
+  /** The enrollment ranking place per player for `season`. */
   private async fetchPlaceMap(
     playerIds: string[],
     systemId: string,
@@ -333,8 +333,7 @@ export class IndexCalculationService {
   ): Promise<Map<string, RankingPlace>> {
     if (playerIds.length === 0) return new Map();
 
-    const cutoff = moment([season, 5, 10]).toDate();
-    const rows = await this._fetchLatestPlacesPerPlayer(playerIds, systemId, cutoff, transaction);
+    const rows = await this._fetchLatestPlacesPerPlayer(playerIds, systemId, season, transaction);
 
     const map = new Map<string, RankingPlace>();
     for (const row of rows) {
@@ -346,45 +345,27 @@ export class IndexCalculationService {
   }
 
   /**
-   * Returns one row per player — the most-recent RankingPlace at or before
-   * `cutoff` for the given `systemId`. Uses Postgres `DISTINCT ON` and selects
-   * only the columns needed for index calculation, avoiding full-history
-   * fetches and Sequelize model hydration.
+   * Returns one row per player — the enrollment ranking place of `season` for
+   * the given `systemId` — from the shared lookup (`findEnrollmentRankingPlaces`,
+   * one query for all players). Players without one are absent.
    *
-   * Extracted so unit tests can mock the DB boundary without standing up the
-   * Sequelize raw-query plumbing.
+   * Kept as a seam so unit tests can mock the DB boundary.
    */
   protected async _fetchLatestPlacesPerPlayer(
     playerIds: string[],
     systemId: string,
-    cutoff: Date,
+    season: number,
     transaction?: Transaction
   ): Promise<
     Array<{ playerId: string; single: number | null; double: number | null; mix: number | null }>
   > {
-    const sequelize = RankingPlace.sequelize;
-    if (!sequelize) {
-      throw new Error("RankingPlace.sequelize is not initialized");
-    }
-
-    return sequelize.query<{
-      playerId: string;
-      single: number | null;
-      double: number | null;
-      mix: number | null;
-    }>(
-      `SELECT DISTINCT ON ("playerId") "playerId", "single", "double", "mix"
-       FROM ranking."RankingPlaces"
-       WHERE "systemId" = :systemId
-         AND "rankingDate" <= :cutoff
-         AND "playerId" IN (:playerIds)
-       ORDER BY "playerId", "rankingDate" DESC`,
-      {
-        type: QueryTypes.SELECT,
-        replacements: { systemId, cutoff, playerIds },
-        transaction,
-      }
-    );
+    const places = await findEnrollmentRankingPlaces({ playerIds, systemId, season, transaction });
+    return [...places.values()].map(({ playerId, single, double, mix }) => ({
+      playerId,
+      single,
+      double,
+      mix,
+    }));
   }
 
   /** Batch-resolve player gender from the Player table. */
@@ -424,12 +405,7 @@ export class IndexCalculationService {
     return { genderMap, notFoundIds };
   }
 
-  /**
-   * Compute a single IndexCalculationResult given pre-fetched data.
-   * Mirrors `EnrollmentValidationService.getPlayers` per-discipline fallback:
-   *   bestRankingMin2 = min(s, d, m) + 2  (each component defaults to amountOfLevels first)
-   *   missing components default to bestRankingMin2.
-   */
+  /** Compute a single IndexCalculationResult given pre-fetched data. */
   private computeResult(
     input: IndexCalculationInput,
     type: SubEventTypeEnum,
@@ -450,24 +426,8 @@ export class IndexCalculationService {
     }
 
     const resolvedPlayers: IndexCalculationContributingPlayer[] = input.players.map((p) => {
-      const place = placeMap.get(p.id);
       const gender = genderMap.get(p.id) as "M" | "F";
-      const rawSingle = place?.single;
-      const rawDouble = place?.double;
-      const rawMix = place?.mix;
-      const bestRankingMin2 =
-        Math.min(
-          rawSingle ?? amountOfLevels,
-          rawDouble ?? amountOfLevels,
-          rawMix ?? amountOfLevels
-        ) + 2;
-      return {
-        id: p.id,
-        gender,
-        single: rawSingle ?? bestRankingMin2,
-        double: rawDouble ?? bestRankingMin2,
-        mix: rawMix ?? bestRankingMin2,
-      };
+      return { id: p.id, gender, ...enrollmentLevels(placeMap.get(p.id), amountOfLevels) };
     });
 
     const indexPlayers: Partial<IndexPlayer>[] = resolvedPlayers.map((p) => ({
@@ -480,9 +440,9 @@ export class IndexCalculationService {
       mix: p.mix,
     }));
 
-    const index = getIndexFromPlayers(type, indexPlayers, amountOfLevels);
-    const bestResult = getBestPlayersFromTeam(type, indexPlayers, amountOfLevels);
-    const contributingIds = new Set(bestResult.players.map((p) => p.id));
+    const index = baseTeamIndex(type, resolvedPlayers);
+    // The strongest players so far, also while the team is incomplete.
+    const contributingIds = new Set(getBestPlayers(type, indexPlayers).map((p) => p.id));
 
     const contributingPlayers = resolvedPlayers.filter((p) => contributingIds.has(p.id));
     const missingPlayerCount = Math.max(0, 4 - contributingPlayers.length);

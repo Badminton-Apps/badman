@@ -7,22 +7,24 @@
  * most-recent weekly row — and used its values to overwrite entry.meta.  For
  * players who became inactive in single/mix after May, those rows have
  * `single=null` and `mix=null`, causing the frontend to display 12-12-12 and
- * producing wrong team indexes (the Shauni Goethals / Smash For Fun 1G bug).
+ * producing wrong team indexes (a bug seen in production).
  *
  * The fix:
- *  A. Player.findAll include uses `rankingDate <= June 10 of season` (same
- *     cutoff as IndexCalculationService) so the May snapshot row is targeted.
- *  B. Level assignment uses `existingPlayerMeta?.single ?? ranking?.single ?? 12`
- *     so that any value already in entry.meta (e.g. Jeroen's manual correction)
+ *  A. The ranking lookup takes the enrollment ranking of the season (the
+ *     update publication on or before 7 May, same lookup as
+ *     IndexCalculationService) of the primary ranking system. Since BAD-401 it
+ *     goes through findEnrollmentLevels, which adds the C700 fallback.
+ *  B. Level assignment uses `keepStoredLevels(existingPlayerMeta, enrollment)`
+ *     so that any value already in entry.meta (e.g. a manual correction by the competition management)
  *     is preserved — the sync can never overwrite a deliberate admin edit.
  *
  * Scenarios covered
  * ─────────────────
  *  1. Season guard: _updateTeamDataFromVisual is called only before Sep 1.
- *  2. June 10 cutoff is passed to Player.findAll's rankingPlaces include.
+ *  2. The team season and the primary ranking system are passed to the lookup.
  *  3. Player with full May snapshot → correct levels stored.
- *  4. Player with null single/mix after May + no existing meta → fallback 12.
- *  5. Player with null single/mix + existing meta (Jeroen's correction) → meta preserved.
+ *  4. Player with null single/mix + no existing meta → best level + 2 (C700 art. 712).
+ *  5. Player with null single/mix + existing meta (a manual correction) → meta preserved.
  *  6. Multiple players, mixed situations → each player handled independently.
  *  7. Player not found in DB → id undefined, all levels default to 12.
  *  8. Visual API getDraw returns null/no structure → entry.save not called.
@@ -42,6 +44,11 @@ jest.mock("@badman/backend-database", () => ({
   })),
   Team: { findAll: jest.fn() },
   Player: { findAll: jest.fn() },
+  RankingSystem: { findOne: jest.fn() },
+  findEnrollmentLevels: jest.fn(),
+  activeFirst: <T>(rows: T[]) => rows,
+  restoreForSync: jest.fn().mockResolvedValue([]),
+  logStillDeleted: jest.fn(),
 }));
 
 jest.mock("sequelize", () => {
@@ -75,10 +82,14 @@ jest.mock("@badman/backend-visual", () => ({
 }));
 
 jest.mock("@badman/utils", () => ({
-  runParallel: (tasks: Array<Promise<unknown>>, _n: number) => Promise.all(tasks),
+  runParallel: (tasks: Array<() => Promise<unknown>>, _n: number) =>
+    Promise.all(tasks.map((task) => task())),
   LevelType: {},
-  SubEventTypeEnum: {},
+  SubEventTypeEnum: jest.requireActual("@badman/utils").SubEventTypeEnum,
   teamValues: jest.fn().mockReturnValue({}),
+  baseTeamIndex: jest.requireActual("@badman/utils").baseTeamIndex,
+  enrollmentLevels: jest.requireActual("@badman/utils").enrollmentLevels,
+  keepStoredLevels: jest.requireActual("@badman/utils").keepStoredLevels,
 }));
 
 jest.mock("../../../../../utils", () => ({
@@ -88,19 +99,19 @@ jest.mock("../../../../../utils", () => ({
 // ─── Imports (after mocks) ──────────────────────────────────────────────────
 
 import { isBefore } from "date-fns";
-import { Op } from "sequelize";
-import { Player } from "@badman/backend-database";
+import { enrollmentLevels } from "@badman/utils";
+import { Player, RankingSystem, findEnrollmentLevels } from "@badman/backend-database";
 import { CompetitionSyncEntryProcessor } from "../entry";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
 const SEASON = 2026;
-const JUNE_10_CUTOFF = new Date(SEASON, 5, 10); // month 5 = June (0-indexed)
+const PRIMARY_SYSTEM_ID = "primary-system";
 
 function makeTeam(overrides: Record<string, unknown> = {}) {
   return {
     id: "team-uuid-1",
-    name: "Smash For Fun 1G",
+    name: "Test Club 1G",
     season: SEASON,
     phone: null,
     email: null,
@@ -179,6 +190,27 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     ({ processor, visualService } = makeProcessor());
+
+    (RankingSystem.findOne as jest.Mock).mockResolvedValue({
+      id: PRIMARY_SYSTEM_ID,
+      amountOfLevels: 12,
+    });
+    // The lookup answers with the levels of the first ranking place of the
+    // players that the test gave to Player.findAll, with the C700 fallback, so
+    // the level tests below only set up players.
+    (findEnrollmentLevels as jest.Mock).mockImplementation(
+      async ({ playerIds }: { playerIds: string[] }) => {
+        const results = (Player.findAll as jest.Mock).mock.results;
+        const players: ReturnType<typeof makeDbPlayer>[] = results.length
+          ? await results[results.length - 1].value
+          : [];
+        return new Map(
+          players
+            .filter((p) => playerIds.includes(p.id))
+            .map((p) => [p.id, enrollmentLevels(p.rankingPlaces[0])])
+        );
+      }
+    );
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -294,56 +326,133 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
     });
   });
 
-  // ── June 10 cutoff query ─────────────────────────────────────────────────
+  // ── Entry clean-up keeps entries of a team that stays deleted ───────────
 
-  describe("ranking cutoff — rankingDate <= June 10 of season", () => {
-    it("queries Player.findAll with rankingDate [Op.lte] June 10 of the team's season", async () => {
-      const team = makeTeam({ season: SEASON });
-      const entry = makeEntry();
+  describe("entry clean-up", () => {
+    it("keeps the entry of a team that stays deleted: the clean-up reads deleted teams too", async () => {
+      jest
+        .spyOn(processor as never, "_updateTeamDataFromVisual")
+        .mockResolvedValue(undefined as never);
 
+      // The team could not be restored, so it is still deleted.
+      const deletedTeam = makeTeam({ deletedAt: new Date("2026-08-01") });
+      const syncedEntry = {
+        ...makeEntry(),
+        setDrawCompetition: jest.fn().mockResolvedValue(undefined),
+        setTeam: jest.fn().mockResolvedValue(undefined),
+        teamId: deletedTeam.id,
+        team: deletedTeam,
+      };
+      const destroy = jest.fn().mockResolvedValue(undefined);
+      const mockSubEvent = {
+        eventType: "MX",
+        getEventCompetition: jest
+          .fn()
+          .mockResolvedValue({ season: SEASON, state: "active", teamMatcher: "name", type: "G" }),
+        getEventEntries: jest.fn().mockResolvedValue([syncedEntry]),
+      };
+      // Like Sequelize: a paranoid include leaves a deleted team out (team null).
+      const mockDraw = {
+        id: "draw-1",
+        name: "Draw 1",
+        getSubEventCompetition: jest.fn().mockResolvedValue(mockSubEvent),
+        getEventEntries: jest.fn(async (options: { include?: { paranoid?: boolean }[] }) => [
+          {
+            id: syncedEntry.id,
+            destroy,
+            team: options?.include?.[0]?.paranoid === false ? deletedTeam : null,
+          },
+        ]),
+        setEventEntries: jest.fn(),
+      };
+
+      visualService.getDraw.mockResolvedValue({ Structure: { Item: [{ Team: { Name: "T1" } }] } });
+      visualService.getClubs.mockResolvedValue([]);
+      jest.spyOn(processor as never, "_getTeam").mockResolvedValue(deletedTeam as never);
+      (isBefore as jest.Mock).mockReturnValue(false);
+
+      processor.draws = [{ draw: mockDraw as never, internalId: 42 }];
+      await processor.process();
+
+      expect(destroy).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Enrollment ranking query ─────────────────────────────────────────────
+
+  describe("ranking lookup — enrollment ranking of the team season", () => {
+    const callFor = async (season: number) => {
+      const team = makeTeam({ season });
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "50098807", GenderID: 2 }]));
-      (Player.findAll as jest.Mock).mockResolvedValue([]);
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
+      (Player.findAll as jest.Mock).mockResolvedValue([
+        makeDbPlayer({ id: "player-uuid-1", memberId: "MEM-1" }),
+      ]);
+      await callMethod(team, makeEntry());
+    };
 
-      await callMethod(team, entry);
+    it("looks up the enrollment levels of the team's season", async () => {
+      await callFor(SEASON);
 
-      expect(Player.findAll).toHaveBeenCalledWith(
-        expect.objectContaining({
-          include: expect.arrayContaining([
-            expect.objectContaining({
-              where: expect.objectContaining({
-                rankingDate: expect.objectContaining({
-                  [Op.lte]: JUNE_10_CUTOFF,
-                }),
-              }),
-            }),
-          ]),
-        })
+      expect(findEnrollmentLevels).toHaveBeenCalledWith(
+        expect.objectContaining({ season: 2026, playerIds: ["player-uuid-1"] })
       );
     });
 
-    it("uses June 10 of the TEAM season, not the current year", async () => {
-      const team = makeTeam({ season: 2025 });
-      const entry = makeEntry();
-      const expectedCutoff = new Date(2025, 5, 10);
+    it("uses the TEAM season, not the current year", async () => {
+      await callFor(2025);
+
+      expect(findEnrollmentLevels).toHaveBeenCalledWith(expect.objectContaining({ season: 2025 }));
+    });
+
+    it("filters ranking places on the primary ranking system (BAD-392)", async () => {
+      await callFor(2025);
+
+      expect(RankingSystem.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { primary: true } })
+      );
+      expect(findEnrollmentLevels).toHaveBeenCalledWith({
+        playerIds: ["player-uuid-1"],
+        systemId: PRIMARY_SYSTEM_ID,
+        season: 2025,
+        amountOfLevels: 12,
+        transaction: undefined,
+      });
+      const [{ include }] = (Player.findAll as jest.Mock).mock.calls[0];
+      expect(include).toBeUndefined();
+    });
+
+    it("looks up the primary ranking system once per processor", async () => {
+      await callFor(SEASON);
+      await callFor(SEASON);
+
+      expect(RankingSystem.findOne).toHaveBeenCalledTimes(1);
+      expect(findEnrollmentLevels).toHaveBeenCalledTimes(2);
+    });
+
+    it("falls back to existing meta and 12 when there is no primary ranking system", async () => {
+      (RankingSystem.findOne as jest.Mock).mockResolvedValue(null);
+      const team = makeTeam();
+      const entry = makeEntry([{ id: "player-uuid-1", single: 6 }]);
 
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "AAA", GenderID: 1 }]));
-      (Player.findAll as jest.Mock).mockResolvedValue([]);
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
+      (Player.findAll as jest.Mock).mockResolvedValue([
+        makeDbPlayer({
+          id: "player-uuid-1",
+          memberId: "MEM-1",
+          rankingPlaces: [{ single: 7, double: 5, mix: 7 }],
+        }),
+      ]);
 
       await callMethod(team, entry);
 
-      expect(Player.findAll).toHaveBeenCalledWith(
-        expect.objectContaining({
-          include: expect.arrayContaining([
-            expect.objectContaining({
-              where: expect.objectContaining({
-                rankingDate: { [Op.lte]: expectedCutoff },
-              }),
-            }),
-          ]),
-        })
-      );
+      expect(findEnrollmentLevels).not.toHaveBeenCalled();
+      expect(entry.meta?.competition?.players?.[0]).toMatchObject({
+        single: 6,
+        double: 12,
+        mix: 12,
+      });
     });
   });
 
@@ -355,11 +464,11 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
       const entry = makeEntry(); // no existing meta
 
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "50098807", GenderID: 2 }]));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
       (Player.findAll as jest.Mock).mockResolvedValue([
         makeDbPlayer({
           id: "player-uuid-1",
-          memberId: "50098807",
+          memberId: "MEM-1",
           rankingPlaces: [{ single: 7, double: 5, mix: 7 }], // May 3 row
         }),
       ]);
@@ -373,21 +482,21 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
     });
   });
 
-  // ── Shauni Goethals scenario: null single/mix after May ──────────────────
+  // ── Player inactive in single/mix after May ───────────────────────────────
 
   describe("player inactive after May (null single/mix in June row)", () => {
-    it("falls back to 12 when no existing meta and June row has null single/mix", async () => {
-      // This matches the real Shauni Goethals data: May=7,5,7 but June 7 row=null,5,null.
-      // Without existing meta the fallback is 12 (same as inactive default).
+    it("fills missing disciplines with the best level + 2 when there is no existing meta", async () => {
+      // A place with null single/mix (inactive in those disciplines). Without
+      // existing meta the missing ones get the best level + 2 (C700 art. 712).
       const team = makeTeam();
       const entry = makeEntry(null); // no existing meta at all
 
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "50098807", GenderID: 2 }]));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
       (Player.findAll as jest.Mock).mockResolvedValue([
         makeDbPlayer({
           id: "player-uuid-1",
-          memberId: "50098807",
+          memberId: "MEM-1",
           // June 7 row: inactive in single/mix
           rankingPlaces: [{ single: null, double: 5, mix: null }],
         }),
@@ -396,18 +505,18 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
       await callMethod(team, entry);
 
       const players = entry.meta?.competition?.players;
-      expect(players![0]).toMatchObject({ single: 12, double: 5, mix: 12 });
+      expect(players![0]).toMatchObject({ single: 7, double: 5, mix: 7 });
     });
 
-    it("preserves existing meta values (Jeroen's correction) when June row has nulls — bug regression", async () => {
+    it("preserves existing meta values (a manual correction) when June row has nulls — bug regression", async () => {
       // The core bug: before the fix, _updateTeamDataFromVisual fetched rankingPlaces[0]
-      // (most recent = July/August, null single/mix) and overwrote Jeroen's correction.
+      // (most recent = July/August, null single/mix) and overwrote the manual correction.
       // After the fix, existingPlayerMeta?.single takes precedence via ??.
       const team = makeTeam();
       const entry = makeEntry([
         {
           id: "player-uuid-1",
-          single: 6, // Jeroen's corrected value (May was 7, Jeroen set 6)
+          single: 6, // corrected value (May was 7, corrected to 6)
           double: 5,
           mix: 5,
           gender: "F",
@@ -417,19 +526,19 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
       ]);
 
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "50098807", GenderID: 2 }]));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
       (Player.findAll as jest.Mock).mockResolvedValue([
         makeDbPlayer({
           id: "player-uuid-1",
-          memberId: "50098807",
-          rankingPlaces: [{ single: null, double: 5, mix: null }], // June 7 row — would give 12,5,12
+          memberId: "MEM-1",
+          rankingPlaces: [{ single: null, double: 5, mix: null }], // would give 7,5,7
         }),
       ]);
 
       await callMethod(team, entry);
 
       const players = entry.meta?.competition?.players;
-      // Jeroen's correction: single=6, mix=5 must survive the sync
+      // The correction: single=6, mix=5 must survive the sync
       expect(players![0].single).toBe(6);
       expect(players![0].double).toBe(5);
       expect(players![0].mix).toBe(5);
@@ -444,11 +553,11 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
       ]);
 
       visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
-      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "50098807", GenderID: 2 }]));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
       (Player.findAll as jest.Mock).mockResolvedValue([
         makeDbPlayer({
           id: "player-uuid-1",
-          memberId: "50098807",
+          memberId: "MEM-1",
           rankingPlaces: [{ single: 7, double: 5, mix: 7 }], // May snapshot has all values
         }),
       ]);
@@ -462,13 +571,120 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
     });
   });
 
+  // ── Team index (BAD-401) ──────────────────────────────────────────────────
+
+  describe("team index of the synced base players (BAD-401)", () => {
+    const syncFour = async (entry: ReturnType<typeof makeEntry>) => {
+      const team = makeTeam(); // MX
+      visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
+      visualService.getTeam.mockResolvedValue(
+        makeXmlTeam([
+          { MemberID: "M-1", GenderID: 1 },
+          { MemberID: "M-2", GenderID: 1 },
+          { MemberID: "F-1", GenderID: 2 },
+          { MemberID: "F-2", GenderID: 2 },
+        ])
+      );
+      (Player.findAll as jest.Mock).mockResolvedValue(
+        ["M-1", "M-2", "F-1", "F-2"].map((memberId, i) =>
+          makeDbPlayer({
+            id: `p${i}`,
+            memberId,
+            rankingPlaces: [{ single: 6, double: 6, mix: 6 }],
+          })
+        )
+      );
+      await callMethod(team, entry);
+    };
+
+    it("recalculates the team index from the stored levels", async () => {
+      const entry = makeEntry([{ id: "p0", single: 3, double: 3, mix: 3, gender: "M" }]);
+      (entry.meta as { competition: { teamIndex?: number } }).competition.teamIndex = 99;
+
+      await syncFour(entry);
+
+      // (3+3+3) kept + 3 × (6+6+6)
+      expect(entry.meta?.competition?.teamIndex).toBe(63);
+    });
+
+    it("counts the strongest four when Visual lists five players", async () => {
+      const team = makeTeam({ type: "M" });
+      const entry = makeEntry();
+      const memberIds = ["A", "B", "C", "D", "E"];
+      visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
+      visualService.getTeam.mockResolvedValue(
+        makeXmlTeam(memberIds.map((MemberID) => ({ MemberID, GenderID: 1 })))
+      );
+      (Player.findAll as jest.Mock).mockResolvedValue(
+        memberIds.map((memberId, i) =>
+          makeDbPlayer({
+            id: `p${i}`,
+            memberId,
+            rankingPlaces: [{ single: i + 4, double: i + 4, mix: i + 4 }],
+          })
+        )
+      );
+
+      await callMethod(team, entry);
+
+      // 4..7 count, 8 does not: (4+4)+(5+5)+(6+6)+(7+7)
+      expect(entry.meta?.competition?.teamIndex).toBe(44);
+    });
+
+    it("keeps the stored team index when the team has no type", async () => {
+      const team = makeTeam({ type: undefined });
+      const entry = makeEntry([{ id: "player-uuid-1", single: 6, double: 6, mix: 6 }]);
+      (entry.meta as { competition: { teamIndex?: number } }).competition.teamIndex = 55;
+      visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
+      (Player.findAll as jest.Mock).mockResolvedValue([
+        makeDbPlayer({ id: "player-uuid-1", memberId: "MEM-1" }),
+      ]);
+
+      await callMethod(team, entry);
+
+      expect(entry.meta?.competition?.teamIndex).toBe(55);
+    });
+
+    it("has no team index with fewer than four base players", async () => {
+      const team = makeTeam();
+      const entry = makeEntry();
+      visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
+      visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "MEM-1", GenderID: 2 }]));
+      (Player.findAll as jest.Mock).mockResolvedValue([
+        makeDbPlayer({ id: "player-uuid-1", memberId: "MEM-1" }),
+      ]);
+
+      await callMethod(team, entry);
+
+      expect(entry.meta?.competition?.teamIndex).toBeUndefined();
+    });
+  });
+
+  it("does not give a player who is not in Badman the levels of a stored player without an id", async () => {
+    const team = makeTeam();
+    const entry = makeEntry([{ single: 3, double: 3, mix: 3 }]);
+    visualService.getDraw.mockResolvedValue(makeXmlDraw(team.name as string));
+    visualService.getTeam.mockResolvedValue(makeXmlTeam([{ MemberID: "UNKNOWN", GenderID: 1 }]));
+    (Player.findAll as jest.Mock).mockResolvedValue([]);
+
+    await callMethod(team, entry);
+
+    expect(entry.meta?.competition?.players?.[0]).toMatchObject({
+      id: undefined,
+      single: 12,
+      double: 12,
+      mix: 12,
+    });
+  });
+
   // ── Multiple players ──────────────────────────────────────────────────────
 
   describe("multiple players with mixed situations", () => {
     it("handles each player independently — corrected + active + missing in same team", async () => {
       const team = makeTeam();
       const entry = makeEntry([
-        // Player A: Jeroen's correction (single=6, mix=5)
+        // Player A: manual correction (single=6, mix=5)
         { id: "player-a", single: 6, double: 5, mix: 5, gender: "F" },
         // Player B: no existing meta
       ]);

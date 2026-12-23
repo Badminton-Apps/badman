@@ -1,4 +1,5 @@
 import {
+  basePlayerIds,
   Club,
   EventCompetition,
   EventEntry,
@@ -7,7 +8,7 @@ import {
   Team,
 } from "@badman/backend-database";
 import { EnrollmentValidationService } from "@badman/backend-enrollment";
-import { I18nTranslations, SubEventTypeEnum, TeamMembershipType } from "@badman/utils";
+import { I18nTranslations, SubEventTypeEnum } from "@badman/utils";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { format } from "date-fns";
 import { I18nService } from "nestjs-i18n";
@@ -56,11 +57,13 @@ export class CpDataCollector {
     for (const dbSubEvent of dbSubEvents) {
       const dbEntries = await dbSubEvent.getEventEntries();
       for (const dbEntry of dbEntries) {
-        const [dbTeam] = await Promise.all([
-          dbEntry.getTeam({
-            include: [{ model: Player, as: "players" }],
-          }),
-        ]);
+        const dbTeam = await dbEntry.getTeam();
+        // A deleted team is no longer enrolled; the default (paranoid) lookup returns null for
+        // it (BAD-475).
+        if (!dbTeam) {
+          this.logger.warn(`Entry ${dbEntry.id} has no active team, skipping`);
+          continue;
+        }
         const dbClub = await dbTeam.getClub();
 
         if (!dbClub) {
@@ -176,7 +179,8 @@ export class CpDataCollector {
         refId: dbTeam.id,
         clubRefId: club.dbClub.id,
         subEventRefId: dbSubEvent.id,
-        name: `${dbTeam.name} (${index})`,
+        // No index until the team has four base players (BAD-401).
+        name: index != null ? `${dbTeam.name} (${index})` : `${dbTeam.name}`,
         // 19 = Belgium (Competition Planner country code)
         country: 19,
         entryDate: this._formatEntryDate(dbEntry.createdAt ?? new Date()),
@@ -298,12 +302,9 @@ export class CpDataCollector {
             link: t.dbTeam.link,
             teamNumber: t.dbTeam.teamNumber,
             basePlayers: [...(t.dbEntry?.meta?.competition?.players ?? [])],
-            players: (t.dbTeam.players ?? [])
-              .filter((p) => p.TeamPlayerMembership.membershipType === TeamMembershipType.REGULAR)
-              .map((p) => p.id),
-            backupPlayers: (t.dbTeam.players ?? [])
-              .filter((p) => p.TeamPlayerMembership.membershipType === TeamMembershipType.BACKUP)
-              .map((p) => p.id),
+            // Checked on the base players only, as on submit and on screen: the team's
+            // player list fills from line-ups during the season (BAD-497).
+            players: basePlayerIds(t.dbEntry),
             subEventId: t.dbEntry?.subEventId,
           })),
           season: dbEvent.season,

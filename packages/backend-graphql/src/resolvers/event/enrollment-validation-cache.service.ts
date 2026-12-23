@@ -1,6 +1,5 @@
-import { EventEntry, Player, Team } from "@badman/backend-database";
+import { basePlayerIds, EventEntry, Team } from "@badman/backend-database";
 import { EnrollmentValidationService, TeamEnrollmentOutput } from "@badman/backend-enrollment";
-import { TeamMembershipType } from "@badman/utils";
 import { Injectable, Logger, Scope } from "@nestjs/common";
 import DataLoader from "dataloader";
 
@@ -46,7 +45,7 @@ export class EnrollmentValidationCacheService {
     try {
       const teamsOfClub = await Team.findAll({
         where: { clubId, season },
-        include: [{ model: Player, as: "players" }, { model: EventEntry }],
+        include: [{ model: EventEntry }],
       });
 
       const validation = await this.enrollmentService.fetchAndValidate(
@@ -58,12 +57,9 @@ export class EnrollmentValidationCacheService {
             link: t.link,
             teamNumber: t.teamNumber,
             basePlayers: t.entry?.meta?.competition?.players,
-            players: t.players
-              ?.filter((p) => p.TeamPlayerMembership.membershipType === TeamMembershipType.REGULAR)
-              .map((p) => p.id),
-            backupPlayers: t.players
-              ?.filter((p) => p.TeamPlayerMembership.membershipType === TeamMembershipType.BACKUP)
-              .map((p) => p.id),
+            // The enrollment is checked on its base players only, as on submit: the team's
+            // player list fills from line-ups during the season (S1-V6, BAD-497).
+            players: basePlayerIds(t.entry),
             subEventId: t.entry?.subEventId,
             clubId: t.clubId,
           })),

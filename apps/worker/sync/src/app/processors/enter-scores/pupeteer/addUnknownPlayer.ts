@@ -2,6 +2,7 @@ import { ElementHandle, Page } from "puppeteer";
 import { selectOptionByValue } from "../utils/selectSelectOption";
 import { waitForSelectors } from "@badman/backend-pupeteer";
 import { Logger } from "@nestjs/common";
+import { showsMemberId } from "./memberIds";
 
 const SUGGEST_ATTEMPTS = 3;
 const SUGGEST_TIMEOUT = 10000;
@@ -16,11 +17,6 @@ async function suggestionTexts(page: Page): Promise<{ link: ElementHandle; text:
       text: (await page.evaluate((el) => el.textContent, link)) ?? "",
     }))
   );
-}
-
-/** Whole-token match, so memberId 5012 does not match a suggestion for 50123. */
-function showsMemberId(text: string, memberId: string): boolean {
-  return text.split(/[^\p{L}\p{N}]+/u).includes(memberId);
 }
 
 /**
@@ -153,12 +149,15 @@ export async function addUnknownPlayer(
     await page.waitForFunction(
       (substring) => {
         const teamSelect = document.querySelector("#teamplayers");
+        // eslint-disable-next-line no-console -- runs in the browser page
         console.log("teamSelect found:", !!teamSelect);
         if (!teamSelect) return false;
         const options = Array.from(teamSelect.querySelectorAll("option"));
+        // eslint-disable-next-line no-console -- runs in the browser page
         console.log("options count:", options.length);
         for (const option of options) {
           if (option.textContent && option.textContent.includes(substring)) {
+            // eslint-disable-next-line no-console -- runs in the browser page
             console.log("option found with text:", option.textContent);
             return true;
           }

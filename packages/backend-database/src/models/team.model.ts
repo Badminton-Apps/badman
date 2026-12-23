@@ -1,5 +1,14 @@
 import { getLetterForRegion, SubEventTypeEnum, UseForTeamName } from "@badman/utils";
-import { Field, ID, InputType, Int, ObjectType, OmitType, PartialType } from "@nestjs/graphql";
+import {
+  Field,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+  OmitType,
+  PartialType,
+  PickType,
+} from "@nestjs/graphql";
 import {
   BelongsToGetAssociationMixin,
   BelongsToManyAddAssociationMixin,
@@ -47,7 +56,6 @@ import {
   Model,
   PrimaryKey,
   Table,
-  Unique,
 } from "sequelize-typescript";
 import { PlayerWithTeamMembershipType } from "../_interception";
 import { Slugify } from "../types";
@@ -67,6 +75,8 @@ import { TeamPlayerMembership } from "./team-player-membership.model";
 
 @Table({
   timestamps: true,
+  // Soft delete (BAD-475): destroy() sets deletedAt, normal queries skip deleted teams.
+  paranoid: true,
   schema: "public",
 })
 @ObjectType({ description: "A Team" })
@@ -90,8 +100,12 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   @Field(() => Date, { nullable: true })
   override createdAt?: Date;
 
+  // Who soft deleted the record (BAD-475). No foreign key: like the actor of an audit entry,
+  // it stays when that player is removed. Not a GraphQL field, so no input type can set it.
+  @Column(DataType.UUIDV4)
+  declare deletedById?: string | null;
+
   @Field(() => String, { nullable: true })
-  @Unique("unique_constraint")
   @Column(DataType.STRING)
   name?: string;
 
@@ -99,9 +113,10 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   @Column(DataType.NUMBER)
   season?: number;
 
+  /** A TIME column: Postgres returns it as "HH:mm:ss", clients send "HH:mm". */
   @Field(() => String, { nullable: true })
   @Column(DataType.TIME)
-  preferredTime?: Date;
+  preferredTime?: string;
 
   /**
    * CONTEXT:
@@ -136,16 +151,18 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   entry?: Relation<EventEntry>;
 
   @Field(() => Club, { nullable: true })
-  @BelongsTo(() => Club, "clubId")
+  @BelongsTo(() => Club, { foreignKey: "clubId", onDelete: "RESTRICT" })
   club?: Relation<Club>;
 
   @Field(() => ID, { nullable: true })
   @ForeignKey(() => Club)
-  @Unique("unique_constraint")
   @Index("club_index")
   @Column(DataType.UUIDV4)
   clubId?: string;
 
+  // Unique among teams that are not deleted (BAD-475). Keep in sync with
+  // database/migrations/20261223100100-soft_delete_unique_indexes.js.
+  @Index({ name: "teams_slug_active_key", unique: true, where: { deletedAt: null } })
   @Field(() => String, { nullable: true })
   @Column(DataType.STRING)
   slug?: string;
@@ -161,7 +178,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   type!: SubEventTypeEnum;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "captainId")
+  @BelongsTo(() => Player, { foreignKey: "captainId", onDelete: "SET NULL" })
   captain?: Relation<Player>;
 
   @Field(() => ID, { nullable: true })
@@ -169,7 +186,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   captainId?: string;
 
   @Field(() => Location, { nullable: true })
-  @BelongsTo(() => Location, "prefferedLocationId")
+  @BelongsTo(() => Location, { foreignKey: "prefferedLocationId", onDelete: "SET NULL" })
   prefferedLocation?: Relation<Location>;
 
   @Field(() => ID, { nullable: true })
@@ -177,7 +194,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   prefferedLocationId?: string;
 
   @Field(() => Location, { nullable: true })
-  @BelongsTo(() => Location, "prefferedLocation2Id")
+  @BelongsTo(() => Location, { foreignKey: "prefferedLocation2Id", onDelete: "SET NULL" })
   prefferedLocation2?: Relation<Location>;
 
   @Field(() => ID, { nullable: true })
@@ -193,14 +210,13 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   phone?: string;
 
   @Field(() => Int)
-  @Unique("unique_constraint")
   @Column({ type: DataType.NUMBER, defaultValue: 1 })
   teamNumber!: CreationOptional<number>;
 
-  @HasMany(() => EncounterCompetition, "homeTeamId")
+  @HasMany(() => EncounterCompetition, { foreignKey: "homeTeamId", onDelete: "RESTRICT" })
   homeEncounters?: Relation<EncounterCompetition>;
 
-  @HasMany(() => EncounterCompetition, "awayTeamId")
+  @HasMany(() => EncounterCompetition, { foreignKey: "awayTeamId", onDelete: "RESTRICT" })
   awayEncounters?: Relation<EncounterCompetition>;
 
   @Field(() => [Role], { nullable: true })
@@ -245,7 +261,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   }
 
   static async generateName(instance: Team, options?: CreateOptions, club?: Club) {
-    club = club ?? (await instance.getClub({ transaction: options?.transaction }));
+    club = club ?? (await instance.getClub({ transaction: options?.transaction, paranoid: false }));
 
     switch (club?.useForTeamName ?? UseForTeamName.NAME) {
       case UseForTeamName.FULL_NAME:
@@ -266,7 +282,7 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   }
 
   static async generateAbbreviation(instance: Team, options?: CreateOptions, club?: Club) {
-    club = club ?? (await instance.getClub({ transaction: options?.transaction }));
+    club = club ?? (await instance.getClub({ transaction: options?.transaction, paranoid: false }));
 
     instance.abbreviation = `${club.abbreviation} ${instance.teamNumber}${getLetterForRegion(instance.type, "vl")}`;
   }
@@ -349,21 +365,29 @@ export class Team extends Model<InferAttributes<Team>, InferCreationAttributes<T
   countRoles!: HasManyCountAssociationsMixin;
 }
 
+/**
+ * The fields an update may send (BAD-469). `link` (the cross-season id) is
+ * fixed after creation. A changed `clubId`, `captainId` or preferred location
+ * is checked in the resolver: moving needs a global club admin, the captain
+ * must be a member of the club, and a location must belong to the club.
+ */
 @InputType()
 export class TeamUpdateInput extends PartialType(
-  OmitType(Team, [
-    "createdAt",
-    "updatedAt",
-    "club",
-    "players",
-    "captain",
-    "roles",
-    "entry",
-    "prefferedLocation",
-    "prefferedLocation2",
-    // teamNumber is intentionally excluded from updateTeam: authoritative numbering
-    // is assigned by submitEnrollment (atomic two-phase write via TeamWriteService).
-    "teamNumber",
+  PickType(Team, [
+    "id",
+    "name",
+    "season",
+    "preferredTime",
+    "preferredDay",
+    "abbreviation",
+    "clubId",
+    "slug",
+    "type",
+    "captainId",
+    "prefferedLocationId",
+    "prefferedLocation2Id",
+    "email",
+    "phone",
   ] as const),
   InputType
 ) {
@@ -378,7 +402,20 @@ export class TeamUpdateInput extends PartialType(
 
 @InputType()
 export class TeamNewInput extends PartialType(
-  OmitType(TeamUpdateInput, ["id", "entry", "players"] as const),
+  OmitType(Team, [
+    "createdAt",
+    "updatedAt",
+    "club",
+    "players",
+    "captain",
+    "roles",
+    "entry",
+    "prefferedLocation",
+    "prefferedLocation2",
+    "teamNumber",
+    "id",
+    "link",
+  ] as const),
   InputType
 ) {
   @Field(() => ID, {
@@ -386,7 +423,7 @@ export class TeamNewInput extends PartialType(
     description:
       "Cross-season continuity id. Reuse this link when registering the same team in a new season.",
   })
-  override link?: string;
+  link?: string;
 
   // teamNumber is optional on createTeam. When omitted, the server assigns
   // MAX(teamNumber)+1 for (clubId, season, type). The wizard's authoritative path

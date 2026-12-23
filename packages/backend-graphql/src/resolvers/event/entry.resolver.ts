@@ -1,4 +1,11 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  globalClaim,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
 import {
   Club,
   DrawCompetition,
@@ -15,7 +22,7 @@ import {
 import { TeamEnrollmentOutput } from "@badman/backend-enrollment";
 import { NotificationService } from "@badman/backend-notifications";
 import { ConfigType } from "@badman/utils";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Args, ID, Int, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { Sequelize } from "sequelize-typescript";
@@ -24,6 +31,7 @@ import { EnrollmentFinalizeService } from "./enrollment-finalize.service";
 import { EnrollmentValidationCacheService } from "./enrollment-validation-cache.service";
 import { FinishEventEntryResult } from "./finish-event-entry-result.object";
 import {
+  PlayerLoaderService,
   StandingLoaderService,
   SubEventCompetitionLoaderService,
   TeamLoaderService,
@@ -44,6 +52,7 @@ export class EventEntryResolver {
     private readonly configService: ConfigService<ConfigType>
   ) {}
 
+  @Public()
   @Query(() => EventEntry)
   async eventEntry(@Args("id", { type: () => ID }) id: string): Promise<EventEntry> {
     const eventEntry = await EventEntry.findByPk(id);
@@ -54,44 +63,53 @@ export class EventEntryResolver {
     return eventEntry;
   }
 
+  @Public()
   @Query(() => [EventEntry])
   async eventEntries(@Args() listArgs: ListArgs): Promise<EventEntry[]> {
     return EventEntry.findAll(ListArgs.toFindOptions(listArgs));
   }
 
+  @Public()
   @ResolveField(() => Team)
   async team(@Parent() eventEntry: EventEntry): Promise<Team> {
     return this.teamLoader.load(eventEntry.teamId) as Promise<Team>;
   }
 
+  @Public()
   @ResolveField(() => [Player])
   async players(@Parent() eventEntry: EventEntry): Promise<Player[]> {
-    return eventEntry.getPlayers();
+    return eventEntry.getPlayers({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => SubEventCompetition, { nullable: true })
   async subEventCompetition(@Parent() eventEntry: EventEntry): Promise<SubEventCompetition> {
     return this.subEventLoader.load(eventEntry.subEventId) as Promise<SubEventCompetition>;
   }
+  @Public()
   @ResolveField(() => DrawCompetition, { nullable: true })
   async drawCompetition(@Parent() eventEntry: EventEntry): Promise<DrawCompetition> {
     return eventEntry.getDrawCompetition();
   }
 
+  @Public()
   @ResolveField(() => [DrawTournament])
   async drawTournament(@Parent() eventEntry: EventEntry): Promise<DrawTournament> {
     return eventEntry.getDrawTournament();
   }
+  @Public()
   @ResolveField(() => [DrawTournament])
   async subEventTournament(@Parent() eventEntry: EventEntry): Promise<SubEventTournament> {
     return eventEntry.getSubEventTournament();
   }
 
+  @Public()
   @ResolveField(() => Standing, { nullable: true })
   async standing(@Parent() eventEntry: EventEntry): Promise<Standing | null> {
     return this.standingLoader.load(eventEntry.id);
   }
 
+  @Public()
   @ResolveField(() => TeamEnrollmentOutput, {
     nullable: true,
     description:
@@ -117,6 +135,10 @@ export class EventEntryResolver {
     return this.enrollmentValidationCache.getForTeam(team);
   }
 
+  @Authorize(
+    clubClaim(Permission.EditClub, (args: { clubId?: string }) => args.clubId),
+    globalClaim(Permission.EditAnyClub)
+  )
   @Mutation(() => FinishEventEntryResult)
   async finishEventEntry(
     @User() user: Player,
@@ -130,10 +152,6 @@ export class EventEntryResolver {
     } catch (e) {
       this.logger.warn({ code: ErrorCode.BAD_USER_INPUT, field: "clubId", value: clubId, userId });
       throw e;
-    }
-
-    if (!(await user.hasAnyPermission([clubId + "_edit:club", "edit-any:club"]))) {
-      throw new UnauthorizedException(`You do not have permission to enroll a club`);
     }
 
     const club = await Club.findByPk(clubId);
@@ -188,8 +206,12 @@ export class EventEntryResolver {
 
 @Resolver(() => EntryCompetitionPlayersType)
 export class EntryCompetitionPlayersResolver {
+  constructor(private readonly playerLoader: PlayerLoaderService) {}
+
+  // Batched per request (BAD-415): a club page asks for every line-up player.
+  @Public()
   @ResolveField(() => Player)
   async player(@Parent() eventEntryPlayer: EntryCompetitionPlayer): Promise<Player | null> {
-    return Player.findByPk(eventEntryPlayer.id);
+    return this.playerLoader.load(eventEntryPlayer.id);
   }
 }

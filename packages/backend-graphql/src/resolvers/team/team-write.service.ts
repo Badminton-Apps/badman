@@ -1,7 +1,8 @@
-import { Club, Team, TeamPlayerMembership } from "@badman/backend-database";
+import { Club, Team } from "@badman/backend-database";
 import { Injectable, Logger } from "@nestjs/common";
 import { v4 as uuid } from "uuid";
 import { Transaction } from "sequelize";
+import { assertCaptainAndLocationsOfClub, assertLinkOfClub } from "./team-club-fields";
 
 export interface UpsertTeamCoreArgs {
   link?: string | null;
@@ -14,9 +15,11 @@ export interface UpsertTeamCoreArgs {
   preferredDay?: string | null;
   preferredTime?: string | null;
   prefferedLocationId?: string | null;
-  players: string[];
   txId: string;
+  /** The team's index in the submit input; refusals carry it as `inputIndex`. */
   txIndex: number;
+  /** A global club admin may continue another club's link (BAD-482). */
+  allowOtherClubLink?: boolean;
   transaction: Transaction;
 }
 
@@ -54,11 +57,12 @@ export class TeamWriteService {
     preferredDay,
     preferredTime,
     prefferedLocationId,
-    players,
     txId,
     txIndex,
+    allowOtherClubLink = false,
     transaction,
   }: UpsertTeamCoreArgs): Promise<UpsertTeamCoreResult> {
+    const errorExtensions = { inputIndex: txIndex };
     const resolvedLink = link ?? uuid();
     const tempNumber = 1_000_000_000 + txIndex;
     const tempName = `__tmp_${txId}_${txIndex}`;
@@ -72,6 +76,41 @@ export class TeamWriteService {
         lock: transaction.LOCK.UPDATE,
       });
     }
+
+    // The club's own team for the season is matched first (a team Badminton
+    // Vlaanderen moved to the club keeps its link); a new team checks the link.
+    if (!team) {
+      await assertLinkOfClub({
+        link,
+        clubId,
+        season,
+        allowOtherClubLink,
+        errorExtensions,
+        transaction,
+      });
+    }
+
+    // Only values that change are checked: an existing team keeps the captain
+    // and location it already has, as with updateTeam (BAD-469).
+    await assertCaptainAndLocationsOfClub({
+      clubId,
+      season,
+      captain: {
+        field: "captainId",
+        id: captainId && captainId !== team?.captainId ? captainId : null,
+      },
+      locations: [
+        {
+          field: "preferredLocationId",
+          id:
+            prefferedLocationId && prefferedLocationId !== team?.prefferedLocationId
+              ? prefferedLocationId
+              : null,
+        },
+      ],
+      errorExtensions,
+      transaction,
+    });
 
     let alreadyExisted: boolean;
 
@@ -105,42 +144,14 @@ export class TeamWriteService {
         prefferedLocationId: prefferedLocationId ?? team.prefferedLocationId,
       };
       if (preferredTime !== null && preferredTime !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (updateData as any).preferredTime = preferredTime;
+        updateData.preferredTime = preferredTime;
       }
-      await team.update(updateData as Team, { transaction, hooks: false });
+      await team.update(updateData, { transaction, hooks: false });
       alreadyExisted = true;
     }
 
-    // sync TeamPlayerMembership rows
-    const currentMemberships = await TeamPlayerMembership.findAll({
-      where: { teamId: team.id, end: null as unknown as Date },
-      transaction,
-    });
-    const currentPlayerIds = currentMemberships
-      .map((m) => m.playerId)
-      .filter((p): p is string => p !== undefined);
-
-    const toAdd = players.filter((pid) => !currentPlayerIds.includes(pid));
-    const toRemove = currentPlayerIds.filter((pid) => !players.includes(pid));
-
-    if (toAdd.length > 0) {
-      await Promise.all(
-        toAdd.map((playerId) =>
-          TeamPlayerMembership.create(
-            { teamId: team.id, playerId, start: new Date() },
-            { transaction }
-          )
-        )
-      );
-    }
-
-    if (toRemove.length > 0) {
-      await TeamPlayerMembership.update(
-        { end: new Date() },
-        { where: { teamId: team.id, playerId: toRemove }, transaction }
-      );
-    }
+    // The enrollment no longer writes the team's player list: base players are not put on it,
+    // the list fills from line-ups and the club's own edits (S1-V6, BAD-497).
 
     return { teamId: team.id as string, link: resolvedLink, alreadyExisted };
   }

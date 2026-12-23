@@ -1,7 +1,13 @@
-import { EventTournament, SubEventTournament } from "@badman/backend-database";
-import { Sync, SyncQueue, TransactionManager } from "@badman/backend-queue";
+import {
+  EventTournament,
+  SubEventTournament,
+  activeFirst,
+  logStillDeleted,
+  restoreForSync,
+} from "@badman/backend-database";
+import { Sync, SyncQueue, TransactionManager, ProcessJob, jobOptions } from "@badman/backend-queue";
 import { VisualService } from "@badman/backend-visual";
-import { InjectQueue, Process, Processor } from "@nestjs/bull";
+import { InjectQueue, Processor } from "@nestjs/bull";
 import { Logger } from "@nestjs/common";
 import { Job, Queue } from "bull";
 import { addDays, differenceInDays } from "date-fns";
@@ -20,7 +26,7 @@ export class EventTournamentProcessor {
     @InjectQueue(SyncQueue) private readonly _syncQueue: Queue
   ) {}
 
-  @Process(Sync.ProcessSyncTournamentEvent)
+  @ProcessJob(Sync.ProcessSyncTournamentEvent)
   async ProcessSyncTournamentEvent(
     job: Job<{
       // transcation
@@ -55,24 +61,37 @@ export class EventTournamentProcessor {
       updateStanding: job.data.options?.deleteEvent || false,
       ...job.data.options,
     };
+    // Deleted events too: an event the federation still has is restored, not created again
+    // (BAD-475).
     let event: EventTournament;
     if (job.data.eventId) {
       event = await EventTournament.findOne({
         where: {
           id: job.data.eventId,
         },
+        paranoid: false,
         transaction,
       });
     }
 
     if (!event && job.data.eventCode) {
-      event = await EventTournament.findOne({
-        where: {
-          visualCode: job.data.eventCode,
-        },
-        transaction,
-      });
+      [event] = activeFirst(
+        await EventTournament.findAll({
+          where: {
+            visualCode: job.data.eventCode,
+          },
+          paranoid: false,
+          transaction,
+        })
+      );
     }
+
+    // Also before deleteEvent below: the event comes back under the same id either way.
+    logStillDeleted(
+      this.logger,
+      "EventTournament",
+      await restoreForSync("EventTournament", [event], transaction)
+    );
 
     // delete the data and reuse the guid
     const tournamentid = event?.id;
@@ -97,7 +116,9 @@ export class EventTournamentProcessor {
         existing.subEvents.push(existingSubEvents);
       }
 
-      await event.destroy({ transaction });
+      // force: the event is created again with the same id below; a soft delete would keep
+      // the row and block that (BAD-475).
+      await event.destroy({ transaction, force: true });
       event = undefined;
 
       existing.existed = true;
@@ -182,16 +203,20 @@ export class EventTournamentProcessor {
     for (const xmlSubEvent of subEvents) {
       const existingSubEvent = existing.find((r) => `${r.visualCode}` === `${xmlSubEvent.Code}`);
       // update sub events
-      const subEvnetJob = await this._syncQueue.add(Sync.ProcessSyncTournamentSubEvent, {
-        transactionId,
-        eventId: event.id,
-        subEventCode: xmlSubEvent.Code,
-        subEventId: existingSubEvent?.id,
+      const subEvnetJob = await this._syncQueue.add(
+        Sync.ProcessSyncTournamentSubEvent,
+        {
+          transactionId,
+          eventId: event.id,
+          subEventCode: xmlSubEvent.Code,
+          subEventId: existingSubEvent?.id,
 
-        options,
+          options,
 
-        draws: existingSubEvent?.draws,
-      });
+          draws: existingSubEvent?.draws,
+        },
+        jobOptions(Sync.ProcessSyncTournamentSubEvent)
+      );
 
       this._transactionManager.addJob(transactionId, subEvnetJob);
     }

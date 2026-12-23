@@ -1,5 +1,6 @@
+import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
-import { NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { Sequelize } from "sequelize-typescript";
 import { getQueueToken } from "@nestjs/bull";
 import { EventCompetition, Player } from "@badman/backend-database";
@@ -75,12 +76,6 @@ describe("EventCompetitionResolver", () => {
   });
 
   describe("updateEventCompetition (mutation)", () => {
-    it("throws UnauthorizedException when user lacks edit:competition permission", async () => {
-      await expect(
-        resolver.updateEventCompetition(buildUser(false), { id: "e-uuid" } as any)
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
     it("throws NotFoundException when event not found", async () => {
       jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(null);
       await expect(
@@ -121,12 +116,6 @@ describe("EventCompetitionResolver", () => {
   });
 
   describe("removeEventCompetition (mutation)", () => {
-    it("throws UnauthorizedException when user lacks delete:competition permission", async () => {
-      await expect(resolver.removeEventCompetition(buildUser(false), "e-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when event not found", async () => {
       jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(null);
       await expect(resolver.removeEventCompetition(buildUser(true), "missing")).rejects.toThrow(
@@ -136,12 +125,6 @@ describe("EventCompetitionResolver", () => {
   });
 
   describe("recalculateStandingEvent (mutation)", () => {
-    it("throws UnauthorizedException when user lacks re-sync:points permission", async () => {
-      await expect(resolver.recalculateStandingEvent(buildUser(false), "e-uuid")).rejects.toThrow(
-        UnauthorizedException
-      );
-    });
-
     it("throws NotFoundException when event not found", async () => {
       jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(null);
       await expect(resolver.recalculateStandingEvent(buildUser(true), "missing")).rejects.toThrow(
@@ -156,5 +139,17 @@ describe("EventCompetitionResolver", () => {
       expect(mockSyncQueue.add).toHaveBeenCalled();
       expect(result).toBe(true);
     });
+  });
+});
+
+describe("EventCompetitionResolver authorization (declared policies)", () => {
+  it.each([
+    ["updateEventCompetition", ["edit:competition"]],
+    ["copyEventCompetition", ["add:competition"]],
+    ["removeEventCompetition", ["delete:competition"]],
+    ["recalculateEventCompetitionRankingPoints", ["re-sync:points"]],
+    ["recalculateStandingEvent", ["re-sync:points"]],
+  ] as const)("%s needs one of %j", async (method, permissions) => {
+    await expectRequiresAny(EventCompetitionResolver, method, permissions);
   });
 });

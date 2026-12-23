@@ -3,6 +3,7 @@ import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
   CreationOptional,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -17,6 +18,8 @@ import {
   Op,
 } from "sequelize";
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   Column,
   DataType,
@@ -39,16 +42,39 @@ import { Location } from "../location.model";
 import { Assembly } from "./assembly.model";
 import { DrawCompetition } from "./draw-competition.model";
 import { EncounterChange } from "./encounter-change";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
+  // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
+  indexes: [
+    { name: "encounter_competitions_draw_idx", fields: ["drawId"] },
+    { name: "encounter_competitions_home_team_date_idx", fields: ["homeTeamId", "date"] },
+    { name: "encounter_competitions_away_team_date_idx", fields: ["awayTeamId", "date"] },
+  ],
 })
 @ObjectType({ description: "A EncounterCompetition" })
 export class EncounterCompetition extends Model<
   InferAttributes<EncounterCompetition>,
   InferCreationAttributes<EncounterCompetition>
 > {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: EncounterCompetition, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   @Field(() => ID)
   @Default(DataType.UUIDV4)
   @IsUUID(4)
@@ -92,7 +118,7 @@ export class EncounterCompetition extends Model<
   drawId?: string;
 
   @Field(() => Team, { nullable: true })
-  @BelongsTo(() => Team, "homeTeamId")
+  @BelongsTo(() => Team, { foreignKey: "homeTeamId", onDelete: "RESTRICT" })
   home?: Relation<Team>;
 
   @Field(() => Int)
@@ -106,7 +132,7 @@ export class EncounterCompetition extends Model<
   homeTeamId?: string;
 
   @Field(() => Team, { nullable: true })
-  @BelongsTo(() => Team, "awayTeamId")
+  @BelongsTo(() => Team, { foreignKey: "awayTeamId", onDelete: "RESTRICT" })
   away?: Relation<Team>;
 
   @Field(() => Int)
@@ -150,7 +176,7 @@ export class EncounterCompetition extends Model<
   visualCode?: string;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "gameLeaderId")
+  @BelongsTo(() => Player, { foreignKey: "gameLeaderId", onDelete: "SET NULL" })
   gameLeader?: Relation<Player>;
 
   @ForeignKey(() => Player)
@@ -159,11 +185,11 @@ export class EncounterCompetition extends Model<
   gameLeaderId?: string;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "enteredById")
+  @BelongsTo(() => Player, { foreignKey: "enteredById", onDelete: "SET NULL" })
   enteredBy?: Relation<Player>;
 
   @Field(() => Player, { nullable: true })
-  @BelongsTo(() => Player, "acceptedById")
+  @BelongsTo(() => Player, { foreignKey: "acceptedById", onDelete: "SET NULL" })
   acceptedBy?: Relation<Player>;
 
   @Field(() => Boolean, { nullable: false })
@@ -228,7 +254,7 @@ export class EncounterCompetition extends Model<
   @Field(() => Location, { nullable: true })
   @BelongsTo(() => Location, {
     foreignKey: "locationId",
-    onDelete: "CASCADE",
+    onDelete: "SET NULL",
   })
   location?: Relation<Location>;
 
@@ -240,7 +266,7 @@ export class EncounterCompetition extends Model<
   @Field(() => Location, { nullable: true })
   @BelongsTo(() => Location, {
     foreignKey: "originalLocationId",
-    onDelete: "CASCADE",
+    onDelete: "SET NULL",
   })
   originalLocation?: Relation<Location>;
 

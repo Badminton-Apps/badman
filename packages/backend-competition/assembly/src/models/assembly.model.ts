@@ -1,4 +1,6 @@
 import {
+  Club,
+  ClubPlayerMembership,
   DrawCompetition,
   EncounterCompetition,
   EntryCompetitionPlayer,
@@ -10,7 +12,7 @@ import {
   SubEventCompetition,
   Team,
 } from "@badman/backend-database";
-import { SubEventTypeEnum } from "@badman/utils";
+import { CalendarDate, DisciplineLevels, SubEventTypeEnum } from "@badman/utils";
 import { Field, ID, InputType, Int, ObjectType } from "@nestjs/graphql";
 import { AssemblyValidationError } from "./error.model";
 
@@ -73,6 +75,13 @@ export class AssemblyOutput {
   @Field(() => Boolean, { nullable: true })
   valid!: boolean;
 
+  /**
+   * True when an error comes from a rule that blocks saving for this club: `createAssembly`
+   * then refuses the line-up before the start (BAD-452). `valid` stays false for any error.
+   */
+  @Field(() => Boolean, { nullable: true })
+  blocked?: boolean;
+
   @Field(() => [String], { nullable: "itemsAndList" })
   validators?: string[];
 
@@ -98,7 +107,8 @@ export class AssemblyValidationData {
   meta?: MetaEntry;
   otherMeta?: MetaEntry[];
   team?: Team;
-  previousSeasonTeam?: Team | null;
+  /** The team's club (id and name). */
+  club?: Club;
 
   teamIndex?: number;
   teamPlayers?: Player[];
@@ -118,4 +128,47 @@ export class AssemblyValidationData {
   double4?: [Player, Player];
   subtitudes?: Player[];
   system?: RankingSystem;
+
+  /**
+   * Per player, the levels on the playing date of the encounter, which order
+   * the players (BAD-407, A4). Who may play follows the May levels instead,
+   * `rankingPlaces[0]` on each player.
+   */
+  orderLevels?: Map<string, DisciplineLevels>;
+  /** The date `orderLevels` were looked up for. */
+  orderRankingDate?: CalendarDate;
+
+  /**
+   * Per player on the line-up, titulars and substitutes, all their club
+   * memberships with the club's id and name (BAD-460).
+   */
+  memberships?: Map<string, ClubPlayerMembership[]>;
+
+  /**
+   * The doubles of the opponent's saved line-up for this encounter, double 1
+   * to 4 as player ids; undefined while the opponent saved none (BAD-461).
+   */
+  opponentDoubles?: (string[] | undefined)[];
+
+  /**
+   * The saved line-ups of the club's teams for other encounters on the same
+   * day in Brussels as this encounter, also the club's other team in this
+   * encounter (BAD-454). Empty for an encounter without a date.
+   */
+  otherLineUps?: OtherLineUp[];
+}
+
+/** Another saved line-up of the club on the same day (BAD-454). */
+export interface OtherLineUp {
+  encounterId: string;
+  /** The planned start of the other encounter. */
+  date: Date;
+  /** The start time in Brussels, `HH:mm`. */
+  time: string;
+  home?: { id: string; name?: string };
+  away?: { id: string; name?: string };
+  /** The club's team the line-up belongs to. */
+  team: { id: string; name?: string };
+  /** Titulars and substitutes on that line-up. */
+  playerIds: string[];
 }

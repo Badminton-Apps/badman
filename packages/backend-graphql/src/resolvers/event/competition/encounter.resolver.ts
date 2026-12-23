@@ -1,4 +1,19 @@
-import { User } from "@badman/backend-authorization";
+import {
+  Authorize,
+  clubClaim,
+  forClub,
+  globalClaim,
+  holds,
+  LoggedIn,
+  Permission,
+  Public,
+  User,
+} from "@badman/backend-authorization";
+import {
+  awayClubOfEncounter,
+  gameLeaderOfEncounter,
+  homeClubOfEncounter,
+} from "./encounter.policies";
 import {
   EncounterValidationInput,
   EncounterValidationOutput,
@@ -24,13 +39,32 @@ import {
   ChangeEncounterDateStatus,
   ChangeEncounterParty,
   EncounterChangeViewState,
+  GameLinkType,
+  hasEncounterStarted,
   LoggingAction,
 } from "@badman/utils";
 import { EncounterGamesGenerationService } from "@badman/backend-encounter-games";
-import { NotificationService } from "@badman/backend-notifications";
 import { EncounterChangeService } from "./encounter-change.service";
-import { assertResultEditWindowOpen } from "./result-edit-window";
-import { requestEnterScores, Sync, SyncQueue } from "@badman/backend-queue";
+import {
+  gamePlayerFilterAsSubquery,
+  orderReferencesGames,
+  referencesGames,
+} from "./encounter-filters";
+import { GraphQLError } from "graphql";
+import {
+  assertEncounterNotFinished,
+  assertEncounterNotStarted,
+  assertGameLeaderWindowOpen,
+  assertResultEditWindowOpen,
+} from "./result-edit-window";
+import {
+  canSeeSide,
+  getLineupAccess,
+  isGamePlayed,
+  restrictPlayerFilterToPlayedGames,
+} from "./lineup-visibility";
+import { Sync, SyncQueue, jobOptions } from "@badman/backend-queue";
+import { requestResultPush } from "./result-push";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { InjectQueue } from "@nestjs/bull";
 import {
@@ -53,9 +87,15 @@ import {
 } from "@nestjs/graphql";
 import { Queue } from "bull";
 import { Sequelize } from "sequelize-typescript";
-import { QueryTypes, Op } from "sequelize";
+import { QueryTypes, Op, literal } from "sequelize";
 import { ListArgs } from "../../../utils";
-import { DrawCompetitionLoaderService, TeamLoaderService } from "../../../loaders";
+import { ErrorCode } from "../../../utils/error-codes";
+import {
+  DrawCompetitionLoaderService,
+  EncounterListLoaderService,
+  PlayerLoaderService,
+  TeamLoaderService,
+} from "../../../loaders";
 
 @ObjectType()
 export class PagedEncounterCompetition {
@@ -93,10 +133,12 @@ export class EncounterCompetitionResolver {
     private readonly rankingSystemService: RankingSystemService,
     private readonly teamLoader: TeamLoaderService,
     private readonly drawLoader: DrawCompetitionLoaderService,
-    private readonly notificationService: NotificationService,
-    private readonly encounterChangeService: EncounterChangeService
+    private readonly encounterChangeService: EncounterChangeService,
+    private readonly encounterLoader: EncounterListLoaderService,
+    private readonly playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => EncounterCompetition)
   async encounterCompetition(
     @Args("id", { type: () => ID }) id: string
@@ -109,11 +151,21 @@ export class EncounterCompetitionResolver {
     return encounterCompetition;
   }
 
+  @Public()
   @Query(() => [EncounterCompetition])
   async playerEncounterCompetitions(
     @User() user: Player,
     @Args() listArgs: ListArgs
   ): Promise<EncounterCompetition[]> {
+    // Checked before the lookup: a refused page size or filter is the caller's error, not one
+    // the catch below hides behind an empty list (BAD-470).
+    const findOptions = ListArgs.toFindOptions({
+      ...listArgs,
+      take: listArgs.take || 3,
+      skip: listArgs.skip || 0,
+      order: listArgs.order || [{ field: "date", direction: "DESC" }],
+    });
+
     try {
       // Use the provided playerId or fall back to the logged-in user's ID
       const targetPlayerId = user?.id;
@@ -127,53 +179,64 @@ export class EncounterCompetitionResolver {
         return [];
       }
 
-      // Execute the raw query with proper error handling
+      // Each UNION branch starts from the player and reaches their encounters
+      // through an index (S2 research C1); UNION removes duplicates. These are the
+      // player's own encounters, so a deleted team counts too (raw SQL skips paranoid, BAD-475). Only for
+      // those candidates does the correlated count check "8 completed games",
+      // instead of aggregating every competition game first.
       const queryResult = await this._sequelize.query(
         `
-        SELECT DISTINCT ec.id, ec."date"
-        FROM event."EncounterCompetitions" ec
-        LEFT JOIN "Teams" t_home ON ec."homeTeamId" = t_home.id
-        LEFT JOIN "Teams" t_away ON ec."awayTeamId" = t_away.id
-        LEFT JOIN "TeamPlayerMemberships" tpm_home ON t_home.id = tpm_home."teamId" AND tpm_home."playerId" = :playerId
-        LEFT JOIN "TeamPlayerMemberships" tpm_away ON t_away.id = tpm_away."teamId" AND tpm_away."playerId" = :playerId
-        LEFT JOIN event."Games" g ON g."linkId" = ec.id AND g."linkType" = 'competition'
-        LEFT JOIN event."GamePlayerMemberships" gpm ON g.id = gpm."gameId" AND gpm."playerId" = :playerId
-        WHERE ec."date" IS NOT NULL
-          AND (
-            -- 1. Game Leader
-            ec."gameLeaderId" = :playerId
-            OR
-            -- 2. Temp Captains
-            ec."tempHomeCaptainId" = :playerId
-            OR
-            ec."tempAwayCaptainId" = :playerId
-            OR
-            -- 3. Team Captains
-            t_home."captainId" = :playerId
-            OR
-            t_away."captainId" = :playerId
-            OR
-            -- 4. Team Members (active memberships)
-            (tpm_home."playerId" = :playerId 
-             AND tpm_home."start" <= ec."date"
-             AND (tpm_home."end" IS NULL OR tpm_home."end" >= ec."date"))
-            OR
-            (tpm_away."playerId" = :playerId
-             AND tpm_away."start" <= ec."date"
-             AND (tpm_away."end" IS NULL OR tpm_away."end" >= ec."date"))
-            OR
-            -- 5. Game Players
-            gpm."playerId" = :playerId
-          )
-          AND (
-            -- Must have exactly 8 completed games
-            SELECT COUNT(*)
-            FROM event."Games" g_count
-            WHERE g_count."linkId" = ec.id 
-              AND g_count."linkType" = 'competition'
-              AND g_count."winner" IS NOT NULL 
-              AND g_count."winner" != 0
-          ) = 8
+        WITH candidates AS (
+          -- 1. Game leader / temp captains
+          SELECT ec.id, ec."date"
+          FROM event."EncounterCompetitions" ec
+          WHERE ec."gameLeaderId" = :playerId
+            OR ec."tempHomeCaptainId" = :playerId
+            OR ec."tempAwayCaptainId" = :playerId
+          UNION
+          -- 2. Home team captain
+          SELECT ec.id, ec."date"
+          FROM "Teams" t
+          JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = t.id
+          WHERE t."captainId" = :playerId
+          UNION
+          -- 3. Away team captain
+          SELECT ec.id, ec."date"
+          FROM "Teams" t
+          JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = t.id
+          WHERE t."captainId" = :playerId
+          UNION
+          -- 4. Home team member (active membership)
+          SELECT ec.id, ec."date"
+          FROM "TeamPlayerMemberships" tpm
+          JOIN event."EncounterCompetitions" ec ON ec."homeTeamId" = tpm."teamId"
+          WHERE tpm."playerId" = :playerId
+            AND tpm."start" <= ec."date"
+            AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
+          UNION
+          -- 5. Away team member (active membership)
+          SELECT ec.id, ec."date"
+          FROM "TeamPlayerMemberships" tpm
+          JOIN event."EncounterCompetitions" ec ON ec."awayTeamId" = tpm."teamId"
+          WHERE tpm."playerId" = :playerId
+            AND tpm."start" <= ec."date"
+            AND (tpm."end" IS NULL OR tpm."end" >= ec."date")
+          UNION
+          -- 6. Game player
+          SELECT ec.id, ec."date"
+          FROM event."GamePlayerMemberships" gpm
+          JOIN event."Games" g ON g.id = gpm."gameId" AND g."linkType" = 'competition'
+          JOIN event."EncounterCompetitions" ec ON ec.id = g."linkId"
+          WHERE gpm."playerId" = :playerId
+        )
+        SELECT c.id, c."date"
+        FROM candidates c
+        WHERE c."date" IS NOT NULL
+          AND (SELECT count(*) FROM event."Games" g
+               WHERE g."linkId" = c.id
+                 AND g."linkType" = 'competition'
+                 AND g."winner" IS NOT NULL
+                 AND g."winner" != 0) = 8
       `,
         {
           replacements: { playerId: targetPlayerId },
@@ -202,19 +265,6 @@ export class EncounterCompetitionResolver {
         this.logger.log("[playerEncounterCompetitions] No encounters found for player");
         return [];
       }
-
-      // Set default values for pagination
-      const take = listArgs.take || 3;
-      const skip = listArgs.skip || 0;
-      const order = listArgs.order || [{ field: "date", direction: "DESC" }];
-
-      // Create find options with validated parameters
-      const findOptions = ListArgs.toFindOptions({
-        ...listArgs,
-        take,
-        skip,
-        order,
-      });
 
       // Fetch the actual encounter records
       const encounters = await EncounterCompetition.findAll({
@@ -257,38 +307,71 @@ export class EncounterCompetitionResolver {
   //   });
   // }
 
+  @Public()
   @Query(() => PagedEncounterCompetition)
   async encounterCompetitions(
     @Args() listArgs: ListArgs
   ): Promise<{ count: number; rows: EncounterCompetition[] }> {
     try {
+      // Games and their players are only joined when the filter or the order
+      // still refers to them. The games field resolver loads games itself, so
+      // the join only serves the filter, and it multiplies every encounter by
+      // its games and players (S2 research C3). The player calendar's
+      // "$games.players.id$" filter becomes an id subquery, so it needs no join
+      // either (BAD-414).
+      // The players of a game without a result are a line-up: a filter may not
+      // search them, in the subquery or in the join.
+      const findOptions = ListArgs.toFindOptions(listArgs);
+      const rewritten = gamePlayerFilterAsSubquery(findOptions.where, (playerIds) =>
+        literal(
+          `(SELECT "g"."linkId" FROM event."Games" AS "g"
+            JOIN event."GamePlayerMemberships" AS "gpm" ON "gpm"."gameId" = "g"."id"
+            WHERE "g"."linkType" = ${this._sequelize.escape(GameLinkType.COMPETITION)}
+              AND "g"."winner" IS NOT NULL AND "g"."winner" <> 0
+              AND "gpm"."playerId" IN (${playerIds.map((id) => this._sequelize.escape(id)).join(", ")}))`
+        )
+      );
+      // All or nothing: if another games condition is left, keep the original
+      // filter so both conditions still apply to the same joined game.
+      const where = referencesGames(rewritten)
+        ? restrictPlayerFilterToPlayedGames(findOptions.where, "games.players", "games.winner")
+        : rewritten;
+      const filtersOnGames = referencesGames(where) || orderReferencesGames(listArgs.order);
       const result = await EncounterCompetition.findAndCountAll({
         include: [
           {
             model: Team,
             as: "home",
             required: false,
+            paranoid: false,
           },
           {
             model: Team,
             as: "away",
             required: false,
+            paranoid: false,
           },
-          {
-            model: Game,
-            as: "games",
-            required: false,
-            include: [
-              {
-                model: Player,
-                as: "players",
-                attributes: [],
-                required: false,
-              },
-            ],
-          },
+          ...(filtersOnGames
+            ? [
+                {
+                  model: Game,
+                  as: "games",
+                  required: false,
+                  include: [
+                    {
+                      model: Player,
+                      as: "players",
+                      attributes: [],
+                      required: false,
+                      paranoid: false,
+                    },
+                  ],
+                },
+              ]
+            : []),
         ],
-        ...ListArgs.toFindOptions(listArgs),
+        ...findOptions,
+        where,
       });
 
       return result;
@@ -299,6 +382,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => DrawCompetition)
   async drawCompetition(
     @Parent() encounter: EncounterCompetition
@@ -314,10 +398,11 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Location)
   async location(@Parent() encounter: EncounterCompetition): Promise<Location | null> {
     try {
-      return await encounter.getLocation();
+      return await this.encounterLoader.location(encounter.locationId);
     } catch (error) {
       this.logger.debug(
         "[location] Client disconnected or error occurred:",
@@ -327,6 +412,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Team)
   async home(@Parent() encounter: EncounterCompetition): Promise<Team | null> {
     try {
@@ -340,6 +426,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Team)
   async away(@Parent() encounter: EncounterCompetition): Promise<Team | null> {
     try {
@@ -353,6 +440,7 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => [Assembly])
   async assemblies(
     @User() user: Player,
@@ -362,16 +450,69 @@ export class EncounterCompetitionResolver {
     if (!user?.id) {
       return [];
     }
-    return encounter.getAssemblies(ListArgs.toFindOptions(listArgs));
+    const options = ListArgs.toFindOptions(listArgs);
+    const assemblies = ListArgs.isEmpty(listArgs)
+      ? await this.encounterLoader.assemblies(encounter.id)
+      : await encounter.getAssemblies(options);
+
+    const access = await getLineupAccess(user, encounter);
+    if (access.home && access.away) {
+      return assemblies;
+    }
+
+    // A team whose line-up the caller may not see yet still reports that a line-up was saved
+    // and whether it is complete, without its content. The caller's filter is only applied to
+    // those rows on the columns that stay visible, so it cannot be used to probe the content.
+    const hiddenTeamIds = [
+      access.home ? null : encounter.homeTeamId,
+      access.away ? null : encounter.awayTeamId,
+    ].filter((id): id is string => !!id);
+    const visible = assemblies.filter(
+      (assembly) => !assembly.teamId || !hiddenTeamIds.includes(assembly.teamId)
+    );
+    if (hiddenTeamIds.length === 0) {
+      return visible;
+    }
+
+    const callerWhere = (options.where ?? {}) as Record<string, unknown>;
+    const statusWhere = Object.fromEntries(
+      ["id", "teamId", "isComplete"]
+        .filter((key) => key in callerWhere)
+        .map((key) => [key, callerWhere[key]])
+    );
+    // Without arguments the batched rows already hold every line-up of the encounter.
+    const hidden = ListArgs.isEmpty(listArgs)
+      ? assemblies.filter(
+          (assembly) => !!assembly.teamId && hiddenTeamIds.includes(assembly.teamId)
+        )
+      : await encounter.getAssemblies({
+          where: { [Op.and]: [statusWhere, { teamId: { [Op.in]: hiddenTeamIds } }] },
+        });
+
+    return [
+      ...visible,
+      ...hidden.map(
+        (assembly) =>
+          ({
+            id: assembly.id,
+            teamId: assembly.teamId,
+            isComplete: assembly.isComplete,
+            createdAt: assembly.createdAt,
+            updatedAt: assembly.updatedAt,
+          }) as Assembly
+      ),
+    ];
   }
 
+  @Public()
   @ResolveField(() => EncounterChange, { nullable: true })
   async encounterChange(
     @Parent() encounter: EncounterCompetition
   ): Promise<EncounterChange | null> {
-    return this._getLatestEncounterChange(encounter.id);
+    return this.encounterLoader.latestChange(encounter.id);
   }
 
+  @Public()
   @ResolveField(() => [EncounterChange], { nullable: true })
   async encounterChanges(@Parent() encounter: EncounterCompetition): Promise<EncounterChange[]> {
     return EncounterChange.findAll({
@@ -380,6 +521,7 @@ export class EncounterCompetitionResolver {
     });
   }
 
+  @Public()
   @ResolveField(() => EncounterChangeViewState, { nullable: true })
   async changeStatus(
     @Parent() encounter: EncounterCompetition,
@@ -396,14 +538,15 @@ export class EncounterCompetitionResolver {
       this.teamLoader.load(encounter.awayTeamId),
     ]);
 
-    const isAdmin = await user.hasAnyPermission(["change-any:encounter"]);
+    const isAdmin = await holds(user, Permission.ChangeAnyEncounter);
     const isHome =
       isAdmin ||
-      (homeTeam != null && (await user.hasAnyPermission([`${homeTeam.clubId}_change:encounter`])));
+      (homeTeam != null &&
+        (await holds(user, forClub(homeTeam.clubId, Permission.ChangeEncounter))));
     const isAway =
       !isHome &&
       awayTeam != null &&
-      (await user.hasAnyPermission([`${awayTeam.clubId}_change:encounter`]));
+      (await holds(user, forClub(awayTeam.clubId, Permission.ChangeEncounter)));
 
     if (!isHome && !isAway) return null;
 
@@ -434,8 +577,10 @@ export class EncounterCompetitionResolver {
       : EncounterChangeViewState.REJECTED_WAITING;
   }
 
+  @Public()
   @ResolveField(() => Boolean)
   async isPlayerPlayed(
+    @User() user: Player,
     @Parent() encounter: EncounterCompetition,
     @Args("playerId", { type: () => ID, nullable: true }) playerId?: string
   ): Promise<boolean> {
@@ -443,21 +588,32 @@ export class EncounterCompetitionResolver {
       return false;
     }
 
-    const games = await encounter.getGames({
-      include: [
-        {
-          model: Player,
-          as: "players",
-        },
-      ],
-    });
-    return games.some((game) => game?.players?.some((player) => player.id === playerId));
+    const games = await this.encounterLoader.games(encounter.id);
+    const players = await Promise.all(
+      games.map((game) => this.encounterLoader.gamePlayers(game.id))
+    );
+    const placed = games.flatMap((game, index) =>
+      players[index]
+        .filter(({ player }) => player.id === playerId)
+        .map(({ membership }) => ({ game, side: membership.team }))
+    );
+    if (placed.some(({ game }) => isGamePlayed(game))) {
+      return true;
+    }
+    if (placed.length === 0) {
+      return false;
+    }
+
+    // Only placed in games without a result: that is the line-up, not a played game.
+    const access = await getLineupAccess(user, encounter);
+    return placed.some(({ side }) => canSeeSide(access, side));
   }
 
+  @Public()
   @ResolveField(() => [Game])
   async games(@Parent() encounter: EncounterCompetition): Promise<Game[]> {
     try {
-      return await encounter.getGames();
+      return await this.encounterLoader.games(encounter.id);
     } catch (error) {
       this.logger.debug(
         "[games] Client disconnected or error occurred:",
@@ -467,10 +623,11 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Player)
   async gameLeader(@Parent() encounter: EncounterCompetition): Promise<Player | null> {
     try {
-      return await encounter.getGameLeader();
+      return await this.playerLoader.load(encounter.gameLeaderId);
     } catch (error) {
       this.logger.debug(
         "[gameLeader] Client disconnected or error occurred:",
@@ -480,56 +637,67 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  @Public()
   @ResolveField(() => Player)
   async tempHomeCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getTempHomeCaptain();
+    return this.playerLoader.load(encounter.tempHomeCaptainId) as Promise<Player>;
   }
 
+  @Public()
   @ResolveField(() => Player)
   async tempAwayCaptain(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getTempAwayCaptain();
+    return this.playerLoader.load(encounter.tempAwayCaptainId) as Promise<Player>;
   }
 
+  @Public()
   @ResolveField(() => Player)
   async enteredBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getEnteredBy();
+    return encounter.getEnteredBy({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => Player)
   async acceptedBy(@Parent() encounter: EncounterCompetition): Promise<Player> {
-    return encounter.getAcceptedBy();
+    return encounter.getAcceptedBy({ paranoid: false });
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async homeComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getHomeComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async awayComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getAwayComments();
   }
 
+  @Public()
   @ResolveField(() => Comment, { nullable: true })
   async gameLeaderComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getGameLeaderComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async homeCommentsChange(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getHomeComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async awayCommentsChange(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getAwayComments();
   }
 
+  @Public()
   @ResolveField(() => [Comment], { nullable: true })
   async confirmComments(@Parent() encounter: EncounterCompetition): Promise<Comment[]> {
     return encounter.getConfirmComments() || [];
   }
 
+  @Public()
   @ResolveField(() => EncounterValidationOutput, {
     description: `Validate the ChangeEncounter`,
   })
@@ -551,38 +719,27 @@ export class EncounterCompetitionResolver {
     );
   }
 
+  @Authorize(
+    globalClaim(Permission.ChangeAnyEncounter),
+    clubClaim(Permission.EnterResults, homeClubOfEncounter),
+    clubClaim(Permission.EnterResults, awayClubOfEncounter),
+    gameLeaderOfEncounter
+  )
   @Mutation(() => Boolean)
   async generateEncounterGames(
-    @User() user: Player,
     @Args("encounterId", { type: () => ID }) encounterId: string
   ): Promise<boolean> {
-    const encounter = await EncounterCompetition.findByPk(encounterId, {
-      include: [
-        { model: Team, as: "home" },
-        { model: Team, as: "away" },
-      ],
-    });
+    const encounter = await EncounterCompetition.findByPk(encounterId, { attributes: ["id"] });
 
     if (!encounter) {
       throw new NotFoundException(`${EncounterCompetition.name}: ${encounterId}`);
     }
 
-    const hasPermission =
-      (await user.hasAnyPermission([
-        "change-any:encounter",
-        `${encounter.home?.clubId}_enter:results`,
-        `${encounter.away?.clubId}_enter:results`,
-      ])) || encounter.gameLeaderId === user.id;
-
-    if (!hasPermission) {
-      throw new UnauthorizedException(
-        `You do not have permission to generate games for this encounter`
-      );
-    }
     await this.encounterGamesService.generateGames(encounterId);
     return true;
   }
 
+  @Authorize(globalClaim(Permission.ChangeAnyEncounter))
   @Mutation(() => EncounterCompetition)
   async adminChangeEncounterDate(
     @User() user: Player,
@@ -596,10 +753,6 @@ export class EncounterCompetitionResolver {
 
     if (!encounter) {
       throw new NotFoundException(`${EncounterCompetition.name}: ${id}`);
-    }
-
-    if (!(await user.hasAnyPermission(["change-any:encounter"]))) {
-      throw new UnauthorizedException(`You do not have permission to edit this encounter`);
     }
 
     if (updateBadman) {
@@ -641,31 +794,28 @@ export class EncounterCompetitionResolver {
         this.logger.error(`[adminChangeEncounterDate] rollback encounterId=${encounter.id}`, e);
         throw e;
       }
-
-      this.notificationService.notifyEncounterChangeFinished(encounter, locationChanged);
+      // No notification: Badminton Vlaanderen contacts the clubs itself when it
+      // moves an encounter (S5-V18, BAD-423).
     }
 
     if (updateVisual) {
       await this.syncQueue.add(
         Sync.ChangeDate,
         { encounterId: encounter.id },
-        { removeOnComplete: true, removeOnFail: false }
+        jobOptions(Sync.ChangeDate)
       );
     }
 
     return encounter;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateEncounterCompetitionRankingPoints(
     @User() user: Player,
     @Args("encounterId", { type: () => ID }) encounterId: string,
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
@@ -707,6 +857,8 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => Boolean)
   async updateGameLeader(
     @User() user: Player,
@@ -728,7 +880,7 @@ export class EncounterCompetitionResolver {
       }
 
       // The home side appoints the game leader.
-      if (!(await this._canManageSide(user, encounter, "home"))) {
+      if (!(await this._canManageSide(user, encounter, "home", { bound: false }))) {
         throw new UnauthorizedException(
           `You do not have permission to change the game leader of this encounter`
         );
@@ -745,6 +897,8 @@ export class EncounterCompetitionResolver {
     }
   }
 
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => Boolean)
   async updateTempTeamCaptain(
     @User() user: Player,
@@ -784,22 +938,69 @@ export class EncounterCompetitionResolver {
   }
 
   /**
-   * Whether the user may manage one side's encounter staff: encounter admins, that club's
-   * result enterers, that team's (temporary) captain, and the game leader, who sets both
-   * captains on the encounter form. Expects `home` and `away` to be included.
+   * Whether the user may manage one side's encounter staff: encounter admins always; that
+   * club's result enterers and that team's (temporary) captain before the planned start
+   * (C320 art. 75§3, BAD-494); and the game leader, who sets both captains on the encounter
+   * form, from the planned start until the end of the result edit window. With `bound` false
+   * (appointing the game leader) neither period applies. Expects `home` and `away` to be included.
    */
   private async _canManageSide(
     user: Player,
     encounter: EncounterCompetition,
-    side: "home" | "away"
+    side: "home" | "away",
+    options: { bound: boolean } = { bound: true }
   ): Promise<boolean> {
     const team = encounter[side];
-    const staffIds = [encounter.gameLeaderId, team?.captainId, encounter[tempCaptainKey[side]]];
-    if (user?.id && staffIds.includes(user.id)) {
+    const started = options.bound && hasEncounterStarted(encounter);
+    const staffIds = [team?.captainId, encounter[tempCaptainKey[side]]];
+    const isCaptain = !!user?.id && staffIds.includes(user.id);
+    if (isCaptain && !started) {
       return true;
     }
 
-    return user.hasAnyPermission(["change-any:encounter", `${team?.clubId}_enter:results`]);
+    const isGameLeader = !!user?.id && user.id === encounter.gameLeaderId;
+    if (!options.bound && isGameLeader) {
+      return true;
+    }
+
+    const resultEnterer = forClub(team?.clubId, Permission.EnterResults);
+    if (
+      await holds(
+        user,
+        ...(started
+          ? [Permission.ChangeAnyEncounter]
+          : [Permission.ChangeAnyEncounter, resultEnterer])
+      )
+    ) {
+      return true;
+    }
+
+    if (isGameLeader) {
+      this._refuseLogged(user, encounter, side, () => assertGameLeaderWindowOpen(encounter));
+      return true;
+    }
+
+    if (started && (isCaptain || (await holds(user, resultEnterer)))) {
+      this._refuseLogged(user, encounter, side, () => assertEncounterNotStarted(encounter));
+    }
+    return false;
+  }
+
+  /** Runs a period check and logs the refusal before rethrowing it. */
+  private _refuseLogged(
+    user: Player,
+    encounter: EncounterCompetition,
+    side: "home" | "away",
+    check: () => void
+  ): void {
+    try {
+      check();
+    } catch (error) {
+      this.logger.warn(
+        `User ${user.id} refused to change the ${side} captain (team ${encounter[side]?.id}) of encounter ${encounter.id}: ${(error as GraphQLError).extensions?.["code"] ?? (error as Error).message}`
+      );
+      throw error;
+    }
   }
 
   private _tempCaptainSides(data: { tempHomeCaptainId?: string; tempAwayCaptainId?: string }) {
@@ -824,34 +1025,32 @@ export class EncounterCompetitionResolver {
    * Encounter admins may always change the result. The game leader and the home club may
    * within the result edit window; the away club has no entry right (BV).
    */
-  private async _assertCanEditResult(user: Player, encounter: EncounterCompetition) {
-    if (await user.hasAnyPermission(["change-any:encounter"])) return;
+  /**
+   * Encounter admins may always edit the result; the game leader and the home club's result
+   * enterers within the result edit window. Returns whether the caller edits only as the game
+   * leader, whose rights end when the encounter is marked finished.
+   */
+  private async _assertCanEditResult(
+    user: Player,
+    encounter: EncounterCompetition
+  ): Promise<{ onlyAsGameLeader: boolean }> {
+    if (await holds(user, Permission.ChangeAnyEncounter)) return { onlyAsGameLeader: false };
 
-    const entersResult =
-      (user?.id != null && encounter.gameLeaderId === user.id) ||
-      (await user.hasAnyPermission([`${encounter.home?.clubId}_enter:results`]));
-    if (!entersResult) {
+    const isGameLeader = user?.id != null && encounter.gameLeaderId === user.id;
+    const isClubResultEnterer = await holds(
+      user,
+      forClub(encounter.home?.clubId, Permission.EnterResults)
+    );
+    if (!isGameLeader && !isClubResultEnterer) {
       throw new UnauthorizedException(`You do not have permission to edit this encounter`);
     }
 
     assertResultEditWindowOpen(encounter);
+    return { onlyAsGameLeader: !isClubResultEnterer };
   }
 
-  private async requestResultPush(encounter: EncounterCompetition): Promise<void> {
-    const label = `encounter ${encounter.visualCode} (${encounter.id})`;
-    try {
-      const request = await requestEnterScores(this.syncQueue, encounter.id);
-      if (request.outcome === "skipped") {
-        this.logger.log(`EnterScores not requested for ${label} — ${request.reason}`);
-      } else {
-        this.logger.log(`EnterScores ${request.outcome} for ${label}`);
-      }
-    } catch (error) {
-      // The result is already committed; the RetryFailedEncounterSync cron requests the push later.
-      this.logger.error(`Requesting EnterScores for ${label} failed`, error);
-    }
-  }
-
+  // Logged in; who may change what is decided inside (side, window, game leader).
+  @LoggedIn()
   @Mutation(() => EncounterCompetition)
   async updateEncounterCompetition(
     @User() user: Player,
@@ -875,7 +1074,17 @@ export class EncounterCompetitionResolver {
         throw new NotFoundException(`${EncounterCompetition.name}: ${encounterId}`);
       }
 
-      await this._assertCanEditResult(user, encounter);
+      const { onlyAsGameLeader } = await this._assertCanEditResult(user, encounter);
+      if (onlyAsGameLeader && updateEncounterCompetitionData.finished === false) {
+        try {
+          assertEncounterNotFinished(encounter, "it");
+        } catch (error) {
+          this.logger.warn(
+            `Game leader ${user.id} refused to reopen encounter ${encounter.id}: ${ErrorCode.ENCOUNTER_FINISHED}`
+          );
+          throw error;
+        }
+      }
       await this._assertCanManageSides(
         user,
         encounter,
@@ -911,7 +1120,7 @@ export class EncounterCompetitionResolver {
     }
 
     if (shouldUpdateToernooiNL) {
-      await this.requestResultPush(result);
+      await requestResultPush(this.syncQueue, result, this.logger);
     }
 
     return result.toJSON();
@@ -924,7 +1133,11 @@ export class EncounterCompetitionResolver {
     return EncounterChange.findOne({
       ...options,
       where: { encounterId },
-      order: [["createdAt", "DESC"]],
+      // id breaks ties on createdAt, so encounterChange and changeStatus agree.
+      order: [
+        ["createdAt", "DESC"],
+        ["id", "DESC"],
+      ],
     });
   }
 }

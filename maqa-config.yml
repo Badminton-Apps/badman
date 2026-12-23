@@ -4,13 +4,13 @@
 
 # ── Test runner ───────────────────────────────────────────────────────────────
 # Leave empty to skip all test steps.
-test_command: ""          # Full suite  e.g. "npm test", "pytest", "bundle exec rspec"
-test_file_command: ""     # Single file e.g. "pytest {file}", "npm test -- {file}"
+test_command: "pnpm turbo run test --filter=worker-sync --filter=@badman/backend-graphql --filter=@badman/backend-queue --filter=scripts"
+test_file_command: "sh -c 'cd \"$(dirname {file})\" && pnpm exec jest --runTestsByPath \"$(basename {file})\"'"
 
 # ── TDD mode ──────────────────────────────────────────────────────────────────
 # When true: write test first → implement → confirm green.
 # Red is assumed (no pre-run). Requires test_file_command to be set.
-tdd: false
+tdd: true
 
 # ── Board integration ─────────────────────────────────────────────────────────
 # "auto" detects any installed companion (maqa-trello, maqa-linear, maqa-github-projects,

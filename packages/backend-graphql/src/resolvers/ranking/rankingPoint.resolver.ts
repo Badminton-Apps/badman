@@ -1,8 +1,8 @@
 import { Game, Player, RankingPoint, RankingSystem } from "@badman/backend-database";
-import { Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 import { ListArgs } from "../../utils";
-import { User } from "@badman/backend-authorization";
+import { Authorize, globalClaim, Permission, Public, User } from "@badman/backend-authorization";
 import { Sequelize } from "sequelize-typescript";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerLoaderService } from "../../loaders";
@@ -18,6 +18,7 @@ export class RankingPointResolver {
     private readonly playerLoader: PlayerLoaderService
   ) {}
 
+  @Public()
   @Query(() => RankingPoint)
   async rankingPoint(@Args("id", { type: () => ID }) id: string): Promise<RankingPoint> {
     let rankingPoint = await RankingPoint.findByPk(id);
@@ -36,16 +37,24 @@ export class RankingPointResolver {
     return rankingPoint;
   }
 
+  @Public()
   @Query(() => [RankingPoint])
   async rankingPoints(@Args() listArgs: ListArgs): Promise<RankingPoint[]> {
-    return RankingPoint.findAll(ListArgs.toFindOptions(listArgs));
+    return RankingPoint.findAll({
+      ...ListArgs.toFindOptions(listArgs),
+      // Points of the games of a removed event stop counting (BAD-506): the required join on
+      // the paranoid Game model leaves them out.
+      include: [{ model: Game, attributes: [], required: true }],
+    });
   }
 
+  @Public()
   @ResolveField(() => Player, { nullable: true })
   async player(@Parent() rankingPoint: RankingPoint): Promise<Player | null> {
     return this.playerLoader.load(rankingPoint.playerId);
   }
 
+  @Public()
   @ResolveField(() => RankingSystem)
   async system(@Parent() rankingPoint: RankingPoint): Promise<RankingSystem> {
     const system = await this.rankingSystemService.getById(rankingPoint.systemId);
@@ -55,16 +64,13 @@ export class RankingPointResolver {
     return system;
   }
 
+  @Authorize(globalClaim(Permission.ResyncPoints))
   @Mutation(() => Boolean)
   async recalculateRankingPoints(
     @User() user: Player,
     @Args("gameId", { type: () => [ID] }) gameId: string[],
     @Args("systemId", { type: () => ID, nullable: true }) systemId: string
   ): Promise<boolean> {
-    if (!(await user.hasAnyPermission(["re-sync:points"]))) {
-      throw new UnauthorizedException(`You do not have permission to sync points`);
-    }
-
     // Do transaction
     const transaction = await this._sequelize.transaction();
     try {
