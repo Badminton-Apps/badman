@@ -2324,7 +2324,12 @@
             "successAdd": "Team is toegevoegd",
             "successEdit": "Team is bijgewerkt",
             "error": "Er is iets misgegaan. Probeer het opnieuw.",
-            "successAddSetBasePlayers": "Team is toegevoegd. Stel de basisspelers in bij de inschrijving."
+            "successAddSetBasePlayers": "Team is toegevoegd. Stel de basisspelers in bij de inschrijving.",
+            "enrollmentClosed": "De inschrijvingsperiode is afgelopen. Alleen Badminton Vlaanderen kan nu ploegen toevoegen of de afdeling wijzigen.",
+            "captainNotMember": "De kapitein moet een bevestigd lid van de club zijn.",
+            "locationNotOfClub": "De voorkeurslocatie moet van de club zijn.",
+            "permissionDenied": "Je hebt geen rechten om de ploegen van deze club te beheren.",
+            "savedEnrollmentRefused": "De ploeg is opgeslagen, maar de afdeling is niet gewijzigd."
           },
           "buttons": {
             "cancel": "Annuleren",
@@ -3240,7 +3245,7 @@
       },
       "deleteCompetitionDialog": {
         "title": "Competitie verwijderen?",
-        "body": "Weet je zeker dat je deze competitie wilt verwijderen? Als je bevestigt, worden alle gegevens met betrekking tot deze competitie permanent verwijderd.",
+        "body": "Weet je zeker dat je deze competitie wilt verwijderen? Ze verdwijnt uit Badman, samen met haar afdelingen en ontmoetingen.",
         "buttons": {
           "cancel": "Annuleren",
           "delete": "Verwijderen"
@@ -3414,7 +3419,7 @@
           },
           "deleteDivisionDialog": {
             "title": "Afdeling verwijderen?",
-            "body": "Weet je zeker dat je deze afdeling wilt verwijderen? Als je bevestigt, worden alle gegevens met betrekking tot deze afdeling permanent verwijderd.",
+            "body": "Weet je zeker dat je deze afdeling wilt verwijderen? Ze verdwijnt uit Badman, samen met haar ontmoetingen.",
             "buttons": {
               "cancel": "Annuleren",
               "delete": "Verwijderen"
@@ -3830,6 +3835,9 @@
         "permissionDenied": "Je mag niet beslissen over deze aanvraag.",
         "generic": "Er ging iets mis. Probeer het opnieuw."
       }
+    },
+    "errors": {
+      "reference": "Referentie: {reference}"
     }
   }
 }
