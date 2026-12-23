@@ -6,6 +6,7 @@ import {
   BelongsToGetAssociationMixinOptions,
   BelongsToSetAssociationMixin,
   CreationOptional,
+  DestroyOptions,
   HasOneGetAssociationMixin,
   HasOneSetAssociationMixin,
   InferAttributes,
@@ -13,7 +14,9 @@ import {
   SaveOptions,
 } from "sequelize";
 import {
+  BeforeBulkDestroy,
   BeforeCreate,
+  BeforeDestroy,
   BeforeUpdate,
   BelongsTo,
   Column,
@@ -34,6 +37,7 @@ import { Team } from "../team.model";
 import { DrawCompetition, SubEventCompetition } from "./competition";
 import { Standing } from "./standing.model";
 import { DrawTournament, SubEventTournament } from "./tournament";
+import { forceHardDestroy } from "../../soft-delete/hard-destroy";
 
 /**
  * Minimal interface — avoids importing from @badman/backend-competition-enrollment
@@ -68,6 +72,8 @@ interface IIndexCalculationService {
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
   tableName: "Entries",
   // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
@@ -82,6 +88,20 @@ export class EventEntry extends Model<
   InferAttributes<EventEntry>,
   InferCreationAttributes<EventEntry>
 > {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: EventEntry, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   private static _indexService: IIndexCalculationService | null = null;
 
   /**

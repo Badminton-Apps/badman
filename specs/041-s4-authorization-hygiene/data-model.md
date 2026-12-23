@@ -95,7 +95,7 @@ Constraint names differ between long-lived databases. The migration looks them u
 
 ## Unchanged on purpose
 
-Encounters, games, game-player memberships, entries, standings, memberships and ranking rows are not soft deleted. They keep their current lifecycle. The foreign key changes above stop encounters, teams, games, proposed dates and audit entries from disappearing when a player, location or court that they only refer to is removed.
+Game-player memberships, standings, memberships and ranking rows are not soft deleted. They keep their current lifecycle. The sub-events, draws, encounters, games and entries of a competition or tournament get a `deletedAt` only (BAD-506, 2026-12-23): removing the event hides them with the event's own `deletedAt`, so its games stop counting for the ranking and its encounters leave every list, as when the event was still hard deleted. Restoring the event shows the rows hidden at that moment again. The ranking points of those games are kept, so the ranking needs no recalculation. Every other `destroy()` of these rows (the sync, a team withdrawing) stays a hard delete through a before-destroy hook. The foreign key changes above stop encounters, teams, games, proposed dates and audit entries from disappearing when a player, location or court that they only refer to is removed.
 
 The keys from these rows to their owner stay `CASCADE`. Until soft delete (BAD-475) lands, deleting a player (`removePlayer`) still deletes that player's game memberships, entries, club and team memberships and ranking rows, and deleting a team without encounters still deletes its entries and memberships. Soft delete stops that, because `remove*` no longer deletes the row (2026-12-22, BAD-472).
 

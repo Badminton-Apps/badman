@@ -40,7 +40,12 @@ export class RankingPointResolver {
   @Public()
   @Query(() => [RankingPoint])
   async rankingPoints(@Args() listArgs: ListArgs): Promise<RankingPoint[]> {
-    return RankingPoint.findAll(ListArgs.toFindOptions(listArgs));
+    return RankingPoint.findAll({
+      ...ListArgs.toFindOptions(listArgs),
+      // Points of the games of a removed event stop counting (BAD-506): the required join on
+      // the paranoid Game model leaves them out.
+      include: [{ model: Game, attributes: [], required: true }],
+    });
   }
 
   @Public()

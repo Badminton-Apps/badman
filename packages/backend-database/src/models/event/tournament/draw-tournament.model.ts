@@ -1,4 +1,6 @@
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   Column,
   DataType,
@@ -12,9 +14,10 @@ import {
   Unique,
 } from "sequelize-typescript";
 import {
-  BuildOptions,
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
+  BuildOptions,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -32,13 +35,30 @@ import { Standing } from "../standing.model";
 import { EventEntry } from "../entry.model";
 import { Field, ID, Int, ObjectType } from "@nestjs/graphql";
 import { Relation } from "../../../wrapper";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 })
 @ObjectType({ description: "A DrawTournament" })
 export class DrawTournament extends Model {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: DrawTournament, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   constructor(values?: Partial<DrawTournament>, options?: BuildOptions) {
     super(values, options);
   }

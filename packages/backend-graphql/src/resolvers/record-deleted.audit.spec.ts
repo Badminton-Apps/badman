@@ -80,6 +80,10 @@ describe("audit entries for deletes (BAD-473)", () => {
     };
     jest.spyOn(EncounterCompetition, "findAll").mockResolvedValue([]);
     jest.spyOn(EventEntry, "findAll").mockResolvedValue([]);
+    // Removing an event also hides its tree (BAD-506, tested in backend-database): no tree here.
+    for (const model of [EventCompetition, EventTournament]) {
+      jest.spyOn(model as typeof Club, "findAll").mockResolvedValue([]);
+    }
     // removeClub needs a club without active teams.
     jest.spyOn(Team, "count").mockResolvedValue(0 as never);
     audit = jest.spyOn(AuditService, "record").mockResolvedValue(undefined);

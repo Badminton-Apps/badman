@@ -22,6 +22,7 @@ import {
   BelongsToManySetAssociationsMixin,
   BelongsToSetAssociationMixin,
   CreationOptional,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -35,6 +36,8 @@ import {
   InferCreationAttributes,
 } from "sequelize";
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   BelongsToMany,
   Column,
@@ -54,8 +57,11 @@ import { EventEntry } from "../entry.model";
 import { DrawCompetition } from "./draw-competition.model";
 import { EventCompetition } from "./event-competition.model";
 import { RankingGroupSubEventCompetitionMembership } from "./group-subevent-membership.model";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 })
 @ObjectType({ description: "A SubEventCompetition" })
@@ -63,6 +69,20 @@ export class SubEventCompetition extends Model<
   InferAttributes<SubEventCompetition>,
   InferCreationAttributes<SubEventCompetition>
 > {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: SubEventCompetition, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   @Field(() => ID)
   @Default(DataType.UUIDV4)
   @IsUUID(4)

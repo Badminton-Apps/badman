@@ -70,7 +70,8 @@ export class NotificationResolver {
     this.logger.debug(
       `[encounter] resolving encounter for notification id=${notification.id} linkType=${notification.linkType} linkId=${notification.linkId}`
     );
-    const encounter = await notification.getEncounter();
+    // The encounter of a removed event is hidden, but the notification about it stays (BAD-506).
+    const encounter = await notification.getEncounter({ paranoid: false });
     if (!encounter) {
       this.logger.warn(
         `[encounter] no encounter found for notification id=${notification.id} linkId=${notification.linkId}`

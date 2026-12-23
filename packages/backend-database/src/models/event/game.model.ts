@@ -62,6 +62,7 @@ import { Court } from "./court.model";
 import { GamePlayerMembership } from "./game-player.model";
 import { Logging } from "../system/logging.model";
 import { DrawTournament } from "./tournament";
+import { forceHardDestroy } from "../../soft-delete/hard-destroy";
 
 export const WINNER_STATUS = {
   NOT_YET_PLAYED: 0,
@@ -84,10 +85,26 @@ export const VALID_WINNER_VALUES = Object.values(WINNER_STATUS);
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
 } as TableOptions)
 @ObjectType({ description: "A Game" })
 export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<Game>> {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: Game, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   @Default(DataType.UUIDV4)
   @IsUUID(4)
   @PrimaryKey

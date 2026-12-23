@@ -9,6 +9,7 @@ import { Location } from "../models/event/location.model";
 import { EventTournament } from "../models/event/tournament/event-tournament.model";
 import { Player } from "../models/player.model";
 import { Team } from "../models/team.model";
+import { isEventTreeEntity, restoreEventTree, softDeleteEventTree } from "./event-tree";
 
 /**
  * Soft delete (BAD-475, spec 041 FR-022 to FR-025, research R11). These six models are
@@ -91,11 +92,28 @@ export async function softDelete(
   transaction: Transaction
 ): Promise<number> {
   if (ids.length === 0) return 0;
+  const at = new Date();
   // paranoid (the default) limits the update to records that are not deleted yet.
   const [count] = await MODELS[entity].update(
-    { deletedAt: new Date(), deletedById: actorId ?? null },
+    { deletedAt: at, deletedById: actorId ?? null },
     { where: { id: ids }, transaction, hooks: false }
   );
+  // A removed event hides its sub-events, draws, encounters, games and entries with it
+  // (BAD-506). Only the events this call removed: their "deletedAt" is `at`.
+  if (count > 0 && isEventTreeEntity(entity)) {
+    const removed = await softDeletableModel(entity).findAll({
+      attributes: ["id"],
+      where: { id: ids, deletedAt: at },
+      paranoid: false,
+      transaction,
+    });
+    await softDeleteEventTree(
+      entity,
+      removed.map((event) => (event as unknown as SoftDeletable).id),
+      at,
+      transaction
+    );
+  }
   return count;
 }
 
@@ -110,6 +128,11 @@ export async function restoreDeleted(
   transaction: Transaction
 ): Promise<boolean> {
   try {
+    // The tree of a removed event comes back with it (BAD-506): the rows hidden at the same
+    // moment, matched while the event still has its "deletedAt".
+    if (isEventTreeEntity(entity)) {
+      await restoreEventTree(entity, id, transaction);
+    }
     const [count] = await MODELS[entity].update(
       { deletedAt: null, deletedById: null },
       {
