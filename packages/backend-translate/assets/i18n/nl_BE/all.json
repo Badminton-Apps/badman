@@ -2323,7 +2323,8 @@
           "messages": {
             "successAdd": "Team is toegevoegd",
             "successEdit": "Team is bijgewerkt",
-            "error": "Er is iets misgegaan. Probeer het opnieuw."
+            "error": "Er is iets misgegaan. Probeer het opnieuw.",
+            "successAddSetBasePlayers": "Team is toegevoegd. Stel de basisspelers in bij de inschrijving."
           },
           "buttons": {
             "cancel": "Annuleren",

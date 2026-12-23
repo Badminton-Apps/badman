@@ -2604,7 +2604,8 @@
           "messages": {
             "successAdd": "Team is added",
             "successEdit": "Team is updated",
-            "error": "Something went wrong. Please try again."
+            "error": "Something went wrong. Please try again.",
+            "successAddSetBasePlayers": "Team is added. Set its base players in the enrollment."
           },
           "buttons": {
             "cancel": "Cancel",

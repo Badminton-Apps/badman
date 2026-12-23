@@ -2341,7 +2341,8 @@
       "teams": {
         "addEditTeamDialog": {
           "messages": {
-            "error": "Une erreur s'est produite. Veuillez réessayer."
+            "error": "Une erreur s'est produite. Veuillez réessayer.",
+            "successAddSetBasePlayers": "L'équipe a été ajoutée. Définissez ses joueurs de base dans l'inscription."
           }
         }
       },
