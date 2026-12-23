@@ -2,6 +2,7 @@ import { AssemblyInput, AssemblyOutput, AssemblyValidationService } from "@badma
 import { forClub, holds, LoggedIn, Permission, Public, User } from "@badman/backend-authorization";
 import {
   Assembly,
+  AssemblyData,
   EncounterCompetition,
   Player,
   PlayerRankingType,
@@ -29,6 +30,7 @@ import { badUserInput } from "../../../utils/bad-user-input";
 import { ErrorCode } from "../../../utils/error-codes";
 import { ENCOUNTER_ATTRIBUTES, getLineupAccess, getOwnSideAccess } from "./lineup-visibility";
 import { assertEncounterNotStarted, assertGameLeaderWindowOpen } from "./result-edit-window";
+import { syncTeamPlayersFromLineUp } from "../../team/team-player-list";
 import { Args, Mutation, Parent, Query, ResolveField, Resolver } from "@nestjs/graphql";
 
 @Resolver(() => AssemblyOutput)
@@ -262,11 +264,13 @@ export class AssemblyResolver {
           updateData.rankingDate = assemblyDb.rankingDate ?? rankingDate;
         }
 
-        const updatedAssembly = mergeLineUp(assemblyDb.assembly, assembly);
+        const storedLineUp = assemblyDb.assembly;
+        const updatedAssembly = mergeLineUp(storedLineUp, assembly);
 
         updateData.assembly = updatedAssembly;
 
         const updated = await assemblyDb.update(updateData);
+        await this._syncTeamPlayers(team.id, encounter.id, storedLineUp, updatedAssembly, started);
         await this._refreshEncounterGames(assembly.encounterId);
         return updated;
       }
@@ -274,11 +278,32 @@ export class AssemblyResolver {
       this.logger.debug(
         `CREATED: A new assembly for encounter with ID ${assembly.encounterId} was created.`
       );
+      await this._syncTeamPlayers(team.id, encounter.id, undefined, assemblyDb.assembly, started);
       await this._refreshEncounterGames(assembly.encounterId);
       return assemblyDb;
     } catch (error) {
       this.logger.error(error);
       return null;
+    }
+  }
+
+  /**
+   * Puts the line-up's players on the team's player list and takes off those who left it
+   * (BAD-497). The line-up is already saved: a failure here is logged and reported, and does
+   * not undo the save.
+   */
+  private async _syncTeamPlayers(
+    teamId: string,
+    encounterId: string,
+    before: AssemblyData | null | undefined,
+    after: AssemblyData | null | undefined,
+    started: boolean
+  ) {
+    try {
+      await syncTeamPlayersFromLineUp({ teamId, encounterId, before, after, started });
+    } catch (error) {
+      this.logger.error(`Could not update the player list of team ${teamId}`, error);
+      Sentry.captureException(error);
     }
   }
 

@@ -1,4 +1,4 @@
-import { Club, Team, TeamPlayerMembership } from "@badman/backend-database";
+import { Club, Team } from "@badman/backend-database";
 import { Injectable, Logger } from "@nestjs/common";
 import { v4 as uuid } from "uuid";
 import { Transaction } from "sequelize";
@@ -15,7 +15,6 @@ export interface UpsertTeamCoreArgs {
   preferredDay?: string | null;
   preferredTime?: string | null;
   prefferedLocationId?: string | null;
-  players: string[];
   txId: string;
   /** The team's index in the submit input; refusals carry it as `inputIndex`. */
   txIndex: number;
@@ -58,7 +57,6 @@ export class TeamWriteService {
     preferredDay,
     preferredTime,
     prefferedLocationId,
-    players,
     txId,
     txIndex,
     allowOtherClubLink = false,
@@ -152,35 +150,8 @@ export class TeamWriteService {
       alreadyExisted = true;
     }
 
-    // sync TeamPlayerMembership rows
-    const currentMemberships = await TeamPlayerMembership.findAll({
-      where: { teamId: team.id, end: null as unknown as Date },
-      transaction,
-    });
-    const currentPlayerIds = currentMemberships
-      .map((m) => m.playerId)
-      .filter((p): p is string => p !== undefined);
-
-    const toAdd = players.filter((pid) => !currentPlayerIds.includes(pid));
-    const toRemove = currentPlayerIds.filter((pid) => !players.includes(pid));
-
-    if (toAdd.length > 0) {
-      await Promise.all(
-        toAdd.map((playerId) =>
-          TeamPlayerMembership.create(
-            { teamId: team.id, playerId, start: new Date() },
-            { transaction }
-          )
-        )
-      );
-    }
-
-    if (toRemove.length > 0) {
-      await TeamPlayerMembership.update(
-        { end: new Date() },
-        { where: { teamId: team.id, playerId: toRemove }, transaction }
-      );
-    }
+    // The enrollment no longer writes the team's player list: base players are not put on it,
+    // the list fills from line-ups and the club's own edits (S1-V6, BAD-497).
 
     return { teamId: team.id as string, link: resolvedLink, alreadyExisted };
   }

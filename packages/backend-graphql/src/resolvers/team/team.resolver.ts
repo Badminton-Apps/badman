@@ -37,6 +37,7 @@ import {
   mergeBaseLevels,
   SubEventTypeEnum,
   TeamMembershipType,
+  TeamPlayerAddedVia,
   LoggingAction,
 } from "@badman/utils";
 import { BadRequestException, Logger, NotFoundException } from "@nestjs/common";
@@ -228,7 +229,8 @@ export class TeamsResolver {
             });
           }
           await teamDb.addPlayer(dbPlayer, {
-            through: { membershipType: player.membershipType, start: new Date() },
+            // One list per team: regular/backup is no longer asked (S1-V6, BAD-497).
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         })
@@ -628,7 +630,7 @@ export class TeamsResolver {
             transaction,
           });
           await dbTeam.addPlayers(addPlayers, {
-            through: { start: new Date() },
+            through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
             transaction,
           });
         }
@@ -901,9 +903,7 @@ export class TeamsResolver {
     }
 
     await team.addPlayer(player, {
-      through: {
-        start: new Date(),
-      },
+      through: { addedVia: TeamPlayerAddedVia.MANUAL, start: new Date() },
     });
 
     return team;
@@ -1253,7 +1253,10 @@ export class TeamsResolver {
     teamClaim(Permission.EditTeam, (args: { teamId: string }) => args.teamId),
     globalClaim(Permission.EditAnyClub)
   )
-  @Mutation(() => PlayerWithTeamMembershipType)
+  @Mutation(() => PlayerWithTeamMembershipType, {
+    deprecationReason:
+      "There is one player list per team; regular and backup are no longer told apart (BAD-497).",
+  })
   async updateTeamPlayerMembership(
     @Args("teamId", { type: () => ID }) teamId: string,
     @Args("playerId", { type: () => ID }) playerId: string,

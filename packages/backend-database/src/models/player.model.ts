@@ -522,7 +522,10 @@ export class PlayerTeamInput {
   @Field(() => String)
   id!: string;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    deprecationReason: "Ignored: there is one player list per team (BAD-497).",
+  })
   membershipType?: Relation<TeamMembershipType>;
   @Field(() => String, { nullable: true })
   fullName?: Relation<TeamMembershipType>;

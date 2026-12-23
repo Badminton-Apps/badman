@@ -2,6 +2,7 @@
 
 <!--
 Versions (newest first):
+- v1.24 — 2026-12-23 — Add "Team: `membershipType` (regular/backup) still stored and in the API" (BAD-497).
 - v1.23 — 2026-12-22 — Remove "Authorization: transition to declared policies": unclassified errors reach a deployed API's clients with a generic message (BAD-477).
 - v1.22 — 2026-12-22 — Add "Authorization: some reads stay open until the frontend handles a refusal" (BAD-486).
 - v1.21 — 2026-12-22 — Add "Rate limit and query cost: counts per API process, root lists without a page size" (BAD-487).
@@ -84,6 +85,7 @@ Versions (newest first):
 | [GraphQL: older update inputs still use OmitType](#graphql-older-update-inputs-still-use-omittype) | Backend | `packages/backend-database/src/models/**/*.model.ts` | ~1 hour per input | the next change to such an input or its update mutation | open |
 | [Line-up visibility: lists are filtered after paging](#line-up-visibility-lists-are-filtered-after-paging) | Backend | `packages/backend-graphql/src/resolvers/player/player.resolver.ts`, `packages/backend-graphql/src/resolvers/game/game.resolver.ts` | ~1 day | A client pages through `Player.games` or `games` and relies on full pages | open |
 | [Rate limit and query cost: counts per API process, root lists without a page size](#rate-limit-and-query-cost-counts-per-api-process-root-lists-without-a-page-size) | Backend | `apps/api/src/rate-limit.ts`, `packages/backend-graphql/src/query-limits/query-limits.ts`, `packages/backend-graphql/src/utils/list.args.ts` | ~half day each | the API runs on more than one instance, or a query without `take` shows up in slow-request traces | open |
+| [Team: `membershipType` (regular/backup) still stored and in the API](#team-membershiptype-regularbackup-still-stored-and-in-the-api) | Backend | `public."TeamPlayerMemberships".membershipType`, `TeamPlayerMembership.membershipType`, `PlayerTeamInput.membershipType`, `updateTeamPlayerMembership` | ~1 hour | the frontend no longer reads or sends `membershipType` | open |
 | [Turborepo migration deferrals (feature 036)](#turborepo-migration-deferrals-feature-036)                                        | Backend  | `turbo.json`, root `package.json`, `eslint.config.js`                                                                                          | 3 small PRs                      | CI slowness (remote cache), nestjs-i18n upgrade need, or lint-tightening push                                                | open   |
 
 ---
@@ -260,6 +262,14 @@ Versions (newest first):
 - **What**: every read now declares who may read it, but a few reads that the security assessment listed are declared `@Public()` as they were, although they could be limited to logged-in users or the clubs involved. The list is kept on BAD-486, not in this public repository.
 - **Why we shipped it**: the frontend shows these reads today, also on pages that do not require a login, and a refused field is an error it does not handle yet. Closing them first would break screens.
 - **Fix**: let the frontend request these fields only where the user may see them and handle `PERMISSION_DENIED` on a field, then give each read its marker (or hide the value inside the resolver), with a test per caller.
+- **Status**: open. **Owner**: unowned.
+
+### Team: `membershipType` (regular/backup) still stored and in the API
+
+- **Where**: the `membershipType` column and enum of `public."TeamPlayerMemberships"`, the `membershipType` field on `TeamPlayerMembership` and `PlayerTeamInput`, and the `updateTeamPlayerMembership` mutation. Rule: [`team-player-list-rules.md`](team-player-list-rules.md).
+- **What**: since BAD-497 a team has one player list; nothing reads the regular/backup split any more and new rows get the default `REGULAR`. The column, the fields (deprecated) and the mutation are still there.
+- **Why we shipped it**: the frontend in production still selects `membershipType`, and migrations run before the new code is deployed.
+- **Fix**: once the frontend no longer reads or sends it, remove the fields and the mutation, then drop the column and its enum type in a later release.
 - **Status**: open. **Owner**: unowned.
 
 ## Frontend

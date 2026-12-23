@@ -1,4 +1,4 @@
-import { TeamMembershipType } from "@badman/utils";
+import { TeamMembershipType, TeamPlayerAddedVia } from "@badman/utils";
 import { Field, ID, ObjectType } from "@nestjs/graphql";
 import { BuildOptions } from "sequelize";
 import {
@@ -51,9 +51,26 @@ export class TeamPlayerMembership extends Model {
   teamId?: string;
 
   @Default(TeamMembershipType.REGULAR)
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    deprecationReason:
+      "There is one player list per team; regular and backup are no longer told apart (BAD-497).",
+  })
   @Column(DataType.ENUM(...Object.keys(TeamMembershipType)))
   membershipType?: Relation<TeamMembershipType>;
+
+  /**
+   * How the player joined the list (BAD-497): put on a line-up, or added by the club. Only a
+   * player who joined through a line-up leaves the list again when taken off it.
+   * Keep in sync with database/migrations/20261223110000-team_player_added_via.js.
+   */
+  @Default(TeamPlayerAddedVia.MANUAL)
+  @AllowNull(false)
+  @Field(() => String, {
+    description: "How the player joined the team's list: LINEUP (put on a line-up) or MANUAL.",
+  })
+  @Column(DataType.ENUM(...Object.values(TeamPlayerAddedVia)))
+  addedVia?: Relation<TeamPlayerAddedVia>;
 
   @Column(DataType.DATE)
   end?: Date;

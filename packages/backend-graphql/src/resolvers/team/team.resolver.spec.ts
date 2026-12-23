@@ -27,7 +27,12 @@ const teamAssociationServiceStub = (): Partial<TeamAssociationService> => ({
   getEntry: jest.fn().mockResolvedValue(null),
   getPlayers: jest.fn().mockResolvedValue([]),
 });
-import { LoggingAction, membershipCheckInstant, SubEventTypeEnum } from "@badman/utils";
+import {
+  LoggingAction,
+  membershipCheckInstant,
+  SubEventTypeEnum,
+  TeamPlayerAddedVia,
+} from "@badman/utils";
 import { Op } from "sequelize";
 import { ErrorCode } from "../../utils";
 import { TeamsResolver } from "./team.resolver";
@@ -496,6 +501,26 @@ describe("TeamsResolver.createTeam", () => {
     });
     expect(findOneSpy).not.toHaveBeenCalled(); // no link → no idempotency lookup
     expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the players on the one team list as added by hand, ignoring regular/backup (BAD-497)", async () => {
+    const user = userWithPermission(true);
+    const created = stubCreatedTeam();
+    const player = { id: "player-1" } as Player;
+    jest.spyOn(Club, "findByPk").mockResolvedValue(stubClub());
+    jest.spyOn(Team, "create").mockResolvedValue(created);
+    jest.spyOn(Player, "findAll").mockResolvedValue([player]);
+
+    await resolver.createTeam(
+      baseInput({ players: [{ id: "player-1", membershipType: "BACKUP" } as never] }),
+      false,
+      user
+    );
+
+    expect(created._addPlayer).toHaveBeenCalledWith(player, {
+      through: { addedVia: TeamPlayerAddedVia.MANUAL, start: expect.any(Date) },
+      transaction: mockTransaction,
+    });
   });
 
   it("returns PLAYER_NOT_FOUND when a roster player id does not exist", async () => {
@@ -1110,6 +1135,37 @@ describe("TeamsResolver.updateTeam", () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it("adds the club's new players to the list as added by hand (BAD-497)", async () => {
+    const addPlayers = jest.fn().mockResolvedValue(undefined);
+    const dbTeam = stubDbTeam({ addPlayers } as never);
+    jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+    const added = { id: "p-new" } as Player;
+    jest.spyOn(Player, "findAll").mockResolvedValue([added]);
+
+    await resolver.updateTeam(
+      baseInput({ players: [{ id: "p-new" }] as never }),
+      testPlayer(["club-uuid_edit:club"]) as unknown as Player
+    );
+
+    expect(addPlayers).toHaveBeenCalledWith([added], {
+      through: { addedVia: TeamPlayerAddedVia.MANUAL, start: expect.any(Date) },
+      transaction: mockTransaction,
+    });
+  });
+
+  it("adds a single player to the list as added by hand (BAD-497)", async () => {
+    const addPlayer = jest.fn().mockResolvedValue(undefined);
+    jest.spyOn(Team, "findByPk").mockResolvedValue({ id: "team-uuid", addPlayer } as never);
+    const player = { id: "p-new" } as Player;
+    jest.spyOn(Player, "findByPk").mockResolvedValue(player);
+
+    await resolver.addPlayerFromTeam("team-uuid", "p-new");
+
+    expect(addPlayer).toHaveBeenCalledWith(player, {
+      through: { addedVia: TeamPlayerAddedVia.MANUAL, start: expect.any(Date) },
+    });
+  });
 
   describe("scope fields (BAD-469)", () => {
     const OTHER_CLUB = "11111111-2222-4333-8444-555555555555";

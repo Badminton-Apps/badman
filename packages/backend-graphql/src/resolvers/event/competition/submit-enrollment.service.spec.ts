@@ -138,6 +138,17 @@ describe("SubmitEnrollmentService", () => {
     expect(asked).toContainEqual(["edit-any:club"]);
   });
 
+  it("does not put the base players on the team's player list (S1-V6, BAD-497)", async () => {
+    await service.run({
+      input: makeInput({ teams: [makeTeam({ basePlayers: ["p1"], players: ["p1"] })] }),
+      user: fakeUser,
+      confirmed: false,
+      transaction: fakeTransaction,
+    });
+
+    expect(teamWriteService.upsertTeamCore.mock.calls[0][0]).not.toHaveProperty("players");
+  });
+
   // ── Happy path ─────────────────────────────────────────────────────────────
 
   it("happy path — 1 new team — returns full result", async () => {
