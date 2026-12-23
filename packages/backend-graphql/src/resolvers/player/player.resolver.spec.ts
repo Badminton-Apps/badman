@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import { enrollmentSeason, LoggingAction } from "@badman/utils";
 import { Test, TestingModule } from "@nestjs/testing";
 import { authorizationOutcome, testPlayer, expectRequiresAny } from "@badman/backend-authorization";
@@ -525,11 +526,50 @@ describe("PlayersResolver — teams (BAD-415, S2 B2)", () => {
   });
 
   it("keeps the per-player query for operators or paging", async () => {
+    jest.spyOn(Team, "findAll").mockResolvedValue([]);
     await resolver.teams(player, { where: { season: { $gte: 2024 } } } as never);
     await resolver.teams(player, { where: { season: 2025 }, take: 1 } as never);
 
     expect(loader.teams).not.toHaveBeenCalled();
     expect(player.getTeams).toHaveBeenCalledTimes(2);
+  });
+
+  describe("captained teams on the per-player query (BAD-497, F4)", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it("adds the teams the player captains, once, without a membership", async () => {
+      const findAll = jest
+        .spyOn(Team, "findAll")
+        .mockResolvedValue([{ id: "per-player" }, { id: "captained" }] as Team[]);
+
+      const teams = await resolver.teams(player, {
+        where: { season: { $gte: 2024 } },
+        order: [{ field: "name", direction: "ASC" }],
+      } as never);
+
+      expect(findAll).toHaveBeenCalledWith({
+        where: { [Op.and]: [{ season: { [Op.gte]: 2024 } }, { captainId: "p1" }] },
+      });
+      expect((teams as Team[]).map((t) => t.id)).toEqual(["per-player", "captained"]);
+    });
+
+    it("leaves captained teams out of a paged query", async () => {
+      const findAll = jest.spyOn(Team, "findAll");
+
+      await resolver.teams(player, { where: { season: 2025 }, take: 1 } as never);
+
+      expect(findAll).not.toHaveBeenCalled();
+    });
+
+    it("leaves them out when the filter is on the membership", async () => {
+      const findAll = jest.spyOn(Team, "findAll");
+
+      await resolver.teams(player, {
+        where: { "$TeamPlayerMembership.membershipType$": "REGULAR" },
+      } as never);
+
+      expect(findAll).not.toHaveBeenCalled();
+    });
   });
 });
 

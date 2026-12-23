@@ -37,6 +37,9 @@ export class TeamPlayerMembership extends Model {
   @ForeignKey(() => Player)
   @AllowNull(false)
   @Index("player_team_index")
+  // BAD-497: a player is on a team's list once; keep in sync with
+  // database/migrations/20261223110100-team_player_unique.js
+  @Index({ name: "team_player_memberships_player_team_key", unique: true })
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   playerId?: string;
@@ -46,6 +49,7 @@ export class TeamPlayerMembership extends Model {
   @Index("player_team_index")
   // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
   @Index("team_player_memberships_team_idx")
+  @Index({ name: "team_player_memberships_player_team_key", unique: true })
   @Field(() => ID, { nullable: true })
   @Column(DataType.UUIDV4)
   teamId?: string;

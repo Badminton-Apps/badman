@@ -26,6 +26,7 @@ import {
 } from "@nestjs/common";
 import * as Sentry from "@sentry/nestjs";
 import { GraphQLError } from "graphql";
+import { Sequelize } from "sequelize-typescript";
 import { badUserInput } from "../../../utils/bad-user-input";
 import { ErrorCode } from "../../../utils/error-codes";
 import { ENCOUNTER_ATTRIBUTES, getLineupAccess, getOwnSideAccess } from "./lineup-visibility";
@@ -39,7 +40,8 @@ export class AssemblyResolver {
   constructor(
     private assemblyService: AssemblyValidationService,
     private readonly rankingSystemService: RankingSystemService,
-    private readonly encounterGamesService: EncounterGamesGenerationService
+    private readonly encounterGamesService: EncounterGamesGenerationService,
+    private readonly _sequelize: Sequelize
   ) {}
 
   @Public()
@@ -270,7 +272,14 @@ export class AssemblyResolver {
         updateData.assembly = updatedAssembly;
 
         const updated = await assemblyDb.update(updateData);
-        await this._syncTeamPlayers(team.id, encounter.id, storedLineUp, updatedAssembly, started);
+        await this._syncTeamPlayers(
+          user.id,
+          team.id,
+          encounter.id,
+          storedLineUp,
+          updatedAssembly,
+          started
+        );
         await this._refreshEncounterGames(assembly.encounterId);
         return updated;
       }
@@ -278,7 +287,14 @@ export class AssemblyResolver {
       this.logger.debug(
         `CREATED: A new assembly for encounter with ID ${assembly.encounterId} was created.`
       );
-      await this._syncTeamPlayers(team.id, encounter.id, undefined, assemblyDb.assembly, started);
+      await this._syncTeamPlayers(
+        user.id,
+        team.id,
+        encounter.id,
+        undefined,
+        assemblyDb.assembly,
+        started
+      );
       await this._refreshEncounterGames(assembly.encounterId);
       return assemblyDb;
     } catch (error) {
@@ -293,6 +309,7 @@ export class AssemblyResolver {
    * not undo the save.
    */
   private async _syncTeamPlayers(
+    actorId: string,
     teamId: string,
     encounterId: string,
     before: AssemblyData | null | undefined,
@@ -300,7 +317,14 @@ export class AssemblyResolver {
     started: boolean
   ) {
     try {
-      await syncTeamPlayersFromLineUp({ teamId, encounterId, before, after, started });
+      await syncTeamPlayersFromLineUp(this._sequelize, {
+        teamId,
+        encounterId,
+        before,
+        after,
+        started,
+        actorId,
+      });
     } catch (error) {
       this.logger.error(`Could not update the player list of team ${teamId}`, error);
       Sentry.captureException(error);

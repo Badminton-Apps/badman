@@ -14,6 +14,7 @@ import { RankingSystemService } from "@badman/backend-ranking";
 import * as Sentry from "@sentry/nestjs";
 import { AssemblyResolver, mergeLineUp } from "./assembly.resolver";
 import { ErrorCode } from "../../../utils/error-codes";
+import { Sequelize } from "sequelize-typescript";
 import { alsoRunInTimezone } from "../../../../../../jest.also-run-in-timezone";
 import { syncTeamPlayersFromLineUp } from "../../team/team-player-list";
 
@@ -27,6 +28,8 @@ describe("AssemblyResolver", () => {
   let mockAssemblyService: { validate: jest.Mock; anyRuleBlocks: jest.Mock };
   let mockRankingSystemService: { getPrimary: jest.Mock; getById: jest.Mock };
   let mockEncounterGamesService: { generateGames: jest.Mock };
+
+  const fakeSequelize = { transaction: jest.fn() };
 
   const buildUser = (id = "user-uuid", allowed = true) =>
     ({
@@ -49,6 +52,7 @@ describe("AssemblyResolver", () => {
         { provide: AssemblyValidationService, useValue: mockAssemblyService },
         { provide: RankingSystemService, useValue: mockRankingSystemService },
         { provide: EncounterGamesGenerationService, useValue: mockEncounterGamesService },
+        { provide: Sequelize, useValue: fakeSequelize },
       ],
     }).compile();
 
@@ -992,26 +996,32 @@ describe("AssemblyResolver", () => {
 
         await resolver.createAssembly(buildUser(), { ...input, single1: "p1" });
 
-        expect(sync).toHaveBeenCalledWith({
+        expect(sync).toHaveBeenCalledWith(fakeSequelize, {
           teamId: "t-uuid",
           encounterId: "enc-uuid",
           before: undefined,
           after: { single1: "p1" },
           started: false,
+          actorId: "user-uuid",
         });
       });
 
       it("passes the stored line-up and the new one when the line-up changes", async () => {
+        // Like a real update, the row holds the new line-up afterwards (F5).
         const existing = {
           id: "a-existing",
           assembly: { single1: "p1", single2: "p2" },
-          update: jest.fn().mockResolvedValue({ id: "a-existing" }),
-        } as unknown as Assembly;
+        } as unknown as Assembly & { update: jest.Mock };
+        existing.update = jest.fn(async (data: Partial<Assembly>) => {
+          existing.assembly = data.assembly;
+          return existing;
+        });
         jest.spyOn(Assembly, "findOrCreate").mockResolvedValue([existing, false]);
 
         await resolver.createAssembly(buildUser(), { ...input, single1: "p9" });
 
         expect(sync).toHaveBeenCalledWith(
+          fakeSequelize,
           expect.objectContaining({
             before: { single1: "p1", single2: "p2" },
             after: expect.objectContaining({ single1: "p9", single2: "p2" }),

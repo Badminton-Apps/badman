@@ -15,6 +15,7 @@ import {
   Player,
   Team,
   TeamNewInput,
+  TeamPlayerMembership,
   TeamUpdateInput,
 } from "@badman/backend-database";
 import { IndexCalculationInput, IndexCalculationService } from "@badman/backend-enrollment";
@@ -521,6 +522,22 @@ describe("TeamsResolver.createTeam", () => {
       through: { addedVia: TeamPlayerAddedVia.MANUAL, start: expect.any(Date) },
       transaction: mockTransaction,
     });
+  });
+
+  it("adds a player sent twice once (BAD-497)", async () => {
+    const created = stubCreatedTeam();
+    const player = { id: "player-1" } as Player;
+    jest.spyOn(Club, "findByPk").mockResolvedValue(stubClub());
+    jest.spyOn(Team, "create").mockResolvedValue(created);
+    jest.spyOn(Player, "findAll").mockResolvedValue([player]);
+
+    await resolver.createTeam(
+      baseInput({ players: [{ id: "player-1" }, { id: "player-1" }] as never }),
+      false,
+      userWithPermission(true)
+    );
+
+    expect(created._addPlayer).toHaveBeenCalledTimes(1);
   });
 
   it("returns PLAYER_NOT_FOUND when a roster player id does not exist", async () => {
@@ -1159,12 +1176,29 @@ describe("TeamsResolver.updateTeam", () => {
     jest.spyOn(Team, "findByPk").mockResolvedValue({ id: "team-uuid", addPlayer } as never);
     const player = { id: "p-new" } as Player;
     jest.spyOn(Player, "findByPk").mockResolvedValue(player);
+    jest.spyOn(TeamPlayerMembership, "update").mockResolvedValue([0] as never);
 
     await resolver.addPlayerFromTeam("team-uuid", "p-new");
 
     expect(addPlayer).toHaveBeenCalledWith(player, {
       through: { addedVia: TeamPlayerAddedVia.MANUAL, start: expect.any(Date) },
     });
+  });
+
+  it("keeps the start of a player already on the list and marks them added by hand (BAD-497, F9)", async () => {
+    const addPlayer = jest.fn();
+    jest.spyOn(Team, "findByPk").mockResolvedValue({ id: "team-uuid", addPlayer } as never);
+    jest.spyOn(Player, "findByPk").mockResolvedValue({ id: "p-lineup" } as Player);
+    const update = jest.spyOn(TeamPlayerMembership, "update").mockResolvedValue([1] as never);
+
+    await resolver.addPlayerFromTeam("team-uuid", "p-lineup");
+
+    expect(update).toHaveBeenCalledWith(
+      { addedVia: TeamPlayerAddedVia.MANUAL, end: null },
+      { where: { teamId: "team-uuid", playerId: "p-lineup" } }
+    );
+    expect(update.mock.calls[0][0]).not.toHaveProperty("start");
+    expect(addPlayer).not.toHaveBeenCalled();
   });
 
   describe("scope fields (BAD-469)", () => {
