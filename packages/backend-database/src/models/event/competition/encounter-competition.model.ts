@@ -3,6 +3,7 @@ import {
   BelongsToGetAssociationMixin,
   BelongsToSetAssociationMixin,
   CreationOptional,
+  DestroyOptions,
   HasManyAddAssociationMixin,
   HasManyAddAssociationsMixin,
   HasManyCountAssociationsMixin,
@@ -17,6 +18,8 @@ import {
   Op,
 } from "sequelize";
 import {
+  BeforeBulkDestroy,
+  BeforeDestroy,
   BelongsTo,
   Column,
   DataType,
@@ -39,9 +42,12 @@ import { Location } from "../location.model";
 import { Assembly } from "./assembly.model";
 import { DrawCompetition } from "./draw-competition.model";
 import { EncounterChange } from "./encounter-change";
+import { forceHardDestroy } from "../../../soft-delete/hard-destroy";
 
 @Table({
   timestamps: true,
+  // Hidden together with a removed event (BAD-506); destroy() stays a hard delete.
+  paranoid: true,
   schema: "event",
   // S2 (BAD-412): keep in sync with database/migrations/20261130100000-add_s2_missing_indexes.js
   indexes: [
@@ -55,6 +61,20 @@ export class EncounterCompetition extends Model<
   InferAttributes<EncounterCompetition>,
   InferCreationAttributes<EncounterCompetition>
 > {
+  /** Set when its event is removed (BAD-506); cleared when the event is restored. */
+  declare deletedAt?: Date | null;
+
+  // A destroy() stays a hard delete (BAD-506): only removing the event hides these rows.
+  @BeforeDestroy
+  static hardDestroy(_instance: EncounterCompetition, options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
+  @BeforeBulkDestroy
+  static hardBulkDestroy(options: DestroyOptions) {
+    forceHardDestroy(options);
+  }
+
   @Field(() => ID)
   @Default(DataType.UUIDV4)
   @IsUUID(4)

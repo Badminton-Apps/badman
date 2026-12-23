@@ -56,12 +56,14 @@ async function removeTagged() {
   const teamIds = teams.map((t) => t.id);
   const encounters = await EncounterCompetition.findAll({
     where: { [Op.or]: [{ homeTeamId: teamIds }, { awayTeamId: teamIds }] },
+    // Hidden ones too (BAD-506): a hidden encounter still holds the team's foreign key.
+    paranoid: false,
   });
   const encounterIds = encounters.map((e) => e.id);
   const changes = await EncounterChange.findAll({ where: { encounterId: encounterIds } });
 
   await Logging.destroy({ where: { meta: { tag: TAG } } as never, hooks: false });
-  await Game.destroy({ where: { linkId: encounterIds }, hooks: false });
+  await Game.destroy({ where: { linkId: encounterIds }, hooks: false, force: true });
   await EncounterChangeDate.destroy({
     where: { encounterChangeId: changes.map((c) => c.id) },
     hooks: false,
@@ -70,7 +72,7 @@ async function removeTagged() {
     where: { id: changes.map((c) => c.id) },
     hooks: false,
   });
-  await EncounterCompetition.destroy({ where: { id: encounterIds }, hooks: false });
+  await EncounterCompetition.destroy({ where: { id: encounterIds }, hooks: false, force: true });
   await Team.destroy({ where: { id: teamIds }, hooks: false, force: true });
   const locations = await Location.findAll({ where: { clubId: clubIds } });
   await Court.destroy({

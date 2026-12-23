@@ -90,6 +90,18 @@ describe("NotificationResolver", () => {
     });
   });
 
+  describe("encounter (field)", () => {
+    it("still shows the encounter of a removed event (BAD-506)", async () => {
+      // A removed event hides its encounters, but the notification about one stays.
+      const encounter = { id: "e-1" };
+      const getEncounter = jest.fn().mockResolvedValue(encounter);
+      const n = { id: "n-1", linkId: "e-1", getEncounter } as unknown as Notification;
+
+      expect(await resolver.encounter(n)).toBe(encounter);
+      expect(getEncounter).toHaveBeenCalledWith({ paranoid: false });
+    });
+  });
+
   describe("updateNotification (mutation)", () => {
     it("throws NotFoundException when notification not found", async () => {
       jest.spyOn(Notification, "findByPk").mockResolvedValue(null);

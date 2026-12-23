@@ -6,6 +6,8 @@ import {
   EventTournament,
   Location,
   Player,
+  SubEventCompetition,
+  SubEventTournament,
   Team,
 } from "@badman/backend-database";
 import { LoggingAction } from "@badman/utils";
@@ -167,6 +169,11 @@ describe("SoftDeleteResolver (BAD-475)", () => {
     const record = { id: ID, deletedAt: DELETED_AT, reload: jest.fn().mockResolvedValue("back") };
     jest.spyOn(model as typeof Club, "findByPk").mockResolvedValue(record as never);
     const update = jest.spyOn(model as typeof Club, "update").mockResolvedValue([1] as never);
+    // An event's tree comes back with it (BAD-506, tested in backend-database): no tree here.
+    for (const subEvent of [SubEventCompetition, SubEventTournament]) {
+      jest.spyOn(subEvent as unknown as typeof Club, "findAll").mockResolvedValue([]);
+      jest.spyOn(subEvent as unknown as typeof Club, "update").mockResolvedValue([0] as never);
+    }
 
     await expect(resolver[method](admin, ID)).resolves.toBe("back");
 

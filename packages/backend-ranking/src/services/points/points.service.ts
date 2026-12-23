@@ -143,19 +143,26 @@ export class PointsService {
       },
     };
 
+    // The games of a removed event are hidden (BAD-506), but they keep their points, so that a
+    // restore makes them count again without a recalculation: this period's points were just
+    // deleted, so they are calculated too (paranoid: false on the games and their parents).
+
     const gamesC = await Game.findAll({
       where,
       attributes: ["id", "playedAt", "gameType", "winner", "set1Team1", "set1Team2"],
+      paranoid: false,
       include: [
         {
           required: true,
           model: EncounterCompetition,
           attributes: ["id"],
+          paranoid: false,
           include: [
             {
               model: DrawCompetition,
               required: true,
               attributes: ["id"],
+              paranoid: false,
               where: {
                 subeventId: subEventsC,
               },
@@ -169,11 +176,13 @@ export class PointsService {
     const gamesT = await Game.findAll({
       where,
       attributes: ["id", "playedAt", "gameType", "winner", "set1Team1", "set1Team2"],
+      paranoid: false,
       include: [
         {
           model: DrawTournament,
           attributes: ["id"],
           required: true,
+          paranoid: false,
           where: {
             subeventId: subEventsT,
           },
@@ -189,9 +198,11 @@ export class PointsService {
     let subEventsC: string[] = [];
     let subEventsT: string[] = [];
     for (const group of groups) {
+      // Removed events too (BAD-506): see _getGames.
       const c = await group.getSubEventCompetitions({
         transaction,
         attributes: ["id"],
+        paranoid: false,
       });
 
       if ((c?.length ?? 0) > 0) {
@@ -201,6 +212,7 @@ export class PointsService {
       const t = await group.getSubEventTournaments({
         transaction,
         attributes: ["id"],
+        paranoid: false,
       });
       if ((t?.length ?? 0) > 0) {
         subEventsT = subEventsT.concat(t?.map((s) => s.id));

@@ -1,7 +1,7 @@
 import { expectRequiresAny } from "@badman/backend-authorization";
 import { Test, TestingModule } from "@nestjs/testing";
 import { Sequelize } from "sequelize-typescript";
-import { Player, RankingPoint } from "@badman/backend-database";
+import { Game, Player, RankingPoint } from "@badman/backend-database";
 import { PointsService, RankingSystemService } from "@badman/backend-ranking";
 import { PlayerLoaderService } from "../../loaders";
 import { RankingPointResolver } from "./rankingPoint.resolver";
@@ -42,6 +42,22 @@ describe("RankingPointResolver — player ResolveField", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe("rankingPoints (query)", () => {
+    it("leaves out the points of games of a removed event (BAD-506)", async () => {
+      const findAll = jest.spyOn(RankingPoint, "findAll").mockResolvedValue([]);
+
+      await resolver.rankingPoints({ where: { playerId: "p1" } } as never);
+
+      // A required join on the paranoid Game model drops points of hidden games.
+      expect(findAll).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { playerId: "p1" },
+          include: [{ model: Game, attributes: [], required: true }],
+        })
+      );
+    });
   });
 
   describe("player ResolveField", () => {

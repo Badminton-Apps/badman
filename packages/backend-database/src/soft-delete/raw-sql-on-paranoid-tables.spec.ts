@@ -16,14 +16,14 @@ const REVIEWED: Record<string, { tables: Record<string, number>; filtered: numbe
       why: "a search finds active players only, like the paranoid model",
     },
     "packages/backend-graphql/src/resolvers/event/competition/encounter.resolver.ts": {
-      tables: { Teams: 2 },
+      tables: { EncounterCompetitions: 6, Games: 3, Teams: 2 },
       filtered: 0,
-      why: "a player's own encounters: an encounter of a deleted team is still theirs",
+      why: "a player's own encounters: an encounter of a deleted team is still theirs; both queries only pick encounter ids that a paranoid EncounterCompetition read then loads, so encounters of a removed event drop out there (BAD-506)",
     },
     "packages/backend-graphql/src/resolvers/event/competition/subevent.resolver.ts": {
-      tables: { Players: 1 },
+      tables: { DrawCompetitions: 1, EncounterCompetitions: 1, Games: 1, Players: 1 },
       filtered: 0,
-      why: "the average level of the players who played in a sub-event: a deleted player played too",
+      why: "the average level of the players who played in a sub-event: a deleted player played too; the draws, encounters and games of one sub-event are hidden together with it, and a hidden sub-event is not found (BAD-506)",
     },
     "apps/worker/sync/src/app/processors/sync-twizzit/sync-twizzit.ts": {
       tables: { Players: 1 },
@@ -32,7 +32,22 @@ const REVIEWED: Record<string, { tables: Record<string, number>; filtered: numbe
     },
   };
 
-const TABLES = ["Clubs", "Players", "Teams", "Locations", "EventCompetitions", "EventTournaments"];
+const TABLES = [
+  "Clubs",
+  "Players",
+  "Teams",
+  "Locations",
+  "EventCompetitions",
+  "EventTournaments",
+  // Hidden together with a removed event (BAD-506).
+  "SubEventCompetitions",
+  "SubEventTournaments",
+  "DrawCompetitions",
+  "DrawTournaments",
+  "EncounterCompetitions",
+  "Games",
+  "Entries",
+];
 // Case-insensitive, with an optional schema that may be quoted: FROM "Players", from
 // public."Players", JOIN "event"."Locations". The table itself is always quoted in this code base.
 const RAW_SQL = new RegExp(

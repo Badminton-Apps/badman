@@ -97,7 +97,8 @@ describe("Game delete log", () => {
 
     await Game.gamesDestroyed({ where, transaction });
 
-    expect(findAllSpy).toHaveBeenCalledWith({ where, transaction });
+    // Hidden games of a removed event too (BAD-506): the destroy removes them as well.
+    expect(findAllSpy).toHaveBeenCalledWith({ where, transaction, paranoid: false });
     expect(membershipSpy).toHaveBeenCalledWith({
       where: { gameId: ["game-1", "game-2"] },
       transaction,

@@ -27,6 +27,9 @@ export class PointProcessor extends FailedJobReporter {
   })
   async calulatePlace(job: Job<SimulationPointsJob>) {
     const game = await Game.findByPk(job.data.gameId, {
+      // A game of a removed event keeps its points (BAD-506), and may be hidden after its job
+      // was queued.
+      paranoid: false,
       include: [
         {
           model: Player,
