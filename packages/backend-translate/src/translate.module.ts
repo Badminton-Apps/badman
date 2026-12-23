@@ -22,8 +22,6 @@ export type I18nPath = Path<I18nTranslations>;`;
   imports: [
     I18nModule.forRootAsync({
       resolvers: [{ use: QueryResolver, options: ["lang"] }],
-      // French falls back to English per text; other languages fall back to
-      // nl_BE through fallbackLanguage (BAD-507).
       loader: FallbackJsonLoader,
 
       useFactory: () => {

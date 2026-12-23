@@ -15,10 +15,28 @@ function isTree(value: unknown): value is Tree {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `base` with `own` laid over it: `own` wins wherever it has a value. */
+/** A missing, empty or null text counts as untranslated. */
+function isMissing(value: unknown): boolean {
+  return value === undefined || value === null || value === "";
+}
+
+const PLURAL_FORMS = new Set(["none", "zero", "one", "two", "few", "many", "other"]);
+
+/** A plural object: every key is a plural form. Taken whole, never mixed. */
+function isPlural(value: unknown): boolean {
+  return (
+    isTree(value) &&
+    Object.keys(value).length > 0 &&
+    Object.keys(value).every((k) => PLURAL_FORMS.has(k))
+  );
+}
+
+/** `base` with `own` laid over it: `own` wins wherever it has a text. */
 function overlay(base: unknown, own: unknown): unknown {
-  if (own === undefined) return structuredClone(base);
-  if (!isTree(base) || !isTree(own)) return structuredClone(own);
+  if (isMissing(own)) return structuredClone(isMissing(base) ? own : base);
+  if (base === undefined || !isTree(base) || !isTree(own) || isPlural(own) || isPlural(base)) {
+    return structuredClone(own);
+  }
   const result: Tree = {};
   for (const key of new Set([...Object.keys(base), ...Object.keys(own)])) {
     result[key] = overlay(base[key], own[key]);

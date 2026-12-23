@@ -163,7 +163,7 @@ Protected player fields (`email`, `phone`, `birthDate`, `sub`, `claims`, `roles`
 ### Translation / i18n
 
 - JSON files: `packages/backend-translate/assets/i18n/{en,nl_BE,fr_BE}/all.json`
-- Fallback language: `nl_BE`
+- Fallback language: `nl_BE`. Before that, `FallbackJsonLoader` (`packages/backend-translate/src/loaders/`) fills `fr_BE` with the `en` texts it lacks (missing, empty or null) when the texts load, so a missing French text shows in English, also in `GET /translate/i18n` (BAD-507). A plural object is taken whole from one language.
 - Single `all` namespace; keys follow dot-notation: `all.button.save`, `all.v1.enrollment.validation.*`
 - At build time the package copies `assets/` into its own `dist/`; the translate module resolves them via `__dirname`, so no app-level asset copying exists.
 
