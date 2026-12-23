@@ -2,6 +2,7 @@ import "reflect-metadata";
 import * as db from "@badman/backend-database";
 import { Club, ClubPlayerMembership, Logging, Player, softDelete } from "@badman/backend-database";
 import { ClubMembershipType, LoggingAction } from "@badman/utils";
+import { Logger } from "@nestjs/common";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import { MembersRolePerGroupData, UpdateRankingService } from "./update-ranking.service";
 
@@ -66,8 +67,9 @@ describe("UpdateRankingService with deleted players (BAD-475)", () => {
 
 /**
  * The members import (updateClubs) sees memberships at deleted clubs too: it ends them when the
- * player plays for another club, and a deleted club the file still names is restored instead of
- * being reported as not found, like the competition sync (BAD-475).
+ * player plays for another club. It matches clubs by name, which is too weak to undo a deliberate
+ * delete, so a deleted club it matches stays deleted and gets no new membership; only the
+ * competition sync, which matches on the federation club number, restores clubs (BAD-475).
  */
 describe("UpdateRankingService club memberships with deleted clubs (BAD-475)", () => {
   let sequelize: Sequelize;
@@ -129,18 +131,23 @@ describe("UpdateRankingService club memberships with deleted clubs (BAD-475)", (
     expect(atDeleted?.end).toEqual(new Date("2026-06-30"));
   });
 
-  it("restores a deleted club the file still names and gives the player a membership there", async () => {
-    const player = await Player.create({ firstName: "Bea", lastName: "Smash", memberId: "11" });
+  it("does not restore a deleted club matched by name, creates no membership there, and logs it once", async () => {
+    const first = await Player.create({ firstName: "Bea", lastName: "Smash", memberId: "11" });
+    const second = await Player.create({ firstName: "Cas", lastName: "Smash", memberId: "12" });
     const club = await Club.create({ name: "Back Club", clubId: 9003 });
     await sequelize.transaction((t) => softDelete("Club", [club.id], "admin-1", t));
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
 
-    await service.processFileUpload([row("11", "Back Club")], options);
+    await service.processFileUpload([row("11", "Back Club"), row("12", "Back Club")], options);
 
     const reloaded = await Club.findByPk(club.id, { paranoid: false });
-    expect(reloaded?.deletedAt ?? null).toBeNull();
-    const membership = await ClubPlayerMembership.findOne({
-      where: { playerId: player.id, clubId: club.id },
+    expect(reloaded?.deletedAt).toEqual(expect.any(Date));
+    const memberships = await ClubPlayerMembership.findAll({
+      where: { playerId: [first.id, second.id], clubId: club.id },
     });
-    expect(membership).not.toBeNull();
+    expect(memberships).toHaveLength(0);
+    const aboutClub = error.mock.calls.filter(([message]) => String(message).includes(club.id));
+    expect(aboutClub).toHaveLength(1);
+    error.mockRestore();
   });
 });

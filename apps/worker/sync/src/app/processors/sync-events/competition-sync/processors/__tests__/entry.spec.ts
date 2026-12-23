@@ -329,49 +329,52 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
   // ── Entry clean-up keeps entries of a team that stays deleted ───────────
 
   describe("entry clean-up", () => {
-    it("reads the draw's entries with deleted teams included, so a team that stays deleted keeps its entry", async () => {
+    it("keeps the entry of a team that stays deleted: the clean-up reads deleted teams too", async () => {
       jest
         .spyOn(processor as never, "_updateTeamDataFromVisual")
         .mockResolvedValue(undefined as never);
 
-      const mockTeam = makeTeam();
-      const mockEntry = {
+      // The team could not be restored, so it is still deleted.
+      const deletedTeam = makeTeam({ deletedAt: new Date("2026-08-01") });
+      const syncedEntry = {
         ...makeEntry(),
         setDrawCompetition: jest.fn().mockResolvedValue(undefined),
         setTeam: jest.fn().mockResolvedValue(undefined),
-        destroy: jest.fn().mockResolvedValue(undefined),
-        teamId: mockTeam.id,
-        team: mockTeam,
+        teamId: deletedTeam.id,
+        team: deletedTeam,
       };
+      const destroy = jest.fn().mockResolvedValue(undefined);
       const mockSubEvent = {
         eventType: "MX",
         getEventCompetition: jest
           .fn()
           .mockResolvedValue({ season: SEASON, state: "active", teamMatcher: "name", type: "G" }),
-        getEventEntries: jest.fn().mockResolvedValue([mockEntry]),
+        getEventEntries: jest.fn().mockResolvedValue([syncedEntry]),
       };
+      // Like Sequelize: a paranoid include leaves a deleted team out (team null).
       const mockDraw = {
         id: "draw-1",
         name: "Draw 1",
         getSubEventCompetition: jest.fn().mockResolvedValue(mockSubEvent),
-        getEventEntries: jest.fn().mockResolvedValue([mockEntry]),
+        getEventEntries: jest.fn(async (options: { include?: { paranoid?: boolean }[] }) => [
+          {
+            id: syncedEntry.id,
+            destroy,
+            team: options?.include?.[0]?.paranoid === false ? deletedTeam : null,
+          },
+        ]),
         setEventEntries: jest.fn(),
       };
 
       visualService.getDraw.mockResolvedValue({ Structure: { Item: [{ Team: { Name: "T1" } }] } });
       visualService.getClubs.mockResolvedValue([]);
-      jest.spyOn(processor as never, "_getTeam").mockResolvedValue(mockTeam as never);
+      jest.spyOn(processor as never, "_getTeam").mockResolvedValue(deletedTeam as never);
       (isBefore as jest.Mock).mockReturnValue(false);
 
       processor.draws = [{ draw: mockDraw as never, internalId: 42 }];
       await processor.process();
 
-      expect(mockDraw.getEventEntries).toHaveBeenCalledWith(
-        expect.objectContaining({
-          include: [expect.objectContaining({ paranoid: false })],
-        })
-      );
-      expect(mockEntry.destroy).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
     });
   });
 

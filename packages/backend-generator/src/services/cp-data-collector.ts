@@ -1,4 +1,5 @@
 import {
+  basePlayerIds,
   Club,
   EventCompetition,
   EventEntry,
@@ -303,9 +304,7 @@ export class CpDataCollector {
             basePlayers: [...(t.dbEntry?.meta?.competition?.players ?? [])],
             // Checked on the base players only, as on submit and on screen: the team's
             // player list fills from line-ups during the season (BAD-497).
-            players: (t.dbEntry?.meta?.competition?.players ?? [])
-              .map((p) => p.id)
-              .filter((id): id is string => !!id),
+            players: basePlayerIds(t.dbEntry),
             subEventId: t.dbEntry?.subEventId,
           })),
           season: dbEvent.season,
