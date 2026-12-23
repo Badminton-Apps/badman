@@ -326,6 +326,55 @@ describe("CompetitionSyncEntryProcessor._updateTeamDataFromVisual", () => {
     });
   });
 
+  // ── Entry clean-up keeps entries of a team that stays deleted ───────────
+
+  describe("entry clean-up", () => {
+    it("reads the draw's entries with deleted teams included, so a team that stays deleted keeps its entry", async () => {
+      jest
+        .spyOn(processor as never, "_updateTeamDataFromVisual")
+        .mockResolvedValue(undefined as never);
+
+      const mockTeam = makeTeam();
+      const mockEntry = {
+        ...makeEntry(),
+        setDrawCompetition: jest.fn().mockResolvedValue(undefined),
+        setTeam: jest.fn().mockResolvedValue(undefined),
+        destroy: jest.fn().mockResolvedValue(undefined),
+        teamId: mockTeam.id,
+        team: mockTeam,
+      };
+      const mockSubEvent = {
+        eventType: "MX",
+        getEventCompetition: jest
+          .fn()
+          .mockResolvedValue({ season: SEASON, state: "active", teamMatcher: "name", type: "G" }),
+        getEventEntries: jest.fn().mockResolvedValue([mockEntry]),
+      };
+      const mockDraw = {
+        id: "draw-1",
+        name: "Draw 1",
+        getSubEventCompetition: jest.fn().mockResolvedValue(mockSubEvent),
+        getEventEntries: jest.fn().mockResolvedValue([mockEntry]),
+        setEventEntries: jest.fn(),
+      };
+
+      visualService.getDraw.mockResolvedValue({ Structure: { Item: [{ Team: { Name: "T1" } }] } });
+      visualService.getClubs.mockResolvedValue([]);
+      jest.spyOn(processor as never, "_getTeam").mockResolvedValue(mockTeam as never);
+      (isBefore as jest.Mock).mockReturnValue(false);
+
+      processor.draws = [{ draw: mockDraw as never, internalId: 42 }];
+      await processor.process();
+
+      expect(mockDraw.getEventEntries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: [expect.objectContaining({ paranoid: false })],
+        })
+      );
+      expect(mockEntry.destroy).not.toHaveBeenCalled();
+    });
+  });
+
   // ── Enrollment ranking query ─────────────────────────────────────────────
 
   describe("ranking lookup — enrollment ranking of the team season", () => {

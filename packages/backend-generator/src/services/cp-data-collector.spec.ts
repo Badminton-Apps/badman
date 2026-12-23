@@ -216,6 +216,38 @@ describe("CpDataCollector", () => {
       expect(payload.settings.tournamentName).toBe("Test Competition 2025");
     });
 
+    it("validates each team on its base players only, not on the team's player list (BAD-497)", async () => {
+      const club = mockClub({
+        getLocations: jest.fn().mockResolvedValue([]),
+        getComments: jest.fn().mockResolvedValue([]),
+      });
+      // The team's list also holds a line-up substitute; the memos must follow the enrollment.
+      const team = mockTeam({
+        getClub: jest.fn().mockResolvedValue(club),
+        players: [
+          { id: "player-1", TeamPlayerMembership: { membershipType: "REGULAR" } },
+          { id: "substitute-1", TeamPlayerMembership: { membershipType: "REGULAR" } },
+          { id: "backup-1", TeamPlayerMembership: { membershipType: "BACKUP" } },
+        ],
+      });
+      const entry = mockEntry({ getTeam: jest.fn().mockResolvedValue(team) });
+      const subEvent = mockSubEvent({ getEventEntries: jest.fn().mockResolvedValue([entry]) });
+      const event = mockEvent({
+        getSubEventCompetitions: jest.fn().mockResolvedValue([subEvent]),
+      });
+      jest.spyOn(EventCompetition, "findByPk").mockResolvedValue(event);
+      jest.spyOn(Player, "findAll").mockResolvedValue([]);
+      mockValidation.fetchAndValidate.mockResolvedValue({ teams: [] } as any);
+
+      await collector.collect("event-1");
+
+      const [{ teams }] = mockValidation.fetchAndValidate.mock.calls[0] as any;
+      expect(teams[0].players).toEqual(["player-1", "player-2"]);
+      expect(teams[0].backupPlayers).toBeUndefined();
+      // the team list is no longer loaded for the CP
+      expect(entry.getTeam).toHaveBeenCalledWith();
+    });
+
     it("should deduplicate clubs across multiple sub-events", async () => {
       const club = mockClub({
         getLocations: jest.fn().mockResolvedValue([]),

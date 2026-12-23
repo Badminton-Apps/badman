@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import * as db from "@badman/backend-database";
-import { Logging, Player, softDelete } from "@badman/backend-database";
-import { LoggingAction } from "@badman/utils";
+import { Club, ClubPlayerMembership, Logging, Player, softDelete } from "@badman/backend-database";
+import { ClubMembershipType, LoggingAction } from "@badman/utils";
 import { Model, ModelCtor, Sequelize } from "sequelize-typescript";
 import { MembersRolePerGroupData, UpdateRankingService } from "./update-ranking.service";
 
@@ -61,5 +61,86 @@ describe("UpdateRankingService with deleted players (BAD-475)", () => {
 
     const restored = await Logging.findAll({ where: { action: LoggingAction.RecordRestored } });
     expect(restored.map((l) => (l.meta as { id?: string }).id)).toEqual([deleted.id]);
+  });
+});
+
+/**
+ * The members import (updateClubs) sees memberships at deleted clubs too: it ends them when the
+ * player plays for another club, and a deleted club the file still names is restored instead of
+ * being reported as not found, like the competition sync (BAD-475).
+ */
+describe("UpdateRankingService club memberships with deleted clubs (BAD-475)", () => {
+  let sequelize: Sequelize;
+  let service: UpdateRankingService;
+
+  const row = (memberId: string, clubName: string): MembersRolePerGroupData =>
+    ({
+      memberId,
+      firstName: "Ann",
+      lastName: "Smash",
+      gender: "V",
+      role: "Recreant",
+      clubName,
+      startdate: new Date("2026-07-01"),
+    }) as never;
+  const options = {
+    rankingDate: new Date("2026-06-10"),
+    rankingSystemId: "system-1",
+    updateClubs: true,
+  };
+
+  beforeAll(async () => {
+    const models = Object.values(db).filter(
+      (m) => typeof m === "function" && m.prototype instanceof Model
+    ) as ModelCtor[];
+    sequelize = new Sequelize({ dialect: "sqlite", storage: ":memory:", logging: false, models });
+    await sequelize.sync({ force: true });
+    service = new UpdateRankingService(sequelize);
+  });
+
+  afterAll(() => sequelize.close());
+
+  it("ends an open membership at a deleted club when the player plays for another club", async () => {
+    const player = await Player.create({ firstName: "Ann", lastName: "Smash", memberId: "10" });
+    const deletedClub = await Club.create({ name: "Old Club", clubId: 9001 });
+    const newClub = await Club.create({ name: "New Club", clubId: 9002 });
+    await ClubPlayerMembership.create({
+      playerId: player.id,
+      clubId: deletedClub.id,
+      start: new Date("2020-07-01"),
+      membershipType: ClubMembershipType.NORMAL,
+      confirmed: true,
+    } as never);
+    await ClubPlayerMembership.create({
+      playerId: player.id,
+      clubId: newClub.id,
+      start: new Date("2026-07-01"),
+      membershipType: ClubMembershipType.NORMAL,
+      confirmed: true,
+    } as never);
+    await sequelize.transaction((t) => softDelete("Club", [deletedClub.id], "admin-1", t));
+
+    await service.processFileUpload([row("10", "New Club")], options);
+
+    const atDeleted = await ClubPlayerMembership.findOne({
+      where: { playerId: player.id, clubId: deletedClub.id },
+    });
+    // the day before the start date in the file
+    expect(atDeleted?.end).toEqual(new Date("2026-06-30"));
+  });
+
+  it("restores a deleted club the file still names and gives the player a membership there", async () => {
+    const player = await Player.create({ firstName: "Bea", lastName: "Smash", memberId: "11" });
+    const club = await Club.create({ name: "Back Club", clubId: 9003 });
+    await sequelize.transaction((t) => softDelete("Club", [club.id], "admin-1", t));
+
+    await service.processFileUpload([row("11", "Back Club")], options);
+
+    const reloaded = await Club.findByPk(club.id, { paranoid: false });
+    expect(reloaded?.deletedAt ?? null).toBeNull();
+    const membership = await ClubPlayerMembership.findOne({
+      where: { playerId: player.id, clubId: club.id },
+    });
+    expect(membership).not.toBeNull();
   });
 });

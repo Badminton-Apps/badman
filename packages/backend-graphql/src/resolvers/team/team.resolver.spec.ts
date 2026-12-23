@@ -1171,6 +1171,33 @@ describe("TeamsResolver.updateTeam", () => {
     });
   });
 
+  it("writes an audit entry for each player it removes from the list, in the same transaction (BAD-473)", async () => {
+    const removePlayers = jest.fn().mockResolvedValue(undefined);
+    const dbTeam = stubDbTeam({ removePlayers } as never);
+    dbTeam._getPlayers.mockResolvedValue([{ id: "p-old" }, { id: "p-stays" }]);
+    jest.spyOn(Team, "findByPk").mockResolvedValue(dbTeam);
+    const removed = { id: "p-old" } as Player;
+    jest.spyOn(Player, "findAll").mockResolvedValue([removed]);
+    const recordMany = jest.spyOn(AuditService, "recordMany").mockResolvedValue(undefined);
+    const user = testPlayer(["club-uuid_edit:club"]) as unknown as Player;
+
+    await resolver.updateTeam(baseInput({ players: [{ id: "p-stays" }] as never }), user);
+
+    expect(removePlayers).toHaveBeenCalledWith([removed], { transaction: mockTransaction });
+    expect(recordMany).toHaveBeenCalledWith(
+      [
+        {
+          action: LoggingAction.RecordDeleted,
+          actorId: user.id,
+          entity: "Team",
+          id: "team-uuid",
+          before: { playerId: "p-old" },
+        },
+      ],
+      mockTransaction
+    );
+  });
+
   it("adds a single player to the list as added by hand (BAD-497)", async () => {
     const addPlayer = jest.fn().mockResolvedValue(undefined);
     jest.spyOn(Team, "findByPk").mockResolvedValue({ id: "team-uuid", addPlayer } as never);
@@ -1766,11 +1793,26 @@ describe("TeamsResolver.updatePlayerMetaForSubEvent", () => {
 describe("TeamsResolver — declared authorization (BAD-468)", () => {
   afterEach(() => jest.restoreAllMocks());
 
+  const TEAM_1 = "44444444-5555-4666-8777-999999999999";
+
+  it("updateTeamPlayerMembership: a team id that is not a UUID is not looked up (no INTERNAL_ERROR)", async () => {
+    const findByPk = jest.spyOn(Team, "findByPk");
+    const args = { teamId: "some-team-slug", playerId: "player-1", membershipType: "REGULAR" };
+
+    await expect(
+      authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", {
+        args,
+        user: testPlayer(["club-1_edit:team"]),
+      })
+    ).resolves.toBe("PERMISSION_DENIED");
+    expect(findByPk).not.toHaveBeenCalled();
+  });
+
   it("updateTeamPlayerMembership: edit:team in the team's club, or edit-any:club", async () => {
     jest
       .spyOn(Team, "findByPk")
-      .mockResolvedValue({ id: "team-1", clubId: "club-1" } as unknown as Team);
-    const args = { teamId: "team-1", playerId: "player-1", membershipType: "REGULAR" };
+      .mockResolvedValue({ id: TEAM_1, clubId: "club-1" } as unknown as Team);
+    const args = { teamId: TEAM_1, playerId: "player-1", membershipType: "REGULAR" };
 
     await expect(
       authorizationOutcome(TeamsResolver, "updateTeamPlayerMembership", { args })

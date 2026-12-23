@@ -361,10 +361,15 @@ export class UpdateRankingService {
     players: Player[],
     transaction?: Transaction
   ) {
-    const clubs = await Club.findAll({
-      attributes: ["id", "name", "fullName"],
-      transaction,
-    });
+    // Deleted clubs too, active ones first: a deleted club the file still names is restored,
+    // not reported as not found, like the competition sync does (BAD-475).
+    const clubs = activeFirst(
+      await Club.findAll({
+        attributes: ["id", "name", "fullName", "deletedAt", "deletedById"],
+        paranoid: false,
+        transaction,
+      })
+    );
     const newClubMemberships: InferCreationAttributes<ClubPlayerMembership>[] = [];
     const processedPlayers = new Set<string>();
 
@@ -391,7 +396,18 @@ export class UpdateRankingService {
             c.fullName?.toLowerCase() === row.clubName?.toLowerCase()
         );
         if (club) {
+          if (club.deletedAt) {
+            logStillDeleted(
+              this._logger,
+              "Club",
+              await restoreForSync("Club", [club], transaction)
+            );
+          }
+
+          // Memberships at deleted clubs too, so they are ended when the player moved on.
           const playerClubs = (await player.getClubs({
+            paranoid: false,
+            transaction,
             include: [
               {
                 model: ClubPlayerMembership,
