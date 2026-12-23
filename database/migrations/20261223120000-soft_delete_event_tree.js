@@ -18,6 +18,16 @@
  * others and blocking every query behind it; run it again then. Every query is sent once
  * (retry max 1): database/config/config.js retries failed queries, and a retry inside the
  * aborted transaction would hide the lock timeout behind "current transaction is aborted".
+ *
+ * After the commit, ANALYZE gives the planner statistics for the new columns: without them it
+ * assumes 0.5% of the rows match "deletedAt" IS NULL, and autoanalyze waits for ~10% of
+ * Games (~110k rows) to change. The six tables of BAD-475 (20261223100000) had the same gap,
+ * so they are analyzed here too. ANALYZE only takes a SHARE UPDATE EXCLUSIVE lock (reads and
+ * writes go on) and takes seconds.
+ *
+ * `down` refuses while a removed event's tree is hidden: dropping the columns would show those
+ * rows again and their games would count for the ranking while the event stays removed.
+ * Restore the events first (or accept that, and clear "deletedAt" by hand).
  */
 
 const TABLES = [
@@ -42,6 +52,16 @@ async function withLockedTables(queryInterface, work) {
   });
 }
 
+const ANALYZED = [
+  ...TABLES,
+  { schema: "public", tableName: "Clubs" },
+  { schema: "public", tableName: "Players" },
+  { schema: "public", tableName: "Teams" },
+  { schema: "event", tableName: "Locations" },
+  { schema: "event", tableName: "EventCompetitions" },
+  { schema: "event", tableName: "EventTournaments" },
+];
+
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   up: async (queryInterface, Sequelize) => {
@@ -55,10 +75,26 @@ module.exports = {
         );
       }
     });
+    // Outside the transaction, one statement per table.
+    for (const t of ANALYZED) {
+      await queryInterface.sequelize.query(`ANALYZE "${t.schema}"."${t.tableName}"`);
+    }
   },
 
   down: async (queryInterface) => {
     await withLockedTables(queryInterface, async (once) => {
+      const [[{ hidden }]] = await queryInterface.sequelize.query(
+        `SELECT ${TABLES.map(
+          (t) => `(SELECT count(*) FROM "${t.schema}"."${t.tableName}" WHERE "deletedAt" IS NOT NULL)`
+        ).join(" + ")} AS hidden`,
+        once
+      );
+      if (Number(hidden) > 0) {
+        throw new Error(
+          `${hidden} rows of removed events are hidden. Dropping "deletedAt" would show them again ` +
+            "and their games would count for the ranking. Restore those events first."
+        );
+      }
       for (const table of TABLES) {
         await queryInterface.removeColumn(table, "deletedAt", once);
       }

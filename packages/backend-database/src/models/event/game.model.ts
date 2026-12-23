@@ -283,7 +283,12 @@ export class Game extends Model<InferAttributes<Game>, InferCreationAttributes<G
     if (options.individualHooks) {
       return;
     }
-    const games = await Game.findAll({ where: options.where, transaction: options.transaction });
+    // Hidden games too (BAD-506): the destroy is a hard delete of every matching game.
+    const games = await Game.findAll({
+      where: options.where,
+      transaction: options.transaction,
+      paranoid: false,
+    });
     await Game.logDeletedGames(games, options.transaction);
   }
 

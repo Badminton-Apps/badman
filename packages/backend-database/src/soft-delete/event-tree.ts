@@ -1,3 +1,4 @@
+import { GameLinkType } from "@badman/utils";
 import { Op, Transaction, WhereOptions } from "sequelize";
 import { DrawCompetition } from "../models/event/competition/draw-competition.model";
 import { EncounterCompetition } from "../models/event/competition/encounter-competition.model";
@@ -81,7 +82,8 @@ const STEPS: Record<EventTreeEntity, Step[]> = {
   EventCompetition: [
     {
       model: asTree(Game),
-      where: (ids) => ifAny(ids.encounters, { linkType: "competition", linkId: ids.encounters }),
+      where: (ids) =>
+        ifAny(ids.encounters, { linkType: GameLinkType.COMPETITION, linkId: ids.encounters }),
     },
     {
       model: asTree(EncounterCompetition),
@@ -97,7 +99,7 @@ const STEPS: Record<EventTreeEntity, Step[]> = {
   EventTournament: [
     {
       model: asTree(Game),
-      where: (ids) => ifAny(ids.draws, { linkType: "tournament", linkId: ids.draws }),
+      where: (ids) => ifAny(ids.draws, { linkType: GameLinkType.TOURNAMENT, linkId: ids.draws }),
     },
     entries,
     {
