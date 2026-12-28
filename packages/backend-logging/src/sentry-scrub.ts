@@ -124,7 +124,10 @@ export function scrubSentrySpan<S extends ScrubbableSpan>(span: S): S {
   return span;
 }
 
-/** Calls Puppeteer makes in the background when it opens a page, without anyone waiting for them. */
+/**
+ * Calls Puppeteer makes in the background when it opens a page, without anyone waiting for them.
+ * `createProtocolTimeoutGuard` in backend-pupeteer logs the same timeouts.
+ */
 const PUPPETEER_BACKGROUND_TIMEOUT =
   /^(Network\.enable|Page\.addScriptToEvaluateOnNewDocument) timed out/;
 

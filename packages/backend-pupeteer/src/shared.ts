@@ -331,6 +331,7 @@ export function startBrowserHealthMonitoring(): () => void {
  * Creates an install/remove pair for a process-level unhandled rejection handler that
  * suppresses internal Puppeteer ProtocolError timeouts (Page.addScriptToEvaluateOnNewDocument,
  * Network.enable). These are fire-and-forget inside Puppeteer and cannot be caught via the Page API.
+ * Sentry has its own handler; `sentryOptions` in backend-logging keeps the same timeouts out of it.
  * Call install() when opening a page and remove() when closing so the guard is only active during
  * page operations.
  */
