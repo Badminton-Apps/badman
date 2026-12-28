@@ -1,6 +1,6 @@
 // Only light imports here: instrument.ts loads this before Sentry can instrument other modules.
 import * as Sentry from "@sentry/nestjs";
-import type { NodeOptions } from "@sentry/nestjs";
+import type { ErrorEvent, NodeOptions } from "@sentry/nestjs";
 
 /** The parts of a Sentry event that can carry personal data. */
 export interface ScrubbableEvent {
@@ -124,6 +124,22 @@ export function scrubSentrySpan<S extends ScrubbableSpan>(span: S): S {
   return span;
 }
 
+/** Calls Puppeteer makes in the background when it opens a page, without anyone waiting for them. */
+const PUPPETEER_BACKGROUND_TIMEOUT =
+  /^(Network\.enable|Page\.addScriptToEvaluateOnNewDocument) timed out/;
+
+/**
+ * Whether the event is one of Puppeteer's own background calls timing out (BAD-515). Only as an
+ * unhandled rejection: the same timeout can also make a job fail, and that must be reported.
+ */
+function isPuppeteerBackgroundTimeout(event: ErrorEvent): boolean {
+  return (event.exception?.values ?? []).some(
+    ({ value, mechanism }) =>
+      mechanism?.type === "auto.node.onunhandledrejection" &&
+      PUPPETEER_BACKGROUND_TIMEOUT.test(value ?? "")
+  );
+}
+
 /** What differs between the apps that report to Sentry. */
 export interface SentryAppOptions {
   /** Share of requests traced; no tracing without it. */
@@ -142,7 +158,7 @@ export function sentryOptions(
     enabled: env["NODE_ENV"] === "production",
     ...(tracesSampleRate === undefined ? {} : { tracesSampleRate }),
     ignoreErrors: ["ERR_STREAM_PREMATURE_CLOSE", "Premature close", "FST_ERR_REQ_ABORTED"],
-    beforeSend: (event) => scrubSentryEvent(event),
+    beforeSend: (event) => (isPuppeteerBackgroundTimeout(event) ? null : scrubSentryEvent(event)),
     beforeSendTransaction: (event) => scrubSentryEvent(event),
     beforeSendSpan: (span) => scrubSentrySpan(span),
     beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),

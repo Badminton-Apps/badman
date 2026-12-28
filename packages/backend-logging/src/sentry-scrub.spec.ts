@@ -209,6 +209,35 @@ describe("sentryOptions (BAD-473)", () => {
     expect(options.beforeSendTransaction).toBeDefined();
   });
 
+  describe("Puppeteer's internal timeouts (BAD-515)", () => {
+    const timeoutEvent = (value: string, mechanismType: string) => ({
+      exception: {
+        values: [{ type: "ProtocolError", value, mechanism: { type: mechanismType } }],
+      },
+    });
+    const send = (event: ReturnType<typeof timeoutEvent>) =>
+      options.beforeSend?.(event as never, {});
+    const hint = "Increase the 'protocolTimeout' setting in launch/connect calls";
+    const UNHANDLED = "auto.node.onunhandledrejection";
+
+    it.each(["Network.enable", "Page.addScriptToEvaluateOnNewDocument"])(
+      "drops an unhandled %s timeout",
+      (call) => {
+        expect(send(timeoutEvent(`${call} timed out. ${hint}`, UNHANDLED))).toBeNull();
+      }
+    );
+
+    it("keeps the same timeout when it made a job fail", () => {
+      const event = timeoutEvent(`Network.enable timed out. ${hint}`, "generic");
+      expect(send(event)).toBe(event);
+    });
+
+    it("keeps other unhandled rejections", () => {
+      const event = timeoutEvent(`Page.navigate timed out. ${hint}`, UNHANDLED);
+      expect(send(event)).toBe(event);
+    });
+  });
+
   it("is only enabled in production", () => {
     expect(sentryOptions({ SENTRY_DSN: "x", NODE_ENV: "staging" }).enabled).toBe(false);
   });
